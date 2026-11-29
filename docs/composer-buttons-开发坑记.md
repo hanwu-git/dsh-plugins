@@ -42,9 +42,9 @@ export const Config = z.object({ ... })
 ## 7. 重启助手的执行链与验证
 
 - 助手由 DSH Host spawn，位于 DSH 进程树内：**不能 `taskkill /T`**（会自杀），必须逐 PID 杀（所有 DSH 进程共享 exe 路径，powershell.exe 助手可存活）。
-- 助手 stderr 要捕获落日志并监听 exit 事件（`stdio: ['ignore','ignore','pipe']` + `child.on('exit')`），否则链路失败无从定位。
 - DSH 每次完全重启都**随机换 GUI 端口**（实测 60229→64051→50063），浏览器页面停在旧地址会像"死了"。重启确认后延时 8 秒 `location.reload()` 跟进新实例，弹窗文案要写明这一点。
-- 验证标志：`%TEMP%\composer-buttons-report.log` 出现 `restart-requested` + `helper-exit code=0`，且新 DSH 进程 StartTime 更新。
+- **【2026-11-29 推翻旧结论】旧版把 `helper-exit code=0` 当成功信号是错的**：那实际是 powershell 秒退的假信号（122~413ms 内退出，脚本从未执行——`last-run.txt` 七次请求从未出现）。**真正的验证标志只有一个：`%TEMP%\composer-buttons-last-run.txt` 出现新的时间戳行**（脚本首行写入），再配合新 DSH 进程 StartTime 更新。
+- **【根因】`spawn('powershell.exe', {detached:true})` 在 Windows 上子进程秒退**（code 0、无 stderr、脚本零执行；不 detach 则正常，stdio pipe/ignore/inherit 均救不了）。**修复写法：`spawn('cmd.exe', ['/c','powershell.exe',...], {detached:true, stdio:'ignore'})`** —— cmd.exe 中间层可绕开秒退，且实测宿主 `process.exit` 后链路照常存活到脚本跑完。详版证据链见 `docs/DSH重启按钮与托盘重启项分析-v1.0-20261129.md`。
 
 ## 8. 插件 market 索引更新流程
 
