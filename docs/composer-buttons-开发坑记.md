@@ -41,10 +41,13 @@ export const Config = z.object({ ... })
 
 ## 7. 重启助手的执行链与验证
 
-- 助手由 DSH Host spawn，位于 DSH 进程树内：**不能 `taskkill /T`**（会自杀），必须逐 PID 杀（所有 DSH 进程共享 exe 路径，powershell.exe 助手可存活）。
-- DSH 每次完全重启都**随机换 GUI 端口**（实测 60229→64051→50063），浏览器页面停在旧地址会像"死了"。重启确认后延时 8 秒 `location.reload()` 跟进新实例，弹窗文案要写明这一点。
-- **【2026-11-29 推翻旧结论】旧版把 `helper-exit code=0` 当成功信号是错的**：那实际是 powershell 秒退的假信号（122~413ms 内退出，脚本从未执行——`last-run.txt` 七次请求从未出现）。**真正的验证标志只有一个：`%TEMP%\composer-buttons-last-run.txt` 出现新的时间戳行**（脚本首行写入），再配合新 DSH 进程 StartTime 更新。
-- **【根因】`spawn('powershell.exe', {detached:true})` 在 Windows 上子进程秒退**（code 0、无 stderr、脚本零执行；不 detach 则正常，stdio pipe/ignore/inherit 均救不了）。**修复写法：`spawn('cmd.exe', ['/c','powershell.exe',...], {detached:true, stdio:'ignore'})`** —— cmd.exe 中间层可绕开秒退，且实测宿主 `process.exit` 后链路照常存活到脚本跑完。详版证据链见 `docs/DSH重启按钮与托盘重启项分析-v1.0-20261129.md`。
+- 助手由 DSH Host spawn，位于 DSH 进程树内：**不能 `taskkill /T`**（会自杀），必须逐 PID 杀（所有 DSH 进程共享 exe 路径）。
+- DSH 每次完全重启都**随机换 GUI 端口**，浏览器页面停在旧地址会像"死了"。重启确认后延时 8 秒 `location.reload()` 跟进新实例，弹窗文案要写明这一点。
+- **【2026-11-29 推翻旧结论】旧版把 `helper-exit code=0` 当成功信号是错的**：那实际是 powershell 秒退的假信号。**真正的验证标志：`%TEMP%\composer-buttons-last-run.txt` 出现新时间戳行 + `composer-buttons-phases.txt` 走到 `s2-relaunch-issued`**。
+- **【根因一】`spawn('powershell.exe', {detached:true})` 在 Windows 上子进程秒退**（code 0、无 stderr、脚本零执行；不 detach 则正常）。**修复：`spawn('cmd.exe', ['/c','powershell.exe',...], {detached:true, stdio:'ignore'})`**。
+- **【根因二】Electron 主进程的 Windows Job 连坐**：阶段标记实测，杀掉主进程的瞬间整个 helper 链被 TerminateProcess（phases 断流点=主进程 PID 被杀那行）。**修复：两段式**——第一段（Job 内）只做 `Invoke-CimMethod Win32_Process Create` 交接，第二段由 **WmiPrvSE（系统服务）**拉起、天然在 Job 外（行为学验证：调用方被 taskkill /F 后 WMI 子进程照常存活），由它完成杀→等→启全链。
+- **【附带坑】`$ErrorActionPreference="Stop"` 下 taskkill 的 stderr 会被包装成终止性错误**（"没有找到进程"即触发），管道/重定向形态都抛，裸调用不抛——杀循环用裸 taskkill + `$LASTEXITCODE` 判定。
+- 详版证据链与两段式设计见 `docs/DSH重启按钮与托盘重启项分析-v1.0-20261129.md`。
 
 ## 8. 插件 market 索引更新流程
 
