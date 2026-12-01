@@ -61,6 +61,8 @@ export const CSS = {
   refreshInner: 'dlc_refreshInner',
   refreshSpin: 'dlc_refreshSpin',
   refreshButton: 'dlc_refreshButton',
+  refreshRow: 'dlc_refreshRow',
+  pullNote: 'dlc_pullNote',
   tabs: 'dlc_tabs',
   tab: 'dlc_tab',
   tabActive: 'dlc_tabActive',
@@ -136,6 +138,10 @@ const STYLESHEET = `
 .dlc_refreshButton:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-label-dimmed)}
 .dlc_refreshButton:disabled{opacity:.6;cursor:default}
 .dlc_refreshButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+/* Pull and refresh sit side by side; a wrap keeps both reachable on narrow cards. */
+.dlc_refreshRow{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+/* The pull result is one line of plain feedback, never an error banner. */
+.dlc_pullNote{margin:6px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
 .dlc_tag{display:inline-flex;align-items:center;font-size:11px;line-height:18px;padding:0 8px;border-radius:999px;
   color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-3);
   border:.5px solid var(--dsw-alias-border-l3);white-space:nowrap;font-variant-numeric:tabular-nums}

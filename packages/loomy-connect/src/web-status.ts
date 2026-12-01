@@ -15,7 +15,7 @@ import type { LoomyCredential } from './auth.ts'
 import { loopbackHost, loopbackOrigin } from './loopback.ts'
 import type { LoomyPointsSummary } from './points.ts'
 import { LOOMY_STATUS_PATH } from './status-paths.ts'
-import type { LoomyWebAccount, LoomyWebModel, LoomyWebStatus } from './status-paths.ts'
+import type { LoomyWebAccount, LoomyWebModel, LoomyWebSnapshot, LoomyWebStatus } from './status-paths.ts'
 
 export { LOOMY_STATUS_PATH } from './status-paths.ts'
 export type { LoomyWebStatus } from './status-paths.ts'
@@ -41,6 +41,13 @@ export interface LoomyStatusRouteOptions {
    * explicit refresh only — the card's polling pass must stay cheap.
    */
   refresh?: () => Promise<void>
+  /** Accounts whose sign-in the plugin saved itself, newest pull first. */
+  snapshots?: () => Promise<LoomyWebSnapshot[]>
+  /**
+   * Copy every account in Loomy's live cache into this plugin's own snapshots.
+   * Returns what landed, so the card can say how many accounts were saved.
+   */
+  pull?: () => Promise<LoomyWebSnapshot[]>
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -88,6 +95,7 @@ export async function loomyWebStatus(deps: LoomyStatusRouteOptions, force = fals
   const models = deps.models?.()
   const chosen = deps.activeAccount?.()?.trim()
   const accounts = deps.accounts === undefined ? undefined : await deps.accounts().catch(() => undefined)
+  const snapshots = deps.snapshots === undefined ? undefined : await deps.snapshots().catch(() => undefined)
   const status: LoomyWebStatus = {
     status: 'signed-in',
     modelCount: deps.modelCount(),
@@ -95,6 +103,7 @@ export async function loomyWebStatus(deps: LoomyStatusRouteOptions, force = fals
     ...credential.maskedPhone === undefined ? {} : { account: credential.maskedPhone },
     ...chosen === undefined || chosen === '' ? {} : { activeUserId: chosen },
     ...accounts === undefined || accounts.length === 0 ? {} : { accounts },
+    ...snapshots === undefined || snapshots.length === 0 ? {} : { snapshots },
   }
   try {
     const points = await deps.points()
@@ -123,14 +132,11 @@ export function loomyStatusHandler(
     }
     const url = new URL(req.url ?? '/', 'http://localhost')
 
-    // POST selects the account future chat requests run as. It is the write
-    // half of the same route so the browser never needs a second endpoint or a
-    // Client service the host may not expose.
+    // POST is the write half of this route: it either selects the account future
+    // chat requests run as, or pulls Loomy's live sign-ins into this plugin's own
+    // snapshots. Sharing one route keeps the browser from needing a second
+    // endpoint or a Client service the host may not expose.
     if (req.method === 'POST') {
-      if (deps.setActiveAccount === undefined) {
-        json(res, 501, { error: 'account selection is not supported in this profile' })
-        return
-      }
       let body: unknown
       try {
         const chunks: Buffer[] = []
@@ -138,6 +144,31 @@ export function loomyStatusHandler(
         body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
       } catch {
         json(res, 400, { error: 'invalid JSON body' })
+        return
+      }
+      const action = typeof body === 'object' && body !== null && typeof (body as { action?: unknown }).action === 'string'
+        ? (body as { action: string }).action.trim()
+        : ''
+
+      // Pull copies every account Loomy has signed in into this plugin's own
+      // store, which is what lets the plugin keep serving after the client's
+      // cache is cleared. The response repeats only masked phones and pull
+      // times — the sessions themselves stay on the host side.
+      if (action === 'pull') {
+        if (deps.pull === undefined) {
+          json(res, 501, { error: 'credential snapshots are not supported in this profile' })
+          return
+        }
+        try {
+          json(res, 200, { ok: true, accounts: await deps.pull() })
+        } catch (error: unknown) {
+          json(res, 500, { error: safeMessage(error) })
+        }
+        return
+      }
+
+      if (deps.setActiveAccount === undefined) {
+        json(res, 501, { error: 'account selection is not supported in this profile' })
         return
       }
       const userId = typeof body === 'object' && body !== null && typeof (body as { userId?: unknown }).userId === 'string'

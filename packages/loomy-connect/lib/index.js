@@ -782,6 +782,117 @@ function createLoomyAdapter(catalog, shim, ctx) {
 	};
 }
 //#endregion
+//#region src/credentials.ts
+/** Record-key prefix; the rest of the key is the account's `userId`. */
+const LOOMY_CREDENTIAL_KEY_PREFIX = "loomy:account:";
+/** The record key one account's snapshot lives under. */
+function loomyCredentialKey(userId) {
+	return `${LOOMY_CREDENTIAL_KEY_PREFIX}${userId.trim()}`;
+}
+/** The account a record key belongs to, or `undefined` for a foreign record. */
+function userIdFromCredentialKey(key) {
+	if (!key.startsWith("loomy:account:")) return void 0;
+	const userId = key.slice(14).trim();
+	return userId === "" ? void 0 : userId;
+}
+/**
+* Read one stored payload back into a snapshot.
+*
+* A payload that lost its session or its userId is unusable and reported as
+* absent, the same way `parseLoomyAuth` treats a half-written cache entry.
+*/
+function parseCredentialSnapshot(payload) {
+	if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return void 0;
+	const record = payload;
+	const session = typeof record.session === "string" ? record.session.trim() : "";
+	const userId = typeof record.userId === "string" ? record.userId.trim() : "";
+	if (session === "" || userId === "") return void 0;
+	const maskedPhone = typeof record.maskedPhone === "string" ? record.maskedPhone.trim() : "";
+	const savedAt = typeof record.savedAt === "string" ? record.savedAt.trim() : "";
+	return {
+		session,
+		userId,
+		...maskedPhone === "" ? {} : { maskedPhone },
+		savedAt
+	};
+}
+/**
+* Snapshot a live credential into a stored record.
+*
+* The payload keeps the session verbatim: it is a grant this plugin presents on
+* every request, so it cannot be masked. Only the card's copy of the snapshot
+* is masked, and that happens on the host side of the status route.
+*/
+function toCredentialRecord(snapshot) {
+	return {
+		kind: "grant",
+		payload: {
+			session: snapshot.session,
+			userId: snapshot.userId,
+			...snapshot.maskedPhone === void 0 ? {} : { maskedPhone: snapshot.maskedPhone },
+			savedAt: snapshot.savedAt
+		}
+	};
+}
+/** Write or replace every given account's snapshot; returns what was written. */
+async function saveCredentialSnapshots(store, credentials, savedAt) {
+	const written = [];
+	for (const credential of credentials) {
+		const snapshot = {
+			session: credential.session,
+			userId: credential.userId,
+			...credential.maskedPhone === void 0 ? {} : { maskedPhone: credential.maskedPhone },
+			savedAt
+		};
+		await store.modifyRecord(loomyCredentialKey(snapshot.userId), async () => toCredentialRecord(snapshot));
+		written.push(snapshot);
+	}
+	return written;
+}
+/** One account's snapshot, or `undefined` when nothing was pulled for it. */
+async function readCredentialSnapshot(store, userId) {
+	const record = await store.readRecord(loomyCredentialKey(userId));
+	if (record === void 0) return void 0;
+	return parseCredentialSnapshot(record.payload);
+}
+/** Every readable snapshot, newest pull first. */
+async function listCredentialSnapshots(store) {
+	const snapshots = [];
+	for (const entry of await store.listRecords()) {
+		if (userIdFromCredentialKey(entry.key) === void 0) continue;
+		const record = await store.readRecord(entry.key).catch(() => void 0);
+		if (record === void 0) continue;
+		const snapshot = parseCredentialSnapshot(record.payload);
+		if (snapshot !== void 0) snapshots.push(snapshot);
+	}
+	return snapshots.sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
+}
+/**
+* The snapshot a chat request should run as, chosen snapshot-first.
+*
+* `activeUserId` is the account picked in the card. When it has a snapshot that
+* snapshot wins; otherwise the newest snapshot is used, which is what makes a
+* pull meaningful for the account the user last signed in on. Returning
+* `undefined` means nothing has been pulled yet and the caller must fall back to
+* Loomy's live cache.
+*/
+async function readSnapshotFor(store, activeUserId) {
+	const chosen = activeUserId?.trim();
+	if (chosen !== void 0 && chosen !== "") {
+		const snapshot = await readCredentialSnapshot(store, chosen);
+		if (snapshot !== void 0) return snapshot;
+	}
+	return (await listCredentialSnapshots(store))[0];
+}
+/** Project a snapshot down to the credential shape the request path expects. */
+function snapshotToCredential(snapshot) {
+	return {
+		session: snapshot.session,
+		userId: snapshot.userId,
+		...snapshot.maskedPhone === void 0 ? {} : { maskedPhone: snapshot.maskedPhone }
+	};
+}
+//#endregion
 //#region src/loopback.ts
 /**
 * Shared loopback gates for the plugin's local HTTP surfaces: the credential
@@ -973,13 +1084,15 @@ async function loomyWebStatus(deps, force = false) {
 	const models = deps.models?.();
 	const chosen = deps.activeAccount?.()?.trim();
 	const accounts = deps.accounts === void 0 ? void 0 : await deps.accounts().catch(() => void 0);
+	const snapshots = deps.snapshots === void 0 ? void 0 : await deps.snapshots().catch(() => void 0);
 	const status = {
 		status: "signed-in",
 		modelCount: deps.modelCount(),
 		...models === void 0 || models.length === 0 ? {} : { models },
 		...credential.maskedPhone === void 0 ? {} : { account: credential.maskedPhone },
 		...chosen === void 0 || chosen === "" ? {} : { activeUserId: chosen },
-		...accounts === void 0 || accounts.length === 0 ? {} : { accounts }
+		...accounts === void 0 || accounts.length === 0 ? {} : { accounts },
+		...snapshots === void 0 || snapshots.length === 0 ? {} : { snapshots }
 	};
 	try {
 		const points = await deps.points();
@@ -1008,10 +1121,6 @@ function loomyStatusHandler(deps) {
 		}
 		const url = new URL(req.url ?? "/", "http://localhost");
 		if (req.method === "POST") {
-			if (deps.setActiveAccount === void 0) {
-				json(res, 501, { error: "account selection is not supported in this profile" });
-				return;
-			}
 			let body;
 			try {
 				const chunks = [];
@@ -1019,6 +1128,25 @@ function loomyStatusHandler(deps) {
 				body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 			} catch {
 				json(res, 400, { error: "invalid JSON body" });
+				return;
+			}
+			if ((typeof body === "object" && body !== null && typeof body.action === "string" ? body.action.trim() : "") === "pull") {
+				if (deps.pull === void 0) {
+					json(res, 501, { error: "credential snapshots are not supported in this profile" });
+					return;
+				}
+				try {
+					json(res, 200, {
+						ok: true,
+						accounts: await deps.pull()
+					});
+				} catch (error) {
+					json(res, 500, { error: safeMessage(error) });
+				}
+				return;
+			}
+			if (deps.setActiveAccount === void 0) {
+				json(res, 501, { error: "account selection is not supported in this profile" });
 				return;
 			}
 			const userId = typeof body === "object" && body !== null && typeof body.userId === "string" ? body.userId.trim() : "";
@@ -1113,8 +1241,30 @@ function apply(ctx, config = {}) {
 			activeUserId: userId
 		}));
 	};
-	/** The selected account drives chat requests; points stay on Loomy's own view. */
-	const requestCredential = () => readLoomyCredentialFor(activeUserId(), authFile());
+	/**
+	* DSH's credential service, when this profile exposes it.
+	*
+	* Read through `ctx.get` instead of a hard `inject` on purpose: a profile that
+	* cannot store secrets keeps working off Loomy's live cache rather than failing
+	* to load this whole plugin.
+	*/
+	const credentialStore = () => ctx.get("credentials");
+	/**
+	* The credential a chat request runs as, snapshot first.
+	*
+	* Snapshots are what the card's 「拉取登录信息」 saved, so they keep working after
+	* Loomy's renderer cache is cleared or unreadable. Only when nothing was ever
+	* pulled does the live cache answer, which leaves an existing profile running
+	* exactly as before the feature existed.
+	*/
+	const requestCredential = async () => {
+		const store = credentialStore();
+		if (store !== void 0) {
+			const snapshot = await readSnapshotFor(store, activeUserId()).catch(() => void 0);
+			if (snapshot !== void 0) return snapshotToCredential(snapshot);
+		}
+		return readLoomyCredentialFor(activeUserId(), authFile());
+	};
 	const catalog = new LoomyCatalog();
 	const shim = createLoomyShim({
 		catalog,
@@ -1146,6 +1296,26 @@ function apply(ctx, config = {}) {
 			...model.image === true ? { image: true } : {},
 			...model.contextWindow === void 0 ? {} : { contextWindow: model.contextWindow }
 		})),
+		snapshots: async () => {
+			const store = credentialStore();
+			if (store === void 0) return [];
+			return (await listCredentialSnapshots(store)).map((snapshot) => ({
+				userId: snapshot.userId,
+				...snapshot.maskedPhone === void 0 ? {} : { maskedPhone: snapshot.maskedPhone },
+				savedAt: snapshot.savedAt
+			}));
+		},
+		pull: async () => {
+			const store = credentialStore();
+			if (store === void 0) throw new Error("this profile cannot store credentials");
+			const live = await readAllLoomyCredentials();
+			if (live.length === 0) throw new Error("Loomy has no cached sign-in to pull; sign in through the Loomy desktop app first");
+			return (await saveCredentialSnapshots(store, live, (/* @__PURE__ */ new Date()).toISOString())).map((snapshot) => ({
+				userId: snapshot.userId,
+				...snapshot.maskedPhone === void 0 ? {} : { maskedPhone: snapshot.maskedPhone },
+				savedAt: snapshot.savedAt
+			}));
+		},
 		refresh: async () => {
 			const now = Date.now();
 			if (now - lastRefresh < REFRESH_THROTTLE_MS) return;

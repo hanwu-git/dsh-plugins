@@ -46,6 +46,20 @@ export interface LoomyWebAccount {
   maskedPhone?: string
 }
 
+/**
+ * One account's saved sign-in, as the settings card lists it.
+ *
+ * The session itself never crosses to the browser: only the masked phone and
+ * the pull time are shown, which is all the card needs to say "this account is
+ * saved and how stale that copy is".
+ */
+export interface LoomyWebSnapshot {
+  userId: string
+  maskedPhone?: string
+  /** ISO timestamp of the pull that wrote this snapshot. */
+  savedAt: string
+}
+
 /** The JSON document the plugin card renders. */
 export type LoomyWebStatus =
   | { status: 'signed-out' }
@@ -57,6 +71,8 @@ export type LoomyWebStatus =
     activeUserId?: string
     /** All accounts Loomy has signed in on this machine, newest login first. */
     accounts?: LoomyWebAccount[]
+    /** Accounts whose sign-in the plugin itself saved, newest pull first. */
+    snapshots?: LoomyWebSnapshot[]
     /** How many models the plugin is currently serving. */
     modelCount: number
     /** Every model the account can reach, including image generators. */

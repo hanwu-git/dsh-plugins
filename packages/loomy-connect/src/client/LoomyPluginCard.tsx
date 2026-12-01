@@ -256,6 +256,37 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
       if (mounted.current) setBusy(false)
     }
   }
+  const [pullBusy, setPullBusy] = useState(false)
+  const [pullNote, setPullNote] = useState<string | undefined>(undefined)
+  const manualPull = async (): Promise<void> => {
+    setPullBusy(true)
+    setPullNote(undefined)
+    try {
+      // The status route is registered as one exact path, so the action travels
+      // in the body rather than in a `/pull` sub-path that nothing serves.
+      const response = await fetch(LOOMY_STATUS_PATH, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action: 'pull' }),
+      })
+      const value = (await response.json().catch(() => undefined)) as
+        | { ok?: boolean; accounts?: { userId: string }[]; error?: string }
+        | undefined
+      if (!response.ok) throw new Error(value?.error ?? `HTTP ${response.status}`)
+      const count = value?.accounts?.length ?? 0
+      if (mounted.current) setPullNote(t('pulledCount', { count }))
+      // A pull can change which credential later requests run as, so re-read
+      // the card state right away instead of waiting for the next poll.
+      await refresh(undefined, true)
+    } catch (error) {
+      if (mounted.current) {
+        setPullNote(t('pullFailed', { message: error instanceof Error ? error.message : t('requestFailed') }))
+      }
+    } finally {
+      if (mounted.current) setPullBusy(false)
+    }
+  }
   const title = t('title')
   const label =
     status.status === 'signed-in'
@@ -279,18 +310,34 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
                   <StateDot state={dotState(status.status)} />
                   <span>{label}</span>
                 </div>
-                <button
-                  type="button"
-                  className={CSS.refreshButton}
-                  disabled={busy}
-                  onClick={() => void manualRefresh()}
-                >
-                  <span className={CSS.refreshInner}>
-                    <RefreshIcon spinning={busy} />
-                    <span>{busy ? t('refreshing') : t('refresh')}</span>
-                  </span>
-                </button>
+                <span className={CSS.refreshRow}>
+                  <button
+                    type="button"
+                    className={CSS.refreshButton}
+                    disabled={pullBusy}
+                    title={t('pullHint')}
+                    onClick={() => void manualPull()}
+                  >
+                    <span className={CSS.refreshInner}>
+                      <span>{pullBusy ? t('pulling') : t('pullCredentials')}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={CSS.refreshButton}
+                    disabled={busy}
+                    onClick={() => void manualRefresh()}
+                  >
+                    <span className={CSS.refreshInner}>
+                      <RefreshIcon spinning={busy} />
+                      <span>{busy ? t('refreshing') : t('refresh')}</span>
+                    </span>
+                  </button>
+                </span>
               </div>
+              {pullNote === undefined
+                ? null
+                : <p className={CSS.pullNote} role="status">{pullNote}</p>}
             </div>
             {status.status === 'signed-in' && (status.accounts?.length ?? 0) > 0
               ? (

@@ -104,6 +104,8 @@ window.__ModuleLoader__.load({
 			refreshInner: "dlc_refreshInner",
 			refreshSpin: "dlc_refreshSpin",
 			refreshButton: "dlc_refreshButton",
+			refreshRow: "dlc_refreshRow",
+			pullNote: "dlc_pullNote",
 			tabs: "dlc_tabs",
 			tab: "dlc_tab",
 			tabActive: "dlc_tabActive",
@@ -178,6 +180,10 @@ window.__ModuleLoader__.load({
 .dlc_refreshButton:hover:not(:disabled){background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-label-dimmed)}
 .dlc_refreshButton:disabled{opacity:.6;cursor:default}
 .dlc_refreshButton:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+/* Pull and refresh sit side by side; a wrap keeps both reachable on narrow cards. */
+.dlc_refreshRow{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+/* The pull result is one line of plain feedback, never an error banner. */
+.dlc_pullNote{margin:6px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
 .dlc_tag{display:inline-flex;align-items:center;font-size:11px;line-height:18px;padding:0 8px;border-radius:999px;
   color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-3);
   border:.5px solid var(--dsw-alias-border-l3);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -550,6 +556,32 @@ window.__ModuleLoader__.load({
 					if (mounted.current) setBusy(false);
 				}
 			};
+			const [pullBusy, setPullBusy] = (0, react.useState)(false);
+			const [pullNote, setPullNote] = (0, react.useState)(void 0);
+			const manualPull = async () => {
+				setPullBusy(true);
+				setPullNote(void 0);
+				try {
+					const response = await fetch(LOOMY_STATUS_PATH, {
+						method: "POST",
+						headers: {
+							accept: "application/json",
+							"content-type": "application/json"
+						},
+						credentials: "same-origin",
+						body: JSON.stringify({ action: "pull" })
+					});
+					const value = await response.json().catch(() => void 0);
+					if (!response.ok) throw new Error(value?.error ?? `HTTP ${response.status}`);
+					const count = value?.accounts?.length ?? 0;
+					if (mounted.current) setPullNote(t("pulledCount", { count }));
+					await refresh(void 0, true);
+				} catch (error) {
+					if (mounted.current) setPullNote(t("pullFailed", { message: error instanceof Error ? error.message : t("requestFailed") }));
+				} finally {
+					if (mounted.current) setPullBusy(false);
+				}
+			};
 			const title = t("title");
 			const label = status.status === "signed-in" ? status.account === void 0 ? t("signedIn") : t("signedInAs", { account: status.account }) : status.status === "error" ? t("requestFailed") : t("signedOut");
 			const rawUpdatedAt = status.status === "signed-in" ? status.points?.updatedAt : void 0;
@@ -559,25 +591,42 @@ window.__ModuleLoader__.load({
 			const body = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: isPage ? CSS$1.pageBody : CSS$1.body,
 				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: CSS$1.section,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 							className: CSS$1.row,
 							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 								className: CSS$1.status,
 								role: "status",
 								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(StateDot, { state: dotState(status.status) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: label })]
-							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-								type: "button",
-								className: CSS$1.refreshButton,
-								disabled: busy,
-								onClick: () => void manualRefresh(),
-								children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-									className: CSS$1.refreshInner,
-									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RefreshIcon, { spinning: busy }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: busy ? t("refreshing") : t("refresh") })]
-								})
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+								className: CSS$1.refreshRow,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: CSS$1.refreshButton,
+									disabled: pullBusy,
+									title: t("pullHint"),
+									onClick: () => void manualPull(),
+									children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: CSS$1.refreshInner,
+										children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: pullBusy ? t("pulling") : t("pullCredentials") })
+									})
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: CSS$1.refreshButton,
+									disabled: busy,
+									onClick: () => void manualRefresh(),
+									children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+										className: CSS$1.refreshInner,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RefreshIcon, { spinning: busy }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: busy ? t("refreshing") : t("refresh") })]
+									})
+								})]
 							})]
-						})
+						}), pullNote === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+							className: CSS$1.pullNote,
+							role: "status",
+							children: pullNote
+						})]
 					}),
 					status.status === "signed-in" && (status.accounts?.length ?? 0) > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: CSS$1.section,
@@ -1318,6 +1367,11 @@ window.__ModuleLoader__.load({
 			badgeLimitedFree: "Limited-time free",
 			refresh: "Refresh",
 			refreshing: "Refreshing…",
+			pullCredentials: "Pull sign-in",
+			pulling: "Pulling…",
+			pullHint: "Save the account Loomy is signed in as into DSH, so chat keeps working after Loomy’s cache is cleared.",
+			pulledCount: "Pulled {count} account(s) from Loomy.",
+			pullFailed: "Pull failed: {message}",
 			requestFailed: "Request failed",
 			activeAccountLabel: "Chat account",
 			activeAccountHint: "Chat requests run as the selected account. Points still show Loomy’s currently displayed balance.",
@@ -1368,6 +1422,11 @@ window.__ModuleLoader__.load({
 			badgeLimitedFree: "限时免费",
 			refresh: "刷新",
 			refreshing: "正在刷新…",
+			pullCredentials: "拉取登录信息",
+			pulling: "正在拉取…",
+			pullHint: "把 Loomy 当前登录的账号存入 DSH，Loomy 缓存被清空后聊天仍可用。",
+			pulledCount: "已从 Loomy 拉取 {count} 个账号。",
+			pullFailed: "拉取失败：{message}",
 			requestFailed: "请求失败",
 			activeAccountLabel: "聊天账号",
 			activeAccountHint: "聊天请求使用所选账号；积分仍显示 Loomy 客户端当前展示的余额。",

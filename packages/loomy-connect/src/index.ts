@@ -6,6 +6,14 @@ import type {} from '@deepseek-ai/dsh-settings'
 import { LoomyCatalog } from './catalog.ts'
 import { createLoomyAdapter, LOOMY_PROVIDER } from './adapter.ts'
 import { readAllLoomyCredentials, readLoomyCredential, readLoomyCredentialFor, type LoomyCredential } from './auth.ts'
+import {
+  listCredentialSnapshots,
+  readSnapshotFor,
+  saveCredentialSnapshots,
+  snapshotToCredential,
+  type LoomyCredentialSnapshot,
+  type LoomyCredentialStore,
+} from './credentials.ts'
 import { createLoomyShim } from './shim.ts'
 import { readLoomyPoints, resetLoomyPointsCache } from './points.ts'
 import { registerLoomyStatusRoute } from './web-status.ts'
@@ -76,8 +84,32 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
     if (entry === undefined || editor === undefined) return
     await editor.edit(entry, current => ({ ...current, activeUserId: userId }))
   }
-  /** The selected account drives chat requests; points stay on Loomy's own view. */
-  const requestCredential = (): Promise<LoomyCredential> => readLoomyCredentialFor(activeUserId(), authFile())
+  /**
+   * DSH's credential service, when this profile exposes it.
+   *
+   * Read through `ctx.get` instead of a hard `inject` on purpose: a profile that
+   * cannot store secrets keeps working off Loomy's live cache rather than failing
+   * to load this whole plugin.
+   */
+  const credentialStore = (): LoomyCredentialStore | undefined =>
+    (ctx as unknown as { get(name: string): unknown }).get('credentials') as LoomyCredentialStore | undefined
+
+  /**
+   * The credential a chat request runs as, snapshot first.
+   *
+   * Snapshots are what the card's 「拉取登录信息」 saved, so they keep working after
+   * Loomy's renderer cache is cleared or unreadable. Only when nothing was ever
+   * pulled does the live cache answer, which leaves an existing profile running
+   * exactly as before the feature existed.
+   */
+  const requestCredential = async (): Promise<LoomyCredential> => {
+    const store = credentialStore()
+    if (store !== undefined) {
+      const snapshot = await readSnapshotFor(store, activeUserId()).catch(() => undefined)
+      if (snapshot !== undefined) return snapshotToCredential(snapshot)
+    }
+    return readLoomyCredentialFor(activeUserId(), authFile())
+  }
 
   const catalog = new LoomyCatalog()
   const shim = createLoomyShim({ catalog, authFile, credential: requestCredential, logger: ctx.logger })
@@ -104,6 +136,27 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
       ...model.image === true ? { image: true } : {},
       ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
     })),
+    snapshots: async () => {
+      const store = credentialStore()
+      if (store === undefined) return []
+      return (await listCredentialSnapshots(store)).map(snapshot => ({
+        userId: snapshot.userId,
+        ...snapshot.maskedPhone === undefined ? {} : { maskedPhone: snapshot.maskedPhone },
+        savedAt: snapshot.savedAt,
+      }))
+    },
+    pull: async () => {
+      const store = credentialStore()
+      if (store === undefined) throw new Error('this profile cannot store credentials')
+      const live = await readAllLoomyCredentials()
+      if (live.length === 0) throw new Error('Loomy has no cached sign-in to pull; sign in through the Loomy desktop app first')
+      const saved = await saveCredentialSnapshots(store, live, new Date().toISOString())
+      return saved.map(snapshot => ({
+        userId: snapshot.userId,
+        ...snapshot.maskedPhone === undefined ? {} : { maskedPhone: snapshot.maskedPhone },
+        savedAt: snapshot.savedAt,
+      }))
+    },
     refresh: async () => {
       // The card's button is the only caller, but it can be clicked repeatedly:
       // one refresh per window is plenty, and each one hits Loomy's API.
