@@ -41,6 +41,7 @@ const PLUGIN_DIRS = [
   'memory-nodes',
   'composer-buttons',
   'credit-hud',
+  'tool-picker',
 ]
 
 function gitHead() {

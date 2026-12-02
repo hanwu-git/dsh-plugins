@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.4.2",
-          "publishTimestamp": 1796180889,
+          "publishTimestamp": 1796196666,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "36bf8fc8fa43ab74bc5a6c660d5f43c08a671b7e",
+            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.1.1",
-          "publishTimestamp": 1796180889,
+          "publishTimestamp": 1796196666,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "36bf8fc8fa43ab74bc5a6c660d5f43c08a671b7e",
+            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1796180889,
+          "publishTimestamp": 1796196666,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "36bf8fc8fa43ab74bc5a6c660d5f43c08a671b7e",
+            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.2.3",
-          "publishTimestamp": 1796180889,
+          "publishTimestamp": 1796196666,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "36bf8fc8fa43ab74bc5a6c660d5f43c08a671b7e",
+            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,12 +171,47 @@
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1796180889,
+          "publishTimestamp": 1796196666,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "36bf8fc8fa43ab74bc5a6c660d5f43c08a671b7e",
+            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
             "path": "packages/credit-hud"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-0 <0.3.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-tool-picker",
+      "title": {
+        "en": "Tool picker",
+        "zh": "工具选择"
+      },
+      "description": {
+        "en": "Settings page that chooses which tools the conversation keeps: checked tools stay in the model's catalog, unchecked ones are hidden from it while their plugins remain installed and configured. Changes apply from the next step of every live session. Tools registered on a single agent only (for example some MCP tools) cannot be hidden.",
+        "zh": "在设置中勾选对话可用的工具：勾选的工具保留在模型目录里，未勾选的工具不再提供给模型，但其插件保持安装与配置不变。保存后从所有会话的下一个步骤起即时生效。仅注册在单个会话上的工具（如部分 MCP 工具）无法隐藏。"
+      },
+      "icon": "icons/tool-picker.svg",
+      "author": "hanwu-git",
+      "repository": {
+        "url": "https://github.com/hanwu-git/dsh-plugins",
+        "directory": "packages/tool-picker"
+      },
+      "dist-tags": {
+        "latest": "0.1.2"
+      },
+      "versions": [
+        {
+          "version": "0.1.2",
+          "publishTimestamp": 1796196666,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/hanwu-git/dsh-plugins",
+            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
+            "path": "packages/tool-picker"
           },
           "engines": {
             "dsh": ">=0.2.2-0 <0.3.0"

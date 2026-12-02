@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tool picker",
+    "description": "Settings page that chooses which tools the conversation keeps: checked tools stay in the model's catalog, unchecked ones are hidden from it while their plugins remain installed and configured. Changes apply from the next step of every live session. Tools registered on a single agent only (for example some MCP tools) cannot be hidden."
+  }
+}

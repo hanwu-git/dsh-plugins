@@ -1,0 +1,6 @@
+# Tool picker: one row; the Settings page it serves writes `hidden` back here.
+- insert:
+    - id: tool-picker
+      name: dsh-tool-picker
+      config:
+        hidden: []
