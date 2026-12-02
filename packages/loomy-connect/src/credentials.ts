@@ -16,8 +16,22 @@
 
 import type { LoomyCredential } from './auth.ts'
 
-/** Record-key prefix; the rest of the key is the account's `userId`. */
-export const LOOMY_CREDENTIAL_KEY_PREFIX = 'loomy:account:'
+/**
+ * Record-key segments, matching DSH's own credential-key contract
+ * (`<scope>/<id>`, each segment `/^[a-z][a-z0-9-]*$/`).
+ *
+ * v0.4.0 wrote keys like `loomy:account:<userId>` — no slash, a colon, a
+ * digit-leading id — which the write path accepted but the startup loader
+ * rejects. One such record in `.credentials.yaml` made the whole credentials
+ * service fail to activate, which cascaded into a host startup crash loop.
+ * The scope/id split below is the fixed layout, and {@link loomyCredentialKey}
+ * asserts both segments before any write reaches the store.
+ */
+export const LOOMY_CREDENTIAL_SCOPE = 'loomy'
+/** `account-<userId>`; a Loomy userId is a digit string, so this stays in-pattern. */
+export const LOOMY_CREDENTIAL_ID_PREFIX = 'account-'
+/** DSH's own credential-key segment rule, restated here to fail before a write. */
+const KEY_SEGMENT_PATTERN = /^[a-z][a-z0-9-]*$/
 
 /** One account's saved sign-in, as it is stored and as the card displays it. */
 export interface LoomyCredentialSnapshot {
@@ -48,13 +62,27 @@ export interface LoomyCredentialStore {
 
 /** The record key one account's snapshot lives under. */
 export function loomyCredentialKey(userId: string): string {
-  return `${LOOMY_CREDENTIAL_KEY_PREFIX}${userId.trim()}`
+  const trimmed = userId.trim()
+  if (trimmed === '') throw new TypeError('loomy credential key needs a non-empty userId')
+  const id = `${LOOMY_CREDENTIAL_ID_PREFIX}${trimmed}`
+  // DSH validates key segments only when a document is parsed back, so an
+  // off-contract key would poison `.credentials.yaml` and crash every later
+  // host startup (the 0.4.0 crash loop). Fail here, at the write source,
+  // before any store ever sees the key.
+  for (const segment of [LOOMY_CREDENTIAL_SCOPE, id]) {
+    if (!KEY_SEGMENT_PATTERN.test(segment)) {
+      throw new TypeError(`loomy credential key segment "${segment}" must match ${String(KEY_SEGMENT_PATTERN)}`)
+    }
+  }
+  return `${LOOMY_CREDENTIAL_SCOPE}/${id}`
 }
 
 /** The account a record key belongs to, or `undefined` for a foreign record. */
 export function userIdFromCredentialKey(key: string): string | undefined {
-  if (!key.startsWith(LOOMY_CREDENTIAL_KEY_PREFIX)) return undefined
-  const userId = key.slice(LOOMY_CREDENTIAL_KEY_PREFIX.length).trim()
+  const [scope, id] = key.split('/')
+  if (scope !== LOOMY_CREDENTIAL_SCOPE || id === undefined) return undefined
+  if (!id.startsWith(LOOMY_CREDENTIAL_ID_PREFIX)) return undefined
+  const userId = id.slice(LOOMY_CREDENTIAL_ID_PREFIX.length).trim()
   return userId === '' ? undefined : userId
 }
 

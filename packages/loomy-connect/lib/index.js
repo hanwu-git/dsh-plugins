@@ -793,16 +793,36 @@ function createLoomyAdapter(catalog, shim, ctx) {
 }
 //#endregion
 //#region src/credentials.ts
-/** Record-key prefix; the rest of the key is the account's `userId`. */
-const LOOMY_CREDENTIAL_KEY_PREFIX = "loomy:account:";
+/**
+* Record-key segments, matching DSH's own credential-key contract
+* (`<scope>/<id>`, each segment `/^[a-z][a-z0-9-]*$/`).
+*
+* v0.4.0 wrote keys like `loomy:account:<userId>` — no slash, a colon, a
+* digit-leading id — which the write path accepted but the startup loader
+* rejects. One such record in `.credentials.yaml` made the whole credentials
+* service fail to activate, which cascaded into a host startup crash loop.
+* The scope/id split below is the fixed layout, and {@link loomyCredentialKey}
+* asserts both segments before any write reaches the store.
+*/
+const LOOMY_CREDENTIAL_SCOPE = "loomy";
+/** `account-<userId>`; a Loomy userId is a digit string, so this stays in-pattern. */
+const LOOMY_CREDENTIAL_ID_PREFIX = "account-";
+/** DSH's own credential-key segment rule, restated here to fail before a write. */
+const KEY_SEGMENT_PATTERN = /^[a-z][a-z0-9-]*$/;
 /** The record key one account's snapshot lives under. */
 function loomyCredentialKey(userId) {
-	return `${LOOMY_CREDENTIAL_KEY_PREFIX}${userId.trim()}`;
+	const trimmed = userId.trim();
+	if (trimmed === "") throw new TypeError("loomy credential key needs a non-empty userId");
+	const id = `${LOOMY_CREDENTIAL_ID_PREFIX}${trimmed}`;
+	for (const segment of [LOOMY_CREDENTIAL_SCOPE, id]) if (!KEY_SEGMENT_PATTERN.test(segment)) throw new TypeError(`loomy credential key segment "${segment}" must match ${String(KEY_SEGMENT_PATTERN)}`);
+	return `${LOOMY_CREDENTIAL_SCOPE}/${id}`;
 }
 /** The account a record key belongs to, or `undefined` for a foreign record. */
 function userIdFromCredentialKey(key) {
-	if (!key.startsWith("loomy:account:")) return void 0;
-	const userId = key.slice(14).trim();
+	const [scope, id] = key.split("/");
+	if (scope !== "loomy" || id === void 0) return void 0;
+	if (!id.startsWith("account-")) return void 0;
+	const userId = id.slice(8).trim();
 	return userId === "" ? void 0 : userId;
 }
 /**
@@ -1399,4 +1419,4 @@ function apply(ctx, config = {}) {
 	}).catch((error) => ctx.logger.error("dsh-loomy-connect: failed to start loopback gateway", error));
 }
 //#endregion
-export { Config, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LoomyCatalog, LoomyUpstreamClient, apply, createLoomyAdapter, createLoomyShim, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, inject, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, registerLoomyStatusRoute, resetLoomyPointsCache, resolveAuthFile };
+export { Config, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LoomyCatalog, LoomyUpstreamClient, apply, createLoomyAdapter, createLoomyShim, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };

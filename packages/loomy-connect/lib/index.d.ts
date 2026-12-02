@@ -350,6 +350,80 @@ declare function loomyStatusHandler(deps: LoomyStatusRouteOptions): (req: Incomi
 /** Mount the GET status route on an optional webServer context. */
 declare function registerLoomyStatusRoute(ctx: Context, deps: LoomyStatusRouteOptions): void;
 //#endregion
+//#region src/credentials.d.ts
+/**
+ * Record-key segments, matching DSH's own credential-key contract
+ * (`<scope>/<id>`, each segment `/^[a-z][a-z0-9-]*$/`).
+ *
+ * v0.4.0 wrote keys like `loomy:account:<userId>` — no slash, a colon, a
+ * digit-leading id — which the write path accepted but the startup loader
+ * rejects. One such record in `.credentials.yaml` made the whole credentials
+ * service fail to activate, which cascaded into a host startup crash loop.
+ * The scope/id split below is the fixed layout, and {@link loomyCredentialKey}
+ * asserts both segments before any write reaches the store.
+ */
+declare const LOOMY_CREDENTIAL_SCOPE = "loomy";
+/** `account-<userId>`; a Loomy userId is a digit string, so this stays in-pattern. */
+declare const LOOMY_CREDENTIAL_ID_PREFIX = "account-";
+/** One account's saved sign-in, as it is stored and as the card displays it. */
+interface LoomyCredentialSnapshot {
+  session: string;
+  userId: string;
+  /** Already-masked phone number, for display only. */
+  maskedPhone?: string;
+  /** ISO timestamp of the pull that wrote this snapshot. */
+  savedAt: string;
+}
+/**
+ * The slice of `ctx.credentials` this module needs.
+ *
+ * Only the record half is used: a Loomy session is an authorization grant this
+ * plugin holds, not something layered from the environment. Structural typing
+ * keeps the real service assignable while the tests supply a plain map.
+ */
+interface LoomyCredentialStore {
+  readRecord(key: string): Promise<{
+    kind: string;
+    payload: unknown;
+  } | undefined>;
+  modifyRecord(key: string, mutate: (current: {
+    kind: string;
+    payload: unknown;
+  } | undefined) => Promise<{
+    kind: string;
+    payload: unknown;
+  } | undefined>): Promise<{
+    kind: string;
+    payload: unknown;
+  } | undefined>;
+  deleteRecord(key: string): Promise<void>;
+  listRecords(): Promise<readonly {
+    key: string;
+  }[]>;
+}
+/** The record key one account's snapshot lives under. */
+declare function loomyCredentialKey(userId: string): string;
+/** The account a record key belongs to, or `undefined` for a foreign record. */
+declare function userIdFromCredentialKey(key: string): string | undefined;
+/** Write or replace every given account's snapshot; returns what was written. */
+declare function saveCredentialSnapshots(store: LoomyCredentialStore, credentials: readonly LoomyCredential[], savedAt: string): Promise<LoomyCredentialSnapshot[]>;
+/** One account's snapshot, or `undefined` when nothing was pulled for it. */
+declare function readCredentialSnapshot(store: LoomyCredentialStore, userId: string): Promise<LoomyCredentialSnapshot | undefined>;
+/** Every readable snapshot, newest pull first. */
+declare function listCredentialSnapshots(store: LoomyCredentialStore): Promise<LoomyCredentialSnapshot[]>;
+/**
+ * The snapshot a chat request should run as, chosen snapshot-first.
+ *
+ * `activeUserId` is the account picked in the card. When it has a snapshot that
+ * snapshot wins; otherwise the newest snapshot is used, which is what makes a
+ * pull meaningful for the account the user last signed in on. Returning
+ * `undefined` means nothing has been pulled yet and the caller must fall back to
+ * Loomy's live cache.
+ */
+declare function readSnapshotFor(store: LoomyCredentialStore, activeUserId: string | undefined): Promise<LoomyCredentialSnapshot | undefined>;
+/** Project a snapshot down to the credential shape the request path expects. */
+declare function snapshotToCredential(snapshot: LoomyCredentialSnapshot): LoomyCredential;
+//#endregion
 //#region src/index.d.ts
 declare const name = "llm-loomy";
 declare const inject: string[];
@@ -385,4 +459,4 @@ interface ConfigShape {
 declare const LOOMY_SETTINGS_NS = "loomy";
 declare function apply(ctx: Context, config?: ConfigShape): void;
 //#endregion
-export { Config, ConfigShape, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebPoints, type LoomyWebStatus, apply, createLoomyAdapter, createLoomyShim, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, inject, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, registerLoomyStatusRoute, resetLoomyPointsCache, resolveAuthFile };
+export { Config, ConfigShape, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebPoints, type LoomyWebStatus, apply, createLoomyAdapter, createLoomyShim, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };

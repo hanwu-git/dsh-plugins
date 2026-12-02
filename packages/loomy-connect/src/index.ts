@@ -8,6 +8,8 @@ import { createLoomyAdapter, LOOMY_PROVIDER } from './adapter.ts'
 import { readAllLoomyCredentials, readLoomyCredential, readLoomyCredentialFor, type LoomyCredential } from './auth.ts'
 import {
   listCredentialSnapshots,
+  LOOMY_CREDENTIAL_ID_PREFIX,
+  LOOMY_CREDENTIAL_SCOPE,
   readSnapshotFor,
   saveCredentialSnapshots,
   snapshotToCredential,
@@ -263,3 +265,14 @@ export {
 } from './points.ts'
 export { LOOMY_STATUS_PATH, type LoomyWebPoints, type LoomyWebStatus } from './status-paths.ts'
 export { loomyStatusHandler, loomyWebStatus, registerLoomyStatusRoute, type LoomyStatusRouteOptions } from './web-status.ts'
+export {
+  LOOMY_CREDENTIAL_ID_PREFIX,
+  LOOMY_CREDENTIAL_SCOPE,
+  listCredentialSnapshots,
+  loomyCredentialKey,
+  readCredentialSnapshot,
+  readSnapshotFor,
+  saveCredentialSnapshots,
+  snapshotToCredential,
+  userIdFromCredentialKey,
+} from './credentials.ts'
