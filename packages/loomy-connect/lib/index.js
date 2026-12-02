@@ -376,6 +376,15 @@ async function readLoomyCredential(authFile) {
 //#endregion
 //#region src/upstream.ts
 const LOOMY_API_BASE = "https://loomyad.xunfei.cn/api/v1";
+/**
+* Hard ceiling for one model-discovery call.
+*
+* Cold DNS+TLS to the gateway has been measured at 0.8-1.2s, but a hung or
+* black-holed gateway used to stall the startup refresh for the OS-level TCP
+* timeout. A timed-out discovery just falls through to the local config file
+* and the built-in snapshot, so the plugin starts usable either way.
+*/
+const MODELS_TIMEOUT_MS = 1e4;
 var LoomyUpstreamClient = class {
 	/**
 	* The account's model list, carrying Loomy's own rate labels.
@@ -385,6 +394,7 @@ var LoomyUpstreamClient = class {
 	* says what each model costs.
 	*/
 	async models(credential, signal) {
+		const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS);
 		const response = await fetch(`${LOOMY_API_BASE}/models`, {
 			headers: {
 				Accept: "application/json",
@@ -392,7 +402,7 @@ var LoomyUpstreamClient = class {
 				token: credential.session,
 				"X-User-Id": credential.userId
 			},
-			...signal === void 0 ? {} : { signal }
+			signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout])
 		});
 		if (!response.ok) throw new Error(`Loomy model list failed (HTTP ${response.status})`);
 		return response.text();
@@ -1326,6 +1336,15 @@ function apply(ctx, config = {}) {
 	}));
 	let reapply;
 	let lastRefresh = 0;
+	/**
+	* The in-flight discovery, shared by every trigger.
+	*
+	* Startup, a settings change, and the card's refresh button can all fire
+	* within seconds of each other; each discovery costs an upstream HTTPS call,
+	* so overlapping triggers must join the same promise instead of stacking
+	* requests. `null` once the shared run settles.
+	*/
+	let inFlight = null;
 	ctx.inject(["settings"], (settingsCtx) => {
 		settingsCtx.settings.installSection(ctx, LOOMY_SETTINGS_NS, Config, config, {
 			setSource(next) {
@@ -1358,18 +1377,25 @@ function apply(ctx, config = {}) {
 		});
 		reapply = async () => {
 			if (closed) return;
-			try {
+			if (inFlight !== null) return inFlight;
+			inFlight = (async () => {
 				try {
-					await catalog.refreshFromApi(await requestCredential());
-				} catch {
-					await catalog.refreshFromFile(configFile());
+					try {
+						await catalog.refreshFromApi(await requestCredential());
+					} catch {
+						await catalog.refreshFromFile(configFile());
+					}
+					loomy.invalidate();
+				} catch (error) {
+					ctx.logger.warn("dsh-loomy-connect: using fallback catalog; unable to read Loomy model configuration", error);
+				} finally {
+					inFlight = null;
 				}
-				loomy.invalidate();
-			} catch (error) {
-				ctx.logger.warn("dsh-loomy-connect: using fallback catalog; unable to read Loomy model configuration", error);
-			}
+			})();
+			return inFlight;
 		};
-		await reapply();
+		reapply();
+		import("@earendil-works/pi-ai/api/openai-completions").catch(() => void 0);
 	}).catch((error) => ctx.logger.error("dsh-loomy-connect: failed to start loopback gateway", error));
 }
 //#endregion

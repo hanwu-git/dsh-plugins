@@ -172,6 +172,15 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
   // it synchronously at attach, before the adapter exists) is a harmless no-op.
   let reapply: (() => Promise<void>) | undefined
   let lastRefresh = 0
+  /**
+   * The in-flight discovery, shared by every trigger.
+   *
+   * Startup, a settings change, and the card's refresh button can all fire
+   * within seconds of each other; each discovery costs an upstream HTTPS call,
+   * so overlapping triggers must join the same promise instead of stacking
+   * requests. `null` once the shared run settles.
+   */
+  let inFlight: Promise<void> | null = null
 
   // Registering the namespace is what makes the browser card reachable: the
   // Plugin configuration tab renders the intersection of the namespaces the
@@ -194,17 +203,34 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
     ctx.effect(() => () => { releaseAdapter(); releaseDirectory() })
     reapply = async () => {
       if (closed) return
-      // Loomy's own list is authoritative and carries the rates; the generated
-      // OpenCode config is the fallback when the API cannot be reached.
-      try {
-        try { await catalog.refreshFromApi(await requestCredential()) }
-        catch { await catalog.refreshFromFile(configFile()) }
-        loomy.invalidate()
-      } catch (error) {
-        ctx.logger.warn('dsh-loomy-connect: using fallback catalog; unable to read Loomy model configuration', error)
-      }
+      if (inFlight !== null) return inFlight
+      inFlight = (async () => {
+        // Loomy's own list is authoritative and carries the rates; the generated
+        // OpenCode config is the fallback when the API cannot be reached.
+        try {
+          try { await catalog.refreshFromApi(await requestCredential()) }
+          catch { await catalog.refreshFromFile(configFile()) }
+          loomy.invalidate()
+        } catch (error) {
+          ctx.logger.warn('dsh-loomy-connect: using fallback catalog; unable to read Loomy model configuration', error)
+        } finally {
+          inFlight = null
+        }
+      })()
+      return inFlight
     }
-    await reapply()
+    // Background refresh: registering the provider must not wait on a cold
+    // upstream HTTPS call, so the user can pick a model and send immediately
+    // (the built-in snapshot answers until the live list lands) while the
+    // discovery runs on its own. A side effect of this call is the undici
+    // connection pool warming up for chat requests that follow.
+    void reapply()
+    // Preload pi-ai's OpenAI-completions implementation now rather than during
+    // the first chat stream: the lazy wrapper imports it on first use, and
+    // pulling that in at startup removes a process-lifetime one-off from the
+    // very first reply. Same module URL, so the lazy loader later resolves to
+    // the already-cached module — this is pure warm-up with no second copy.
+    void import('@earendil-works/pi-ai/api/openai-completions').catch(() => undefined)
   }).catch(error => ctx.logger.error('dsh-loomy-connect: failed to start loopback gateway', error))
 }
 

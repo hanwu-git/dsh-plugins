@@ -3,6 +3,16 @@ import type { LoomyCredential } from './auth.ts'
 
 export const LOOMY_API_BASE = 'https://loomyad.xunfei.cn/api/v1'
 
+/**
+ * Hard ceiling for one model-discovery call.
+ *
+ * Cold DNS+TLS to the gateway has been measured at 0.8-1.2s, but a hung or
+ * black-holed gateway used to stall the startup refresh for the OS-level TCP
+ * timeout. A timed-out discovery just falls through to the local config file
+ * and the built-in snapshot, so the plugin starts usable either way.
+ */
+export const MODELS_TIMEOUT_MS = 10_000
+
 export class LoomyUpstreamClient {
   /**
    * The account's model list, carrying Loomy's own rate labels.
@@ -12,6 +22,10 @@ export class LoomyUpstreamClient {
    * says what each model costs.
    */
   async models(credential: LoomyCredential, signal?: AbortSignal): Promise<string> {
+    // The caller's signal wins (the shim aborts with the request); otherwise a
+    // discovery call gets the hard ceiling above so a hung gateway cannot
+    // stall the startup refresh indefinitely.
+    const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS)
     const response = await fetch(`${LOOMY_API_BASE}/models`, {
       headers: {
         Accept: 'application/json',
@@ -19,7 +33,7 @@ export class LoomyUpstreamClient {
         token: credential.session,
         'X-User-Id': credential.userId,
       },
-      ...(signal === undefined ? {} : { signal }),
+      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     })
     if (!response.ok) throw new Error(`Loomy model list failed (HTTP ${response.status})`)
     return response.text()
