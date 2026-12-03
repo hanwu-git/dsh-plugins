@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.4.2",
-          "publishTimestamp": 1796196666,
+          "publishTimestamp": 1796288781,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
+            "commit": "5f8e27fda89fca041cd36c68195deb8142deb6fa",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -51,8 +51,8 @@
         "zh": "统一模型中心"
       },
       "description": {
-        "en": "One wide popup for all connected platforms: horizontal provider tabs, frequency-pinned favorites, cross-provider search, and one-click session model switching. Independent of connector plugins, so connector upgrades cannot change its UI.",
-        "zh": "一个宽弹窗集中所有已连接平台的模型：横排标签切换、按使用频率置顶常用、跨连接搜索、点击即切换会话模型。独立于各连接器插件，连接器升级不影响界面。"
+        "en": "One wide popup for all connected platforms (including Tabbit CN/Global): horizontal provider tabs, frequency-pinned favorites, cross-provider search, one-click session model switching, and a read-only connection strip on each Tabbit tab. Independent of connector plugins, so connector upgrades cannot change its UI.",
+        "zh": "一个宽弹窗集中所有已连接平台的模型（含 Tabbit 国内/国际）：横排标签切换、按使用频率置顶常用、跨连接搜索、点击即切换会话模型；Tabbit 标签顶部显示连接状态。独立于各连接器插件，连接器升级不影响界面。"
       },
       "icon": "icons/unified-model-center.svg",
       "author": "hanwu-git",
@@ -61,16 +61,16 @@
         "directory": "packages/unified-model-center"
       },
       "dist-tags": {
-        "latest": "1.1.1"
+        "latest": "1.3.0"
       },
       "versions": [
         {
-          "version": "1.1.1",
-          "publishTimestamp": 1796196666,
+          "version": "1.3.0",
+          "publishTimestamp": 1796288781,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
+            "commit": "5f8e27fda89fca041cd36c68195deb8142deb6fa",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1796196666,
+          "publishTimestamp": 1796288781,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
+            "commit": "5f8e27fda89fca041cd36c68195deb8142deb6fa",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.2.3",
-          "publishTimestamp": 1796196666,
+          "publishTimestamp": 1796288781,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
+            "commit": "5f8e27fda89fca041cd36c68195deb8142deb6fa",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -156,8 +156,8 @@
         "zh": "积分浮窗"
       },
       "description": {
-        "en": "A sidebar-footer entry that opens a floating panel listing the current credit balance of every connected platform: Trae (CN), WorkBuddy, Qoder (CN), Qoder (Global) and Loomy; Doubao Work has no readable balance route yet and shows a placeholder row. Every number is read from the owning plugin's own read-only route; nothing is written.",
-        "zh": "左下角一个「积分」入口，点开浮窗汇总各已接入平台的当前积分余额：Trae 国内、WorkBuddy、Qoder 国内、Qoder 国际、Loomy；豆包工作暂无可读余额接口，占位显示。数据全部来自各插件自身的只读路由，不写任何配置。"
+        "en": "A sidebar-footer entry that opens a floating panel listing the current credit balance of every connected platform: Trae (CN), WorkBuddy, Qoder (CN), Qoder (Global), Loomy, and Tabbit (CN/Global, remaining cycle quota); Doubao Work has no readable balance route yet and shows a placeholder row. Every number is read from the owning plugin's own read-only route; nothing is written.",
+        "zh": "左下角一个「积分」入口，点开浮窗汇总各已接入平台的当前积分余额：Trae 国内、WorkBuddy、Qoder 国内、Qoder 国际、Loomy、Tabbit 国内/国际（订阅周期剩余额度）；豆包工作暂无可读余额接口，占位显示。数据全部来自各插件自身的只读路由，不写任何配置。"
       },
       "icon": "icons/credit-hud.svg",
       "author": "hanwu-git",
@@ -166,16 +166,16 @@
         "directory": "packages/credit-hud"
       },
       "dist-tags": {
-        "latest": "0.1.0"
+        "latest": "0.2.1"
       },
       "versions": [
         {
-          "version": "0.1.0",
-          "publishTimestamp": 1796196666,
+          "version": "0.2.1",
+          "publishTimestamp": 1796288781,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
+            "commit": "5f8e27fda89fca041cd36c68195deb8142deb6fa",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.1.2",
-          "publishTimestamp": 1796196666,
+          "publishTimestamp": 1796288781,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "aec27ecca585745e7f2fa025ce521fcaa97adfd7",
+            "commit": "5f8e27fda89fca041cd36c68195deb8142deb6fa",
             "path": "packages/tool-picker"
           },
           "engines": {
