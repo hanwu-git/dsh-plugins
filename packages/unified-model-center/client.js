@@ -29,11 +29,17 @@ window.__ModuleLoader__.load({
         intro: '勾选要在模型中心显示的模型，用 ↑↓ 调整顺序（常用区按使用频率自动排在最前）。此处设置只影响「模型中心」弹窗，不改变 DSH 原生选择器或其它连接器的配置。',
         search: '搜索模型…', showAll: '全部显示', hideAll: '全部隐藏', refreshAll: '重新获取全部模型',
         saved: '已保存', saving: '保存中…', saveFailed: '保存失败：',
+        savedLocalOnly: '已生效（本机保存）',
         hiddenCount: '已隐藏 {count} 个模型', loading: '正在读取连接器模型…',
         noResults: '没有匹配的模型', noModels: '连接器里没有可用模型（请先在对应客户端登录）', moveUp: '上移', moveDown: '下移',
         effort: '思考', image: '生图', refresh: '重新获取模型', refreshing: '获取中…', refreshed: '已重新获取', refreshFailed: '获取失败：',
         updateTitle: '插件有更新', updateFound: '发现 {count} 个自研插件有新版本：', updateGo: '前往插件页更新', updateCancel: '稍后再说',
         updateIgnore: '忽略此版本', updateNone: '已是最新', updateCheckFail: '更新检测暂不可用',
+        providerEnabled: '整个渠道显示 / 关闭（关闭后模型中心与积分浮窗都不再显示该渠道）',
+        providerOff: '已关闭（模型中心与积分浮窗均隐藏）',
+        providerSignedOut: '未登录',
+        providerNoModels: '该渠道当前没有模型（可能未登录或未开通）',
+        hiddenHint: '关闭某个渠道请用它分组标题前的勾选，单个模型用下方勾选',
       },
       en: {
         nav: 'Model Center',
@@ -41,11 +47,17 @@ window.__ModuleLoader__.load({
         intro: 'Check the models to show in the model center and use ↑↓ to reorder (frequent ones are auto-pinned on top). This only affects the Model Center popup, not the native picker or other connectors.',
         search: 'Search models…', showAll: 'Show all', hideAll: 'Hide all', refreshAll: 'Re-fetch all models',
         saved: 'Saved', saving: 'Saving…', saveFailed: 'Save failed: ',
+        savedLocalOnly: 'Applied (saved on this machine)',
         hiddenCount: '{count} models hidden', loading: 'Loading connector models…',
         noResults: 'No matching models', noModels: 'No models available (sign in to the clients first)', moveUp: 'Move up', moveDown: 'Move down',
         effort: 'thinking', image: 'image', refresh: 'Re-fetch models', refreshing: 'Fetching…', refreshed: 'Re-fetched', refreshFailed: 'Fetch failed: ',
         updateTitle: 'Plugin updates', updateFound: '{count} self-built plugins have new versions:', updateGo: 'Open Plugins to update', updateCancel: 'Later',
         updateIgnore: 'Ignore this version', updateNone: 'Up to date', updateCheckFail: 'Update check unavailable',
+        providerEnabled: 'Show / hide this whole channel (hiding it also removes the row from the credit panel)',
+        providerOff: 'Off (hidden in the model center and the credit panel)',
+        providerSignedOut: 'Not signed in',
+        providerNoModels: 'This channel has no models right now (not signed in, or not enabled)',
+        hiddenHint: 'Use the checkbox in a group header to turn a whole channel off; use the row checkboxes for single models',
       },
     }
     function tr(t, key, vars) {
@@ -113,6 +125,28 @@ window.__ModuleLoader__.load({
           badge: null,
         })),
       },
+      // Tabbit's own model route already splits models by region. Each region
+      // is a separate DSH provider, so keep two tabs with the exact ids the
+      // adapter registered — the picker resolves the model by real group id.
+      ...['cn', 'global'].map((region) => ({
+        id: 'tabbit' + (region === 'cn' ? 'Cn' : 'Global'),
+        label: region === 'cn' ? 'Tabbit 国内' : 'Tabbit 国际',
+        providerId: 'tabbit-' + region,
+        path: '/plugins/dsh-connect-tabbit/models',
+        refreshPath: '/plugins/dsh-connect-tabbit/models?refresh=1', refreshMethod: 'GET',
+        parse: j => (j.models || [])
+          // The route reports region as the full provider id (`tabbit-cn`),
+          // not the bare `cn` this loop key uses. Comparing against the bare
+          // key silently matched nothing and left both tabs empty.
+          .filter(m => !region || m.region === 'tabbit-' + region)
+          .map(m => ({
+            id: m.id, name: m.name,
+            rate: m.usageMultiplier == null ? null : ('x' + Number(m.usageMultiplier).toFixed(2)),
+            ctx: m.contextWindow || null,
+            image: !!m.supportsVision,
+            effort: null, badge: null,
+          })),
+      })),
       {
         id: 'doubao', label: '豆包', providerId: 'doubao',
         path: '/plugins/dsh-connect-doubao/catalog',
@@ -131,12 +165,61 @@ window.__ModuleLoader__.load({
       },
     ]
 
+    const TTL = 60000
+
+    /* ---------------- Tabbit connection status (shared by both tabs) ----------------
+     * One read serves both Tabbit tabs: account count, daily check-in and the
+     * remaining cycle quota. Everything comes from the plugin's own read-only
+     * usage route; nothing is written and no extra upstream call is made. */
+    const TABBIT_USAGE_PATH = '/plugins/dsh-connect-tabbit/usage'
+    let tabbitUsage = { loading: true, regions: {} }
+    const tabbitListeners = new Set()
+    function subscribeTabbit(l) { tabbitListeners.add(l); return () => tabbitListeners.delete(l) }
+    function getTabbitUsage() { return tabbitUsage }
+    let tabbitInflight = null
+    function loadTabbitUsage(force) {
+      if (tabbitInflight) return tabbitInflight
+      if (!force && !tabbitUsage.loading && Date.now() - (tabbitUsage.at || 0) < TTL) return Promise.resolve()
+      tabbitInflight = (async () => {
+        try {
+          const res = await fetch(TABBIT_USAGE_PATH, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' })
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          const json = await res.json()
+          const regions = {}
+          for (const r of (json.regions || [])) {
+            const credits = Array.isArray(r.credits) ? r.credits.filter(x => x && x.status === 'ok') : []
+            let remaining = 0
+            let percent = false
+            for (const row of credits) {
+              const v = typeof row.remaining === 'number' ? row.remaining : null
+              if (v === null) continue
+              remaining += v
+              percent = percent || row.unit === 'percent' || row.kind === 'quota'
+            }
+            regions[r.region] = {
+              accounts: Array.isArray(r.pool) ? r.pool.length : 0,
+              credits: credits.length,
+              remaining: percent ? Math.round(remaining * 100) / 100 : remaining,
+              percent,
+              available: r.available !== false,
+            }
+          }
+          tabbitUsage = { loading: false, regions, at: Date.now() }
+        } catch (e) {
+          tabbitUsage = { loading: false, regions: {}, at: Date.now(), error: String(e && e.message || e) }
+        } finally {
+          tabbitInflight = null
+          for (const l of tabbitListeners) l()
+        }
+      })()
+      return tabbitInflight
+    }
+
     /* ---------------- data store (module level, one fetch per window) ---------------- */
     let snapshot = { loading: true, providers: [], error: null }
     const listeners = new Set()
     let inflight = null
     let fetchedAt = 0
-    const TTL = 60000
 
     function notify() { for (const l of listeners) l() }
     function subscribe(l) { listeners.add(l); return () => listeners.delete(l) }
@@ -167,6 +250,7 @@ window.__ModuleLoader__.load({
     }
 
     async function fetchAll() {
+      void loadTabbitUsage(false)
       const results = await Promise.all(PROVIDERS.map(p => loadOne(p, false)))
       const order = id => PROVIDERS.findIndex(x => x.id === id)
       results.sort((a, b) => order(a.id) - order(b.id))
@@ -203,13 +287,53 @@ window.__ModuleLoader__.load({
 
     // Module-level preferences store. Initialized from configForms by apply(),
     // and updated live when the settings page mutates them.
-    let prefs = { hidden: [], modelOrder: [], providerOrder: [] }
+    let prefs = { hidden: [], modelOrder: [], providerOrder: [], disabledProviders: [] }
     const prefsListeners = new Set()
+    /**
+     * Channel switches: localStorage is the SOURCE OF TRUTH, not a mirror.
+     *
+     * Why not the config store: `disabledProviders` reaches the browser through
+     * the Host config row, and that row is seeded from the bundle's
+     * `cordis.patch.yml`. A profile created before the field existed has no such
+     * key in its stored row, so every `mutate` was silently dropped and the
+     * checkbox snapped back — exactly the reported "click does nothing".
+     * localStorage has no schema to satisfy, survives reloads and restarts, and
+     * is already how the credit panel learns about the same switches.
+     */
+    const CHANNELS_KEY = 'umc:disabled-providers:v1'
+    function readStoredChannels() {
+      try {
+        const raw = localStorage.getItem(CHANNELS_KEY)
+        const list = raw === null ? [] : JSON.parse(raw)
+        return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []
+      } catch {
+        return []
+      }
+    }
+    function writeStoredChannels(disabled) {
+      const list = asArray(disabled)
+      try { localStorage.setItem(CHANNELS_KEY, JSON.stringify(list)) } catch { /* private mode: session-only */ }
+      // Same-window listeners do not receive their own 'storage' event.
+      try { window.dispatchEvent(new CustomEvent('umc:channels-changed', { detail: list })) } catch { /* ignore */ }
+      return list
+    }
     function setPrefs(value) {
+      const fromStore = asArray(value && value.disabledProviders)
+      // localStorage wins whenever it holds an entry — including an empty list,
+      // which is how the user re-enables a channel. Only a browser that has
+      // never recorded a choice (key absent) falls back to the Host value.
+      let disabled
+      try {
+        const raw = localStorage.getItem(CHANNELS_KEY)
+        disabled = raw === null ? fromStore : readStoredChannels()
+      } catch {
+        disabled = fromStore
+      }
       prefs = {
         hidden: asArray(value && value.hidden),
         modelOrder: asArray(value && value.modelOrder),
         providerOrder: asArray(value && value.providerOrder),
+        disabledProviders: disabled,
       }
       for (const l of prefsListeners) l()
     }
@@ -227,10 +351,18 @@ window.__ModuleLoader__.load({
       }).map(e => e.item)
     }
 
-    /** Apply this plugin's own hidden/order preferences to raw HTTP models. */
+    /** Apply this plugin's own hidden/order preferences to raw HTTP models.
+     *
+     * `disabledProviders` drops a channel entirely — it never reaches the tab
+     * strip, the search results, or the settings groups. This is deliberately
+     * separate from `hidden`, which only drops single models, because a user
+     * who switches off "Tabbit 国际" means the whole channel, not 34 rows.
+     */
     function applyPrefs(providers, p) {
       const hidden = new Set(asArray(p.hidden))
+      const disabled = new Set(asArray(p.disabledProviders))
       const ordered = byOrder(providers, x => x.id, p.providerOrder)
+        .filter(provider => !disabled.has(provider.id))
       return ordered.map(provider => ({
         ...provider,
         models: byOrder(provider.models, m => keyOf(provider.id, m.id), p.modelOrder)
@@ -310,6 +442,16 @@ window.__ModuleLoader__.load({
       .umc-foot .umc-msg.err{color:var(--dsw-alias-state-error-primary,#ff8080)}
       .umc-foot .umc-msg.ok{color:var(--dsw-alias-state-success-primary,#6ee79b)}
       .umc-empty{padding:18px;text-align:center;color:var(--dsw-alias-label-tertiary,#6e6e78);font-size:12px}
+      /* ---- Tabbit connection strip (inside the model popup) ---- */
+      .umc-conn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 8px 6px;padding:7px 10px;
+        border:.5px solid var(--dsw-alias-border-l2,#3a3a42);border-radius:9px;
+        background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.12));font-size:11px;
+        color:var(--dsw-alias-label-secondary,#9a9aa2)}
+      .umc-conn.on .umc-conn-dot{background:var(--dsw-alias-state-success-primary,#35c46a)}
+      .umc-conn.off .umc-conn-dot{background:var(--dsw-alias-state-idle-primary,#6e6e78)}
+      .umc-conn-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-idle-primary,#6e6e78);flex:none}
+      .umc-conn b{color:var(--dsw-alias-label-primary,#e8e8ea);font-weight:600}
+      .umc-conn .umc-conn-sep{color:var(--dsw-alias-border-l3,#4a4a55)}
       /* ---- update notice ---- */
       .umc-upd-mask{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100001;display:flex;align-items:center;justify-content:center}
       .umc-upd{width:min(620px,calc(100vw - 32px));max-height:min(80vh,700px);display:flex;flex-direction:column;
@@ -358,6 +500,12 @@ window.__ModuleLoader__.load({
       .umc-set-model .umc-mname{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
         font-family:var(--ds-font-family-code,monospace);color:var(--dsw-alias-label-primary,#e8e8ea)}
       .umc-set-model .umc-mmeta{font-size:10px;color:var(--dsw-alias-label-tertiary,#6e6e78);white-space:nowrap}
+      .umc-set-group[data-off='true']{opacity:.62}
+      .umc-set-group[data-off='true'] .umc-set-model{display:none}
+      .umc-set-off{font-size:10px;border-radius:999px;padding:1px 7px;white-space:nowrap;
+        background:rgba(240,180,0,.14);color:var(--dsw-alias-state-warn-primary,#f0b400);
+        border:1px solid rgba(240,180,0,.3)}
+      .umc-set-empty{font-size:11px;color:var(--dsw-alias-label-tertiary,#6e6e78);padding:6px 12px}
     `
     function ensureStyles() {
       if (document.getElementById(STYLE_ID)) return
@@ -502,13 +650,47 @@ window.__ModuleLoader__.load({
           pills, bar, current ? h('span', { className: 'umc-check' }, '✓') : null))
     }
 
+    /** Tabbit connection strip: account count, quota, daily check-in. */
+    function ConnectionStrip({ provider }) {
+      const store = useSyncExternalStore(subscribeTabbit, getTabbitUsage)
+      const region = provider && provider.providerId === 'tabbit-global' ? 'global' : 'cn'
+      const info = store.regions[region]
+      const isTabbit = provider && /^tabbit-(cn|global)$/.test(String(provider.providerId || ''))
+      if (!isTabbit) return null
+      if (store.loading || !info) {
+        return h('div', { className: 'umc-conn' }, 'Tabbit ' + (region === 'cn' ? '国内' : '国际') + ' · 正在读取连接状态…')
+      }
+      if (!info.available) {
+        return h('div', { className: 'umc-conn off' },
+          h('span', { className: 'umc-conn-dot' }), 'Tabbit ' + (region === 'cn' ? '国内' : '国际') + ' · 网关不可达')
+      }
+      const remain = info.percent ? fmtPercent(info.remaining) + '%' : String(info.remaining)
+      return h('div', { className: 'umc-conn on' },
+        h('span', { className: 'umc-conn-dot' }),
+        'Tabbit ' + (region === 'cn' ? '国内' : '国际'),
+        h('span', { className: 'umc-conn-sep' }, '·'),
+        h('span', null, '账号 ', h('b', null, String(info.accounts))),
+        h('span', { className: 'umc-conn-sep' }, '·'),
+        h('span', null, '周期剩余 ', h('b', null, remain)),
+        h('span', { className: 'umc-conn-sep' }, '·'),
+        h('span', null, info.accounts > 0 ? '已连接' : '未登录'))
+    }
+    function fmtPercent(v) {
+      return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100)
+    }
+
     /* ---------------- settings page: which models show / order ---------------- */
     function buildEditorGroups(providers, p) {
       const hidden = new Set(asArray(p.hidden))
+      const disabled = new Set(asArray(p.disabledProviders))
+      // Disabled channels stay in the list so the user can switch them back on;
+      // they are only marked, not removed.
       const ordered = byOrder(providers, x => x.id, p.providerOrder)
       return ordered.map(provider => ({
         id: provider.id,
         name: provider.label,
+        enabled: !disabled.has(provider.id),
+        signedIn: provider.signedIn !== false,
         models: byOrder(provider.models, m => keyOf(provider.id, m.id), p.modelOrder)
           .map(m => ({
             id: m.id, name: m.name, visible: !hidden.has(keyOf(provider.id, m.id)),
@@ -519,16 +701,19 @@ window.__ModuleLoader__.load({
 
     function serializeGroups(groups, previousHidden) {
       const known = new Set()
-      const hidden = [], modelOrder = []
+      const hidden = [], modelOrder = [], disabledProviders = []
       const providerOrder = groups.map(g => g.id)
-      for (const g of groups) for (const m of g.models) {
-        const k = keyOf(g.id, m.id)
-        known.add(k)
-        modelOrder.push(k)
-        if (!m.visible) hidden.push(k)
+      for (const g of groups) {
+        if (g.enabled === false) disabledProviders.push(g.id)
+        for (const m of g.models) {
+          const k = keyOf(g.id, m.id)
+          known.add(k)
+          modelOrder.push(k)
+          if (!m.visible) hidden.push(k)
+        }
       }
       for (const k of asArray(previousHidden)) if (!known.has(k)) hidden.push(k)
-      return { hidden, modelOrder, providerOrder }
+      return { hidden, modelOrder, providerOrder, disabledProviders }
     }
 
     function cloneGroups(groups) {
@@ -542,7 +727,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       const [msg, setMsg] = useState(null)
       const [busySave, setBusySave] = useState(false)
-      const prefsRef = React.useRef({ hidden: [], modelOrder: [], providerOrder: [] })
+      const prefsRef = React.useRef({ hidden: [], modelOrder: [], providerOrder: [], disabledProviders: [] })
 
       useEffect(() => { ensureStyles() }, [])
 
@@ -561,7 +746,8 @@ window.__ModuleLoader__.load({
       // Rebuild the editor whenever the underlying model data changes.
       useEffect(() => { rebuild() }, [store.providers, rebuild])
 
-      const persist = useCallback(async (next) => {
+      const persist = useCallback(async (next, options) => {
+        const keepOnFailure = options && options.keepOnFailure === true
         const prefs = serializeGroups(next, prefsRef.current.hidden)
         setBusySave(true)
         try {
@@ -571,6 +757,15 @@ window.__ModuleLoader__.load({
           setGroups(cloneGroups(next))
           setMsg({ kind: 'ok', text: t('saved') })
         } catch (e) {
+          if (keepOnFailure) {
+            // Channel switches already took effect through localStorage; the
+            // config store is only a mirror here, so a rejected write must not
+            // undo what the user just did.
+            prefsRef.current = { ...prefsRef.current, disabledProviders: prefs.disabledProviders }
+            setGroups(cloneGroups(next))
+            setMsg({ kind: 'ok', text: t('savedLocalOnly') })
+            return
+          }
           // Roll back to the saved state on failure.
           setGroups(buildEditorGroups(store.providers, prefsRef.current))
           setMsg({ kind: 'err', text: t('saveFailed') + ' ' + (e && e.message || e) })
@@ -588,6 +783,20 @@ window.__ModuleLoader__.load({
         const next = cloneGroups(groups)
         for (const g of next) for (const m of g.models) m.visible = visible
         persist(next)
+      }
+      const toggleProvider = (gi) => {
+        const next = cloneGroups(groups)
+        next[gi].enabled = next[gi].enabled === false
+        // Apply locally first and unconditionally: the switch is a display
+        // preference, so it must take effect even when the Host config row
+        // cannot accept the field (an older profile, or a read-only store).
+        const disabled = next.filter(g => g.enabled === false).map(g => g.id)
+        writeStoredChannels(disabled)
+        setPrefs({ ...getPrefs(), disabledProviders: disabled })
+        setGroups(next)
+        prefsRef.current = { ...prefsRef.current, disabledProviders: disabled }
+        // Then try to persist through the config store; failure is not fatal.
+        void persist(next, { keepOnFailure: true })
       }
       const move = (gi, dir) => {
         const next = cloneGroups(groups)
@@ -626,18 +835,34 @@ window.__ModuleLoader__.load({
         msg ? h('p', { className: 'umc-set-msg' + (msg.kind === 'err' ? ' err' : '') }, msg.text) : null,
         h('p', { className: 'umc-set-msg' },
           t('hiddenCount', { count: String(hiddenCount) }) + (busySave ? ' · ' + t('saving') : '')),
-        visibleCount === 0
-          ? h('p', { className: 'umc-set-intro' },
-              groups.reduce((n, g) => n + g.models.length, 0) === 0 ? t('noModels') : t('noResults'))
-          : groups.map((g, gi) => {
+        visibleCount === 0 && groups.length === 0
+          ? h('p', { className: 'umc-set-intro' }, t('noModels'))
+          : h(React.Fragment, null,
+            visibleCount === 0
+              ? h('p', { className: 'umc-set-intro' }, q ? t('noResults') : t('noModels'))
+              : null,
+            groups.map((g, gi) => {
               const shown = g.models.filter(matches)
-              if (shown.length === 0) return null
-              return h('div', { key: g.id, className: 'umc-set-group' },
+              // A channel with no models (e.g. Tabbit 国际 before sign-in) must
+              // still render: that row carries its on/off switch, and without it
+              // the user can neither see the channel nor disable it.
+              const off = g.enabled === false
+              if (shown.length === 0 && !q && g.models.length > 0) return null
+              return h('div', { key: g.id, className: 'umc-set-group', 'data-off': off ? 'true' : undefined },
                 h('div', { className: 'umc-set-gh' },
+                  h('input', {
+                    type: 'checkbox', checked: !off, title: t('providerEnabled'),
+                    onChange: () => toggleProvider(gi),
+                  }),
                   h('span', { className: 'umc-set-gname' }, g.name + ' (' + g.models.length + ')'),
+                  off ? h('span', { className: 'umc-set-off' }, t('providerOff')) : null,
+                  !g.signedIn ? h('span', { className: 'umc-set-off' }, t('providerSignedOut')) : null,
                   h('button', { type: 'button', className: 'umc-set-move', title: t('moveUp'), disabled: !!q, onClick: () => move(gi, -1) }, '↑'),
                   h('button', { type: 'button', className: 'umc-set-move', title: t('moveDown'), disabled: !!q, onClick: () => move(gi, 1) }, '↓'),
                 ),
+                g.models.length === 0
+                  ? h('div', { className: 'umc-set-empty' }, t('providerNoModels'))
+                  : null,
                 g.models.map((m, mi) => {
                   if (!matches(m)) return null
                   return h('div', { key: m.id, className: 'umc-set-model', 'data-hidden': m.visible ? undefined : 'true' },
@@ -652,6 +877,7 @@ window.__ModuleLoader__.load({
                 })
               )
             })
+          )
       )
     }
 
@@ -989,6 +1215,7 @@ window.__ModuleLoader__.load({
                     onMouseDown: e => e.stopPropagation(),
                     onClick: e => { e.stopPropagation(); void doRefresh(p.id) },
                   }, refreshing === p.id ? '…' : '↻')))),
+              h(ConnectionStrip, { provider: activeProvider }),
               h('div', { className: 'umc-list' }, body),
               h('div', { className: 'umc-foot' },
                 h('span', { className: 'umc-msg' + (notice ? ' ' + notice.kind : '') },
@@ -1071,12 +1298,13 @@ window.__ModuleLoader__.load({
           const form = ctx.configForms.get(SETTINGS_NS)
           const readPrefs = () => {
             const v = (form.getSnapshot().value) || {}
-            return { hidden: asArray(v.hidden), modelOrder: asArray(v.modelOrder), providerOrder: asArray(v.providerOrder) }
+            return { hidden: asArray(v.hidden), modelOrder: asArray(v.modelOrder), providerOrder: asArray(v.providerOrder), disabledProviders: asArray(v.disabledProviders) }
           }
           const writePrefs = (p) => form.mutate([
             { op: 'set', path: ['hidden'], value: p.hidden },
             { op: 'set', path: ['modelOrder'], value: p.modelOrder },
             { op: 'set', path: ['providerOrder'], value: p.providerOrder },
+            { op: 'set', path: ['disabledProviders'], value: p.disabledProviders },
           ])
           const subscribe = (listener) => form.subscribe(listener)
           const injected = () => ({ t, readPrefs, writePrefs, subscribePrefs: subscribe })

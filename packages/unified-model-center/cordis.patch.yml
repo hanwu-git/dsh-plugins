@@ -5,3 +5,7 @@
         hidden: []
         modelOrder: []
         providerOrder: []
+        # Channels switched off entirely. Must be declared here too: this
+        # patch seeds the live config row, and a field absent from it is not
+        # part of the running schema, so writes to it are dropped.
+        disabledProviders: []

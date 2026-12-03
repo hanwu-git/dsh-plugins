@@ -18,6 +18,13 @@ export const Config = z.object({
   modelOrder: z.array(z.string()).default([]).volatile(),
   /** Ordered connector ids; unlisted ones keep registration order. */
   providerOrder: z.array(z.string()).default([]).volatile(),
+  /**
+   * Connector ids switched off entirely: they disappear from the model center
+   * popup AND from the credit panel. `hidden` only drops single models; this
+   * drops the whole channel, which is what a user means by "don't show the
+   * global edition at all".
+   */
+  disabledProviders: z.array(z.string()).default([]).volatile(),
 })
 
 /** The five self-built bundles this plugin watches for updates. */

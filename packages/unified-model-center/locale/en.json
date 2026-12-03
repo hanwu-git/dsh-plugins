@@ -3,7 +3,7 @@
   "description": "One picker for every connected platform, with horizontal provider tabs that survive connector upgrades.",
   "meta": {
     "title": "Unified Model Center",
-    "description": "One wide popup for all connected platforms: horizontal provider tabs, frequency-pinned favorites, cross-provider search, and one-click session model switching. Independent of connector plugins, so connector upgrades cannot change its UI.",
+    "description": "One wide popup for all connected platforms (including Tabbit CN/Global): horizontal provider tabs, frequency-pinned favorites, cross-provider search, one-click session model switching, and a read-only connection strip on each Tabbit tab. Independent of connector plugins, so connector upgrades cannot change its UI.",
     "detail": "docs/DETAIL.md"
   }
 }

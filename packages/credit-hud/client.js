@@ -10,6 +10,7 @@
  *   /plugins/dsh-connect-workbuddy/usage?region=cn
  *   /plugins/dsh-connect-qoder/usage?region=cn|global
  *   /plugins/dsh-loomy-connect/status
+ *   /plugins/dsh-connect-tabbit/usage (regions[].credits[])
  * Platforms without such a route (豆包工作) render a static "not connected"
  * row so the layout stays stable once one is added.
  *
@@ -60,6 +61,10 @@ window.__ModuleLoader__.load({
       srcQoder: 'Qoder 国内',
       srcQoderGlobal: 'Qoder 国际',
       srcLoomy: 'Loomy',
+      srcTabbitCn: 'Tabbit 国内',
+      srcTabbitGlobal: 'Tabbit 国际',
+      tabbitPercent: '周期剩余额度（%）',
+      tabbitAccounts: '{count} 个账号合计',
       srcDoubao: '豆包工作',
       colPlatform: '平台',
       colExpiry: '3天内到期',
@@ -88,6 +93,10 @@ window.__ModuleLoader__.load({
       srcQoder: 'Qoder (CN)',
       srcQoderGlobal: 'Qoder (Global)',
       srcLoomy: 'Loomy',
+      srcTabbitCn: 'Tabbit (CN)',
+      srcTabbitGlobal: 'Tabbit (Global)',
+      tabbitPercent: 'Cycle remaining (%)',
+      tabbitAccounts: '{count} accounts combined',
       srcDoubao: 'Doubao Work',
       colPlatform: 'Platform',
       colExpiry: 'Expiring ≤3d',
@@ -168,6 +177,9 @@ window.__ModuleLoader__.load({
     const SOURCES = [
       {
         id: 'trae',
+        // Channel ids match the model center's own provider ids, so switching a
+        // channel off there also removes its row here.
+        channel: 'trae',
         labelKey: 'srcTrae',
         url: '/plugins/dsh-connect-trae/usage?region=cn',
         unit: '',
@@ -186,6 +198,7 @@ window.__ModuleLoader__.load({
       },
       {
         id: 'workbuddy',
+        channel: 'workbuddy',
         labelKey: 'srcWorkbuddy',
         url: '/plugins/dsh-connect-workbuddy/usage?region=cn',
         unit: '',
@@ -203,10 +216,11 @@ window.__ModuleLoader__.load({
           }
         },
       },
-      { id: 'qoder', labelKey: 'srcQoder', url: '/plugins/dsh-connect-qoder/usage?region=cn', unit: '', adapt: qoderOf },
-      { id: 'qoderGlobal', labelKey: 'srcQoderGlobal', url: '/plugins/dsh-connect-qoder/usage?region=global', unit: '', adapt: qoderOf },
+      { id: 'qoder', channel: 'qoder', labelKey: 'srcQoder', url: '/plugins/dsh-connect-qoder/usage?region=cn', unit: '', adapt: qoderOf },
+      { id: 'qoderGlobal', channel: 'qoderGlobal', labelKey: 'srcQoderGlobal', url: '/plugins/dsh-connect-qoder/usage?region=global', unit: '', adapt: qoderOf },
       {
         id: 'loomy',
+        channel: 'loomy',
         labelKey: 'srcLoomy',
         url: '/plugins/dsh-loomy-connect/status',
         unit: '',
@@ -222,8 +236,44 @@ window.__ModuleLoader__.load({
           }
         },
       },
+      // Tabbit reports one usage row per enabled account under each region.
+      // Credits are a subscription cycle, not a consumable point balance: a
+      // quota reading is a remaining percentage, shown as-is with a % suffix.
+      ...['cn', 'global'].map((region) => ({
+        id: 'tabbit' + (region === 'cn' ? 'Cn' : 'Global'),
+        channel: 'tabbit' + (region === 'cn' ? 'Cn' : 'Global'),
+        labelKey: region === 'cn' ? 'srcTabbitCn' : 'srcTabbitGlobal',
+        url: '/plugins/dsh-connect-tabbit/usage',
+        unit: '',
+        adapt: (json, t) => {
+          const entry = (json?.regions || []).find((r) => r?.region === region)
+          const rows = Array.isArray(entry?.credits) ? entry.credits : []
+          const signedIn = entry?.available !== false && (rows.length > 0 || entry?.pool?.length > 0)
+          if (!signedIn) return { value: null, detailKey: entry?.available === false ? 'disabled' : 'signedOut', state: entry?.available === false ? 'off' : 'warn' }
+          let value = 0
+          let count = 0
+          let percent = false
+          for (const row of rows) {
+            if (row?.status !== 'ok') continue
+            const v = asNumber(row.remaining ?? row.balance ?? row.credits)
+            if (v === null) continue
+            value += v
+            percent = percent || row.unit === 'percent' || row.kind === 'quota'
+            count += 1
+          }
+          if (count === 0) return { value: null, detailKey: 'notConnected', state: 'off' }
+          return {
+            value: percent ? Math.round(value * 100) / 100 : value,
+            detail: percent
+              ? t('tabbitPercent')
+              : count > 1 ? t('tabbitAccounts', { count: String(count) }) : '',
+            state: 'ok',
+          }
+        },
+      })),
       {
         id: 'doubao',
+        channel: 'doubao',
         labelKey: 'srcDoubao',
         url: '/plugins/dsh-connect-doubao/quota?region=cn',
         unit: '',
@@ -261,6 +311,25 @@ window.__ModuleLoader__.load({
       },
     ]
 
+    /**
+     * Channels the user switched off in the model center.
+     *
+     * The model center mirrors its `disabledProviders` into localStorage under
+     * this key because the two bundles share an origin but not a config store.
+     * Reading it is best-effort: no key or unreadable data simply means "no
+     * channel is off", so this panel never fails because of the other plugin.
+     */
+    const DISABLED_KEY = 'umc:disabled-providers:v1'
+    function readDisabledChannels() {
+      try {
+        const raw = localStorage.getItem(DISABLED_KEY)
+        const list = raw === null ? [] : JSON.parse(raw)
+        return new Set(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [])
+      } catch {
+        return new Set()
+      }
+    }
+
     /** Fetch one source and normalize it into a render-ready row. */
     async function loadOne(source, t) {
       try {
@@ -276,7 +345,7 @@ window.__ModuleLoader__.load({
           }
         }
         const json = await res.json()
-        const adapted = source.adapt(json)
+        const adapted = source.adapt(json, t)
         const detail = typeof adapted.detail === 'string'
           ? adapted.detail
           : adapted.detail === undefined
@@ -401,7 +470,9 @@ window.__ModuleLoader__.load({
         const mine = ++seq.current
         setBusy(true)
         try {
-          const next = await Promise.all(SOURCES.map((source) => loadOne(source, t)))
+          const off = readDisabledChannels()
+          const sources = SOURCES.filter((source) => source.channel === undefined || !off.has(source.channel))
+          const next = await Promise.all(sources.map((source) => loadOne(source, t)))
           if (seq.current !== mine) return
           setRows(next)
           setAt(Date.now())
@@ -409,6 +480,18 @@ window.__ModuleLoader__.load({
           if (seq.current === mine) setBusy(false)
         }
       }, [t])
+
+      // A channel switched off in the model center must drop out immediately,
+      // not on the next 60 s poll.
+      useEffect(() => {
+        const reload = () => { void load() }
+        window.addEventListener('umc:channels-changed', reload)
+        window.addEventListener('storage', reload)
+        return () => {
+          window.removeEventListener('umc:channels-changed', reload)
+          window.removeEventListener('storage', reload)
+        }
+      }, [load])
 
       useEffect(() => {
         if (!isOpen) return undefined
