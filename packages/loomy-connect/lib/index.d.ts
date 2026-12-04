@@ -67,17 +67,36 @@ interface LoomyModel {
   maxTokens: number | undefined;
   supportsImages: boolean;
   reasoning: boolean;
-  /** Points multiplier Loomy prints in the model name — 3 for `x3.0`. */
+  /** Points multiplier — 3 for `x3.0`. From the name suffix (1.0) or `display_multiplier` (2.0). */
   rate?: number;
+  /** Where `rate` came from: the 2.0 structured field, or the 1.0 name suffix. */
+  rateSource?: 'structured' | 'legacy';
   /** Promotional label Loomy prints in the model name, e.g. 限时免费. */
   promo?: string;
-  /** True for image generators: listed for reference, never served to DSH. */
+  /** True for image/video generators: listed for reference, never served to DSH. */
   image?: boolean;
+  /** Exact per-million-token pricing (2.0); the multiplier is only an approximation. */
+  tokenPricing?: {
+    input: number;
+    output: number;
+    cachedInput: number;
+    rounding: 'ceil_per_request';
+  };
+  /** Per-image price (2.0), for image generators. */
+  imagePrice?: number;
 }
 /** Parse Loomy's `/v1/models` response; every entry that has an id survives. */
 declare function parseLoomyApiModels(text: string): readonly LoomyModel[];
 /** Parse Loomy's generated OpenCode config, the source the macOS build writes. */
 declare function parseLoomyModels(text: string): readonly LoomyModel[];
+/**
+ * Parse Loomy 2.0's structured catalog (`GET /api/v1/desktop/models`).
+ *
+ * 2.0 stopped encoding the rate in the model name and moved it, together with
+ * exact per-token pricing, into dedicated fields. Modalities also moved from
+ * `capabilities.{input,output}_modalities` to `inputTypes`/`outputTypes`.
+ */
+declare function parseLoomy2Catalog(text: string): readonly LoomyModel[];
 /**
  * The account's model list.
  *
@@ -93,6 +112,11 @@ declare class LoomyCatalog {
   /** Everything Loomy lists, image generators included, for the card to show. */
   all(): readonly LoomyModel[];
   private accept;
+  /** Loomy 2.0: the structured catalog endpoint carries rates and pricing. */
+  refreshFromDesktopApi(credential: LoomyCredential, signal?: AbortSignal): Promise<void>;
+  /** Loomy 2.0: a pre-parsed local catalog (from `~/.loomy/.../models.json`). */
+  refreshFromLocalCatalog(models: readonly LoomyModel[]): void;
+  /** Legacy 1.0 endpoint, kept as a compatibility fallback. */
   refreshFromApi(credential: LoomyCredential, signal?: AbortSignal): Promise<void>;
   refreshFromFile(configFile?: string): Promise<void>;
 }
@@ -134,6 +158,13 @@ declare function createLoomyShim(options: LoomyShimOptions): LoomyShim;
 declare const LOOMY_PROVIDER = "loomy";
 /** Plugin-owned status endpoint consumed by its browser half. */
 declare const LOOMY_STATUS_PATH = "/plugins/dsh-loomy-connect/status";
+/** The daily check-in grant state, from Loomy 2.0's Workspace API. */
+interface LoomyWebCheckIn {
+  status: 'available' | 'claimed' | 'inactive';
+  amount: number;
+  businessDate: string;
+  resetsAt: string;
+}
 /** The account's points split the way Loomy's own UI presents it. */
 interface LoomyWebPoints {
   /** Long-lived points — Loomy labels these 永久积分. */
@@ -142,14 +173,26 @@ interface LoomyWebPoints {
   daily: number;
   /** ISO timestamp of Loomy's last refresh, so the card can show staleness. */
   updatedAt?: string;
+  /** Where the numbers came from — live Workspace API or the local cache fallback. */
+  source?: 'workspace' | 'cache';
+  /** 2.0 daily check-in state, when the Workspace API provided it. */
+  dailyCheckIn?: LoomyWebCheckIn;
+}
+/** Result of the daily check-in POST action. */
+interface LoomyWebClaimResult {
+  ok: boolean;
+  needsVerification?: boolean;
+  message?: string;
 }
 /** One model as Loomy lists it, including the rate it bills at. */
 interface LoomyWebModel {
   id: string;
   /** Loomy's own display name, which carries the rate (e.g. `…（x3.0）`). */
   name: string;
-  /** Points multiplier Loomy prints in the name — 3 for `x3.0`. */
+  /** Points multiplier — 3 for `x3.0`. */
   rate?: number;
+  /** Where `rate` came from — 2.0 structured field or the 1.0 name suffix. */
+  rateSource?: 'structured' | 'legacy';
   /** Promotional label Loomy prints in the name, e.g. 限时免费. */
   promo?: string;
   /** True for image generators: listed for reference, never served to DSH. */
@@ -160,6 +203,15 @@ interface LoomyWebModel {
    * the card renders that as `未提供` rather than guessing.
    */
   contextWindow?: number;
+  /** Exact per-million-token pricing (2.0) — a clearer basis than the multiplier. */
+  tokenPricing?: {
+    input: number;
+    output: number;
+    cachedInput: number;
+    rounding: 'ceil_per_request';
+  };
+  /** Per-image price (2.0), for image generators. */
+  imagePrice?: number;
 }
 /** A signed-in account the settings card can pick from. */
 interface LoomyWebAccount {
@@ -202,6 +254,16 @@ type LoomyWebStatus = {
   status: 'error';
   message: string;
 };
+/** POST actions the status route accepts, in addition to account selection/pull. */
+type LoomyWebAction = {
+  action: 'claim-daily';
+  businessDate?: string;
+} | {
+  action: 'pull';
+} | {
+  action: 'set-account';
+  userId: string;
+};
 //#endregion
 //#region src/adapter.d.ts
 /** What {@link createLoomyAdapter} hands back. */
@@ -217,6 +279,53 @@ interface LoomyAdapter {
  */
 declare function createLoomyAdapter(catalog: LoomyCatalog, shim: LoomyShim, ctx: Context): LoomyAdapter;
 //#endregion
+//#region src/local-catalog.d.ts
+/** Override for non-standard installs. */
+declare const LOOMY2_CATALOG_FILE_ENV = "LOOMY2_CATALOG_FILE";
+/** Candidate `models.json` paths, most-likely first. */
+declare function defaultLoomy2CatalogCandidates(): string[];
+/** Explicit override → first existing candidate → primary default. */
+declare function defaultLoomy2CatalogPath(): string;
+/**
+ * Read and normalize the 2.0 catalog. Rejects stale/incompatible versions and,
+ * when `userId` is given, a row belonging to a different account.
+ *
+ * Returns `undefined` on any problem so callers can fall through to the next
+ * source without special-casing errors.
+ */
+declare function readLoomy2Catalog(userId?: string): Promise<readonly LoomyModel[] | undefined>;
+/** Drop the memoized read (used by the status route's refresh). */
+declare function resetLoomy2CatalogCache(): void;
+//#endregion
+//#region src/points-service.d.ts
+declare const LOOMY_WORKSPACE_BASE = "https://loomy.xunfei.cn";
+interface LoomyCheckInState {
+  status: 'available' | 'claimed' | 'inactive';
+  amount: number;
+  businessDate: string;
+  resetsAt: string;
+}
+interface LoomyWorkspacePoints {
+  permanent: number;
+  daily: number;
+  dailyCheckIn?: LoomyCheckInState;
+}
+/** Fetch the live balance + daily check-in state; throws on auth/network failure. */
+declare function fetchWorkspacePoints(credential: LoomyCredential, signal?: AbortSignal): Promise<LoomyWorkspacePoints>;
+interface ClaimResult {
+  ok: boolean;
+  /** True when the server demands a GT4 challenge in Loomy's main window. */
+  needsVerification?: boolean;
+  message?: string;
+}
+/**
+ * Claim today's daily grant. `businessDate` must be `YYYY-MM-DD`.
+ *
+ * Verification challenges are consumed here and reduced to a boolean flag:
+ * neither verificationId nor captchaId ever leaves this module.
+ */
+declare function claimDailyPoints(credential: LoomyCredential, businessDate: string, signal?: AbortSignal): Promise<ClaimResult>;
+//#endregion
 //#region src/upstream.d.ts
 declare const LOOMY_API_BASE = "https://loomyad.xunfei.cn/api/v1";
 declare class LoomyUpstreamClient {
@@ -228,6 +337,12 @@ declare class LoomyUpstreamClient {
    * says what each model costs.
    */
   models(credential: LoomyCredential, signal?: AbortSignal): Promise<string>;
+  /**
+   * Loomy 2.0's structured catalog: the same models as `/models`, but each row
+   * carries `display_multiplier`, `token_pricing` and `image_pricing`.
+   * Bearer auth only — the legacy `token` header is ignored here.
+   */
+  desktopModels(credential: LoomyCredential, signal?: AbortSignal): Promise<string>;
   chatStream(credential: LoomyCredential, body: string, signal?: AbortSignal): Promise<Response>;
 }
 /** Preserve tool calls; add the options Loomy sends for agent conversations. */
@@ -315,8 +430,16 @@ interface LoomyStatusRouteOptions {
   setActiveAccount?: (userId: string) => Promise<void>;
   /** All signed-in accounts, for the settings card's account picker. */
   accounts?: () => Promise<LoomyWebAccount[]>;
-  /** Points summary, or `undefined` when Loomy has not cached one. */
+  /** Points summary from the local cache (fallback), or `undefined`. */
   points: () => Promise<LoomyPointsSummary | undefined>;
+  /** Points from Loomy 2.0's live Workspace API; failures fall back to `points()`. */
+  pointsRemote?: () => Promise<{
+    permanent: number;
+    daily: number;
+    dailyCheckIn?: LoomyWebCheckIn;
+  } | undefined>;
+  /** Claim today's daily points; returns a normalized result for the browser. */
+  claimDaily?: (businessDate?: string) => Promise<LoomyWebClaimResult>;
   /** How many models the plugin currently serves. */
   modelCount: () => number;
   /** Every model the account can reach, for the card to list with its rate. */
@@ -459,4 +582,4 @@ interface ConfigShape {
 declare const LOOMY_SETTINGS_NS = "loomy";
 declare function apply(ctx: Context, config?: ConfigShape): void;
 //#endregion
-export { Config, ConfigShape, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebPoints, type LoomyWebStatus, apply, createLoomyAdapter, createLoomyShim, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };
+export { type ClaimResult, Config, ConfigShape, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCheckInState, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebAction, type LoomyWebCheckIn, type LoomyWebClaimResult, type LoomyWebPoints, type LoomyWebStatus, type LoomyWorkspacePoints, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };

@@ -52,8 +52,20 @@ export const en = {
   currentBadge: 'Current',
   rateUnavailable: '--',
   popoverEmpty: 'No model rate data',
-  rateNote: 'Points are read from Loomy’s local cache; rates come from the Loomy model list and are display-only. This plugin does not bill and cannot verify the actual charge.',
+  rateNote: 'Points are read from Loomy’s Workspace API (with a local cache fallback); rates and pricing come from Loomy’s 2.0 catalog and are display-only. This plugin does not bill and cannot verify the actual charge.',
   statusUnavailable: 'Could not reach the Loomy status route — press Refresh to retry.',
+  pointsSourceWorkspace: 'Live from Loomy',
+  pointsSourceCache: 'From local cache — open Loomy to refresh',
+  billingPrice: 'in {input} / out {output} pts per 1M tokens',
+  billingImagePrice: '{price} pts / image',
+  checkInClaimed: 'Today’s {amount} points already claimed',
+  checkInAvailable: 'Today’s {amount} points not claimed yet',
+  checkInInactive: 'This account is not eligible for the daily grant',
+  claimDaily: 'Claim now',
+  claiming: 'Claiming…',
+  claimOk: 'Claimed successfully',
+  claimNeedsVerification: 'Please complete the security check in Loomy’s main window, then try again',
+  claimFailed: 'Claim failed: {message}',
 } as const
 
 export const zh = {
@@ -108,8 +120,20 @@ export const zh = {
   currentBadge: '当前',
   rateUnavailable: '--',
   popoverEmpty: '暂无模型倍率信息',
-  rateNote: '积分读自 Loomy 本地缓存；倍率来自 Loomy 模型清单，仅作展示。本插件不参与计费，也无法核实实际扣费。',
+  rateNote: '积分读自 Loomy 的 Workspace 接口（失败时回落本地缓存）；倍率与单价来自 Loomy 2.0 模型目录，仅作展示。本插件不参与计费，也无法核实实际扣费。',
   statusUnavailable: '暂时无法获取 Loomy 状态，请点右上角「刷新」重试。',
+  pointsSourceWorkspace: 'Loomy 实时数据',
+  pointsSourceCache: '来自本地缓存，打开 Loomy 后刷新',
+  billingPrice: '每百万 token：输入 {input} / 输出 {output} 积分',
+  billingImagePrice: '{price} 积分 / 张',
+  checkInClaimed: '今日 {amount} 积分已领取',
+  checkInAvailable: '今日 {amount} 积分尚未领取',
+  checkInInactive: '当前账号不满足领取条件',
+  claimDaily: '立即领取',
+  claiming: '领取中…',
+  claimOk: '领取成功',
+  claimNeedsVerification: '请在 Loomy 主窗口完成安全验证后重试',
+  claimFailed: '领取失败：{message}',
 } as const
 
 export type LoomySettingsKey = keyof typeof en

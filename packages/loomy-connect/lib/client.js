@@ -269,6 +269,18 @@ window.__ModuleLoader__.load({
 			return /免费/u.test(promo) ? t("badgeLimitedFree") : promo;
 		}
 		/**
+		* One-line billing detail: the exact per-million-token price when 2.0 supplies
+		* it, otherwise the per-image price, otherwise nothing. Kept here so the card
+		* and the composer popover cannot drift on how a price is worded.
+		*/
+		function billingDetail(model, t) {
+			if (model.tokenPricing !== void 0) return t("billingPrice", {
+				input: formatNumber(model.tokenPricing.input),
+				output: formatNumber(model.tokenPricing.output)
+			});
+			if (model.imagePrice !== void 0) return t("billingImagePrice", { price: formatNumber(model.imagePrice) });
+		}
+		/**
 		* Derive the daily gift's expiry from the points snapshot's `updatedAt`.
 		*
 		* Loomy refills the 5000 daily points on each sign-in and stamps that refresh
@@ -426,18 +438,26 @@ window.__ModuleLoader__.load({
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: CSS$1.tableCell,
 						role: "gridcell",
-						children: model.rate === void 0 && model.promo === void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						children: model.rate === void 0 && model.promo === void 0 && billingDetail(model, t) === void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 							className: CSS$1.dash,
 							children: "—"
 						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 							className: CSS$1.listMeta,
-							children: [model.rate === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: CSS$1.pill,
-								children: formatRate(model.rate)
-							}), model.promo === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: CSS$1.pill,
-								children: promoLabel(model.promo, t)
-							})]
+							children: [
+								model.rate === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: CSS$1.pill,
+									children: formatRate(model.rate)
+								}),
+								model.promo === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: CSS$1.pill,
+									children: promoLabel(model.promo, t)
+								}),
+								billingDetail(model, t) === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: CSS$1.ctx,
+									title: billingDetail(model, t),
+									children: billingDetail(model, t)
+								})
+							]
 						})
 					})
 				]
@@ -496,6 +516,8 @@ window.__ModuleLoader__.load({
 			const open = isPage || openState;
 			const [status, setStatus] = (0, react.useState)({ status: "signed-out" });
 			const [busy, setBusy] = (0, react.useState)(false);
+			const [claiming, setClaiming] = (0, react.useState)(false);
+			const [claimMessage, setClaimMessage] = (0, react.useState)(void 0);
 			/** Which of the two tabs (积分 / 模型) is showing. */
 			const [tab, setTab] = (0, react.useState)("account");
 			const mounted = (0, react.useRef)(true);
@@ -554,6 +576,32 @@ window.__ModuleLoader__.load({
 					const elapsed = Date.now() - started;
 					if (elapsed < MIN_BUSY_MS$1) await new Promise((resolve) => window.setTimeout(resolve, MIN_BUSY_MS$1 - elapsed));
 					if (mounted.current) setBusy(false);
+				}
+			};
+			const manualClaim = async () => {
+				setClaiming(true);
+				setClaimMessage(void 0);
+				try {
+					const response = await fetch(LOOMY_STATUS_PATH, {
+						method: "POST",
+						headers: {
+							accept: "application/json",
+							"content-type": "application/json"
+						},
+						credentials: "same-origin",
+						body: JSON.stringify({ action: "claim-daily" })
+					});
+					const value = await response.json().catch(() => void 0);
+					if (!response.ok) throw new Error(value?.error ?? t("requestFailed"));
+					if (value?.ok === true) {
+						setClaimMessage(t("claimOk"));
+						await refresh();
+					} else if (value?.needsVerification === true) setClaimMessage(t("claimNeedsVerification"));
+					else setClaimMessage(t("claimFailed", { message: value?.message ?? t("requestFailed") }));
+				} catch (error) {
+					if (mounted.current) setClaimMessage(t("claimFailed", { message: error instanceof Error ? error.message : t("requestFailed") }));
+				} finally {
+					if (mounted.current) setClaiming(false);
 				}
 			};
 			const [pullBusy, setPullBusy] = (0, react.useState)(false);
@@ -710,7 +758,27 @@ window.__ModuleLoader__.load({
 								}),
 								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 									className: CSS$1.hint,
-									children: t("pointsSourceHint")
+									children: status.points.source === "workspace" ? t("pointsSourceWorkspace") : t("pointsSourceCache")
+								}),
+								status.points.dailyCheckIn === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+									className: CSS$1.row,
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: CSS$1.hint,
+										children: status.points.dailyCheckIn.status === "claimed" ? t("checkInClaimed", { amount: formatNumber(status.points.dailyCheckIn.amount) }) : status.points.dailyCheckIn.status === "available" ? t("checkInAvailable", { amount: formatNumber(status.points.dailyCheckIn.amount) }) : t("checkInInactive")
+									}), status.points.dailyCheckIn.status === "available" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+										type: "button",
+										className: CSS$1.refreshButton,
+										disabled: claiming,
+										onClick: () => void manualClaim(),
+										children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: CSS$1.refreshInner,
+											children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: claiming ? t("claiming") : t("claimDaily") })
+										})
+									}) : null]
+								}),
+								claimMessage === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+									className: CSS$1.hint,
+									children: claimMessage
 								})
 							] }),
 							status.pointsError === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
@@ -1100,7 +1168,8 @@ window.__ModuleLoader__.load({
 					}) : null]
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: CSS.billing,
-					children: model.rate === void 0 && model.promo === void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					title: billingDetail(model, t),
+					children: model.rate === void 0 && model.promo === void 0 && billingDetail(model, t) === void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: CSS.missing,
 						children: t("rateUnavailable")
 					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [model.rate === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
@@ -1382,8 +1451,20 @@ window.__ModuleLoader__.load({
 			currentBadge: "Current",
 			rateUnavailable: "--",
 			popoverEmpty: "No model rate data",
-			rateNote: "Points are read from Loomy’s local cache; rates come from the Loomy model list and are display-only. This plugin does not bill and cannot verify the actual charge.",
-			statusUnavailable: "Could not reach the Loomy status route — press Refresh to retry."
+			rateNote: "Points are read from Loomy’s Workspace API (with a local cache fallback); rates and pricing come from Loomy’s 2.0 catalog and are display-only. This plugin does not bill and cannot verify the actual charge.",
+			statusUnavailable: "Could not reach the Loomy status route — press Refresh to retry.",
+			pointsSourceWorkspace: "Live from Loomy",
+			pointsSourceCache: "From local cache — open Loomy to refresh",
+			billingPrice: "in {input} / out {output} pts per 1M tokens",
+			billingImagePrice: "{price} pts / image",
+			checkInClaimed: "Today’s {amount} points already claimed",
+			checkInAvailable: "Today’s {amount} points not claimed yet",
+			checkInInactive: "This account is not eligible for the daily grant",
+			claimDaily: "Claim now",
+			claiming: "Claiming…",
+			claimOk: "Claimed successfully",
+			claimNeedsVerification: "Please complete the security check in Loomy’s main window, then try again",
+			claimFailed: "Claim failed: {message}"
 		};
 		const zh = {
 			title: "DSH Loomy Connect",
@@ -1437,8 +1518,20 @@ window.__ModuleLoader__.load({
 			currentBadge: "当前",
 			rateUnavailable: "--",
 			popoverEmpty: "暂无模型倍率信息",
-			rateNote: "积分读自 Loomy 本地缓存；倍率来自 Loomy 模型清单，仅作展示。本插件不参与计费，也无法核实实际扣费。",
-			statusUnavailable: "暂时无法获取 Loomy 状态，请点右上角「刷新」重试。"
+			rateNote: "积分读自 Loomy 的 Workspace 接口（失败时回落本地缓存）；倍率与单价来自 Loomy 2.0 模型目录，仅作展示。本插件不参与计费，也无法核实实际扣费。",
+			statusUnavailable: "暂时无法获取 Loomy 状态，请点右上角「刷新」重试。",
+			pointsSourceWorkspace: "Loomy 实时数据",
+			pointsSourceCache: "来自本地缓存，打开 Loomy 后刷新",
+			billingPrice: "每百万 token：输入 {input} / 输出 {output} 积分",
+			billingImagePrice: "{price} 积分 / 张",
+			checkInClaimed: "今日 {amount} 积分已领取",
+			checkInAvailable: "今日 {amount} 积分尚未领取",
+			checkInInactive: "当前账号不满足领取条件",
+			claimDaily: "立即领取",
+			claiming: "领取中…",
+			claimOk: "领取成功",
+			claimNeedsVerification: "请在 Loomy 主窗口完成安全验证后重试",
+			claimFailed: "领取失败：{message}"
 		};
 		//#endregion
 		//#region src/client/index.tsx

@@ -18,7 +18,7 @@ import { LOOMY_STATUS_PATH } from '../status-paths.ts'
 import type { LoomyWebModel, LoomyWebStatus } from '../status-paths.ts'
 import type { LoomySettingsKey } from './locales.ts'
 import { CSS } from './card-css.ts'
-import { dailyExpiryText, dailyPointsExpiry, formatNumber, formatRate, formatTime, modelName, promoLabel } from './format.ts'
+import { billingDetail, dailyExpiryText, dailyPointsExpiry, formatNumber, formatRate, formatTime, modelName, promoLabel } from './format.ts'
 
 /** Localized copy injected by the browser-plugin registration. */
 export interface LoomyPluginCardInjected {
@@ -142,7 +142,7 @@ function renderModelRow(model: LoomyWebModel, t: LoomyPluginCardInjected['t']): 
           : <span className={CSS.ctx}>{formatContext(model.contextWindow)}</span>}
       </span>
       <span className={CSS.tableCell} role="gridcell">
-        {model.rate === undefined && model.promo === undefined
+        {model.rate === undefined && model.promo === undefined && billingDetail(model, t) === undefined
           ? <span className={CSS.dash}>—</span>
           : <span className={CSS.listMeta}>
               {model.rate === undefined
@@ -151,6 +151,9 @@ function renderModelRow(model: LoomyWebModel, t: LoomyPluginCardInjected['t']): 
               {model.promo === undefined
                 ? null
                 : <span className={CSS.pill}>{promoLabel(model.promo, t)}</span>}
+              {billingDetail(model, t) === undefined
+                ? null
+                : <span className={CSS.ctx} title={billingDetail(model, t)}>{billingDetail(model, t)}</span>}
             </span>}
       </span>
     </div>
@@ -194,6 +197,8 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
   const open = isPage || openState
   const [status, setStatus] = useState<LoomyWebStatus>({ status: 'signed-out' })
   const [busy, setBusy] = useState(false)
+  const [claiming, setClaiming] = useState(false)
+  const [claimMessage, setClaimMessage] = useState<string | undefined>(undefined)
   /** Which of the two tabs (积分 / 模型) is showing. */
   const [tab, setTab] = useState<'account' | 'models'>('account')
   const mounted = useRef(true)
@@ -254,6 +259,36 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
       const elapsed = Date.now() - started
       if (elapsed < MIN_BUSY_MS) await new Promise(resolve => window.setTimeout(resolve, MIN_BUSY_MS - elapsed))
       if (mounted.current) setBusy(false)
+    }
+  }
+  const manualClaim = async (): Promise<void> => {
+    setClaiming(true)
+    setClaimMessage(undefined)
+    try {
+      const response = await fetch(LOOMY_STATUS_PATH, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action: 'claim-daily' }),
+      })
+      const value = (await response.json().catch(() => undefined)) as
+        | { ok?: boolean; needsVerification?: boolean; message?: string; error?: string }
+        | undefined
+      if (!response.ok) throw new Error(value?.error ?? t('requestFailed'))
+      if (value?.ok === true) {
+        setClaimMessage(t('claimOk'))
+        await refresh()
+      } else if (value?.needsVerification === true) {
+        setClaimMessage(t('claimNeedsVerification'))
+      } else {
+        setClaimMessage(t('claimFailed', { message: value?.message ?? t('requestFailed') }))
+      }
+    } catch (error) {
+      if (mounted.current) {
+        setClaimMessage(t('claimFailed', { message: error instanceof Error ? error.message : t('requestFailed') }))
+      }
+    } finally {
+      if (mounted.current) setClaiming(false)
     }
   }
   const [pullBusy, setPullBusy] = useState(false)
@@ -421,7 +456,30 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
                                 {updatedMs === undefined || Number.isNaN(updatedMs)
                                   ? null
                                   : <p className={CSS.hint}>{t('updatedAt', { time: formatTime(updatedMs) })}</p>}
-                                <p className={CSS.hint}>{t('pointsSourceHint')}</p>
+                                <p className={CSS.hint}>
+                                  {status.points.source === 'workspace' ? t('pointsSourceWorkspace') : t('pointsSourceCache')}
+                                </p>
+                                {status.points.dailyCheckIn === undefined
+                                  ? null
+                                  : (
+                                    <div className={CSS.row}>
+                                      <span className={CSS.hint}>
+                                        {status.points.dailyCheckIn.status === 'claimed'
+                                          ? t('checkInClaimed', { amount: formatNumber(status.points.dailyCheckIn.amount) })
+                                          : status.points.dailyCheckIn.status === 'available'
+                                            ? t('checkInAvailable', { amount: formatNumber(status.points.dailyCheckIn.amount) })
+                                            : t('checkInInactive')}
+                                      </span>
+                                      {status.points.dailyCheckIn.status === 'available'
+                                        ? (
+                                          <button type="button" className={CSS.refreshButton} disabled={claiming} onClick={() => void manualClaim()}>
+                                            <span className={CSS.refreshInner}><span>{claiming ? t('claiming') : t('claimDaily')}</span></span>
+                                          </button>
+                                        )
+                                        : null}
+                                    </div>
+                                  )}
+                                {claimMessage === undefined ? null : <p className={CSS.hint}>{claimMessage}</p>}
                               </>
                             )}
                           {status.pointsError === undefined

@@ -10,6 +10,7 @@
  * @module dsh-loomy-connect/client-format
  */
 
+import type { LoomyWebModel } from '../status-paths.ts'
 import type { LoomySettingsKey } from './locales.ts'
 
 /** The translate shape both surfaces receive through their inject face. */
@@ -49,6 +50,24 @@ export function formatRate(rate: number): string {
  */
 export function promoLabel(promo: string, t: TranslateFn): string {
   return /免费/u.test(promo) ? t('badgeLimitedFree') : promo
+}
+
+/**
+ * One-line billing detail: the exact per-million-token price when 2.0 supplies
+ * it, otherwise the per-image price, otherwise nothing. Kept here so the card
+ * and the composer popover cannot drift on how a price is worded.
+ */
+export function billingDetail(model: LoomyWebModel, t: TranslateFn): string | undefined {
+  if (model.tokenPricing !== undefined) {
+    return t('billingPrice', {
+      input: formatNumber(model.tokenPricing.input),
+      output: formatNumber(model.tokenPricing.output),
+    })
+  }
+  if (model.imagePrice !== undefined) {
+    return t('billingImagePrice', { price: formatNumber(model.imagePrice) })
+  }
+  return undefined
 }
 
 /** Loomy daily-gift points expire three days after the daily sign-in grants them. */

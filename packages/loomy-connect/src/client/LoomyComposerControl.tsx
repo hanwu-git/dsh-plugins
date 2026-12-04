@@ -22,7 +22,7 @@ import { LOOMY_PROVIDER, LOOMY_STATUS_PATH } from '../status-paths.ts'
 import type { LoomyWebModel, LoomyWebStatus } from '../status-paths.ts'
 import { CSS, ensureLoomyComposerStyles } from './composer-css.ts'
 import type { TranslateFn } from './format.ts'
-import { dailyExpiryText, dailyPointsExpiry, formatNumber, formatRate, formatTime, modelName, promoLabel } from './format.ts'
+import { billingDetail, dailyExpiryText, dailyPointsExpiry, formatNumber, formatRate, formatTime, modelName, promoLabel } from './format.ts'
 
 /** Session projection view of one recorded model selection (host `useProjection`). */
 export interface LoomySelectionView {
@@ -252,8 +252,8 @@ function ModelRow({ model, active, t }: { model: LoomyWebModel; active: boolean;
         <span className={CSS.name} title={modelName(model.name)}>{modelName(model.name)}</span>
         {active ? <span className={CSS.currentTag}>{t('currentBadge')}</span> : null}
       </span>
-      <span className={CSS.billing}>
-        {model.rate === undefined && model.promo === undefined
+      <span className={CSS.billing} title={billingDetail(model, t)}>
+        {model.rate === undefined && model.promo === undefined && billingDetail(model, t) === undefined
           ? <span className={CSS.missing}>{t('rateUnavailable')}</span>
           : (
               <>

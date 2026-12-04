@@ -19,12 +19,18 @@ export interface LoomyModel {
   maxTokens: number | undefined
   supportsImages: boolean
   reasoning: boolean
-  /** Points multiplier Loomy prints in the model name — 3 for `x3.0`. */
+  /** Points multiplier — 3 for `x3.0`. From the name suffix (1.0) or `display_multiplier` (2.0). */
   rate?: number
+  /** Where `rate` came from: the 2.0 structured field, or the 1.0 name suffix. */
+  rateSource?: 'structured' | 'legacy'
   /** Promotional label Loomy prints in the model name, e.g. 限时免费. */
   promo?: string
-  /** True for image generators: listed for reference, never served to DSH. */
+  /** True for image/video generators: listed for reference, never served to DSH. */
   image?: boolean
+  /** Exact per-million-token pricing (2.0); the multiplier is only an approximation. */
+  tokenPricing?: { input: number; output: number; cachedInput: number; rounding: 'ceil_per_request' }
+  /** Per-image price (2.0), for image generators. */
+  imagePrice?: number
 }
 
 /**
@@ -150,6 +156,75 @@ export function parseLoomyModels(text: string): readonly LoomyModel[] {
 }
 
 /**
+ * Parse Loomy 2.0's structured catalog (`GET /api/v1/desktop/models`).
+ *
+ * 2.0 stopped encoding the rate in the model name and moved it, together with
+ * exact per-token pricing, into dedicated fields. Modalities also moved from
+ * `capabilities.{input,output}_modalities` to `inputTypes`/`outputTypes`.
+ */
+export function parseLoomy2Catalog(text: string): readonly LoomyModel[] {
+  try {
+    const document: unknown = JSON.parse(text)
+    if (typeof document !== 'object' || document === null) return []
+    const data = (document as Record<string, unknown>).data
+    if (!Array.isArray(data)) return []
+    const arrayOf = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+    const models: LoomyModel[] = []
+    for (const entry of data) {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+      const row = entry as Record<string, unknown>
+      const id = typeof row.id === 'string' ? row.id.trim() : ''
+      if (id === '') continue
+      const name = typeof row.name === 'string' && row.name.trim() !== '' ? row.name.trim() : id
+      const capabilities = row.capabilities as Record<string, unknown> | undefined
+      // The on-disk cache uses `inputTypes`/`outputTypes`; the live endpoint uses
+      // `capabilities.{input,output}_modalities`. A model whose output excludes
+      // text is image/video — display only.
+      const output = arrayOf(row.outputTypes ?? capabilities?.output_modalities)
+      const input = arrayOf(row.inputTypes ?? capabilities?.input_modalities)
+      const image = output.length > 0 && !output.includes('text')
+      const multiplier = typeof row.display_multiplier === 'number' && row.display_multiplier >= 0
+        ? row.display_multiplier : 1
+      const rawPricing = row.token_pricing
+      const pricing = rawPricing !== null && typeof rawPricing === 'object' && !Array.isArray(rawPricing)
+        ? rawPricing as Record<string, unknown> : undefined
+      const tokenPricing = pricing !== undefined
+        && pricing.rounding === 'ceil_per_request'
+        && ['input_points_per_million_tokens', 'output_points_per_million_tokens', 'cached_input_points_per_million_tokens']
+          .every(field => typeof pricing[field] === 'number' && (pricing[field] as number) >= 0)
+        ? {
+          input: pricing.input_points_per_million_tokens as number,
+          output: pricing.output_points_per_million_tokens as number,
+          cachedInput: pricing.cached_input_points_per_million_tokens as number,
+          rounding: 'ceil_per_request' as const,
+        }
+        : undefined
+      const rawImagePricing = row.image_pricing
+      const imagePricing = rawImagePricing !== null && typeof rawImagePricing === 'object' && !Array.isArray(rawImagePricing)
+        ? rawImagePricing as Record<string, unknown> : undefined
+      const imagePrice = typeof imagePricing?.points_per_image === 'number' && imagePricing.points_per_image >= 0
+        ? imagePricing.points_per_image : undefined
+      models.push({
+        id,
+        name,
+        // The /desktop/models endpoint uses snake_case; the on-disk cache uses
+        // camelCase after Loomy's own normalization. Accept either.
+        contextWindow: positiveOrUndefined(row.context_length ?? row.contextWindow),
+        maxTokens: positiveOrUndefined(row.max_output_tokens ?? row.outputTokenLimit),
+        supportsImages: input.includes('image'),
+        reasoning: capabilities?.reasoning === true,
+        rate: multiplier,
+        rateSource: 'structured',
+        ...image ? { image: true } : {},
+        ...tokenPricing === undefined ? {} : { tokenPricing },
+        ...imagePrice === undefined ? {} : { imagePrice },
+      })
+    }
+    return models
+  } catch { return [] }
+}
+
+/**
  * The account's model list.
  *
  * Loomy's `/v1/models` is authoritative and carries the rates, so it is the
@@ -173,6 +248,17 @@ export class LoomyCatalog {
     if (text.length > 0) this.served = text
   }
 
+  /** Loomy 2.0: the structured catalog endpoint carries rates and pricing. */
+  async refreshFromDesktopApi(credential: LoomyCredential, signal?: AbortSignal): Promise<void> {
+    this.accept(parseLoomy2Catalog(await new LoomyUpstreamClient().desktopModels(credential, signal)))
+  }
+
+  /** Loomy 2.0: a pre-parsed local catalog (from `~/.loomy/.../models.json`). */
+  refreshFromLocalCatalog(models: readonly LoomyModel[]): void {
+    this.accept(models)
+  }
+
+  /** Legacy 1.0 endpoint, kept as a compatibility fallback. */
   async refreshFromApi(credential: LoomyCredential, signal?: AbortSignal): Promise<void> {
     this.accept(parseLoomyApiModels(await new LoomyUpstreamClient().models(credential, signal)))
   }

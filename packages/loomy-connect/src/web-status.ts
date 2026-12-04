@@ -30,8 +30,12 @@ export interface LoomyStatusRouteOptions {
   setActiveAccount?: (userId: string) => Promise<void>
   /** All signed-in accounts, for the settings card's account picker. */
   accounts?: () => Promise<LoomyWebAccount[]>
-  /** Points summary, or `undefined` when Loomy has not cached one. */
+  /** Points summary from the local cache (fallback), or `undefined`. */
   points: () => Promise<LoomyPointsSummary | undefined>
+  /** Points from Loomy 2.0's live Workspace API; failures fall back to `points()`. */
+  pointsRemote?: () => Promise<{ permanent: number; daily: number; dailyCheckIn?: import('./status-paths.ts').LoomyWebCheckIn } | undefined>
+  /** Claim today's daily points; returns a normalized result for the browser. */
+  claimDaily?: (businessDate?: string) => Promise<import('./status-paths.ts').LoomyWebClaimResult>
   /** How many models the plugin currently serves. */
   modelCount: () => number
   /** Every model the account can reach, for the card to list with its rate. */
@@ -106,6 +110,20 @@ export async function loomyWebStatus(deps: LoomyStatusRouteOptions, force = fals
     ...snapshots === undefined || snapshots.length === 0 ? {} : { snapshots },
   }
   try {
+    // Prefer the live 2.0 Workspace API; fall back to the local cache if it is
+    // unavailable (signed out, network down, or an older Loomy).
+    let remote = await deps.pointsRemote?.().catch(() => undefined)
+    if (remote !== undefined) {
+      return {
+        ...status,
+        points: {
+          permanent: remote.permanent,
+          daily: remote.daily,
+          source: 'workspace',
+          ...remote.dailyCheckIn === undefined ? {} : { dailyCheckIn: remote.dailyCheckIn },
+        },
+      }
+    }
     const points = await deps.points()
     if (points === undefined) return status
     return {
@@ -113,6 +131,7 @@ export async function loomyWebStatus(deps: LoomyStatusRouteOptions, force = fals
       points: {
         permanent: points.permanent,
         daily: points.daily,
+        source: 'cache',
         ...points.updatedAt === undefined ? {} : { updatedAt: points.updatedAt },
       },
     }
@@ -149,6 +168,25 @@ export function loomyStatusHandler(
       const action = typeof body === 'object' && body !== null && typeof (body as { action?: unknown }).action === 'string'
         ? (body as { action: string }).action.trim()
         : ''
+
+      // Claim today's daily points. The server may demand a GT4 challenge; the
+      // host reduces that to `needsVerification` without ever exposing the
+      // verificationId/captchaId to the browser.
+      if (action === 'claim-daily') {
+        if (deps.claimDaily === undefined) {
+          json(res, 501, { error: 'daily check-in is not supported in this profile' })
+          return
+        }
+        const bodyDate = typeof body === 'object' && body !== null && typeof (body as { businessDate?: unknown }).businessDate === 'string'
+          ? (body as { businessDate: string }).businessDate.trim()
+          : ''
+        try {
+          json(res, 200, await deps.claimDaily(bodyDate === '' ? undefined : bodyDate))
+        } catch (error: unknown) {
+          json(res, 500, { error: safeMessage(error) })
+        }
+        return
+      }
 
       // Pull copies every account Loomy has signed in into this plugin's own
       // store, which is what lets the plugin keep serving after the client's

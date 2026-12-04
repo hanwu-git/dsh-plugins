@@ -4,6 +4,8 @@ import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-settings'
 import { LoomyCatalog } from './catalog.ts'
+import { readLoomy2Catalog, resetLoomy2CatalogCache } from './local-catalog.ts'
+import { claimDailyPoints, fetchWorkspacePoints } from './points-service.ts'
 import { createLoomyAdapter, LOOMY_PROVIDER } from './adapter.ts'
 import { readAllLoomyCredentials, readLoomyCredential, readLoomyCredentialFor, type LoomyCredential } from './auth.ts'
 import {
@@ -104,13 +106,28 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
    * pulled does the live cache answer, which leaves an existing profile running
    * exactly as before the feature existed.
    */
+  // Short-lived in-process cache: the shim resolves a credential on every chat
+  // request, and re-reading Loomy's LevelDB each time adds needless local
+  // latency. Snapshots live in DSH's own store; a 60s TTL keeps account switches
+  // responsive without touching disk on every request. Never written to disk.
+  const CREDENTIAL_TTL_MS = 60_000
+  let cachedCredential: { userId: string | undefined; at: number; value: LoomyCredential } | undefined
   const requestCredential = async (): Promise<LoomyCredential> => {
+    const chosen = activeUserId()
+    if (cachedCredential !== undefined && cachedCredential.userId === chosen && Date.now() - cachedCredential.at < CREDENTIAL_TTL_MS) {
+      return cachedCredential.value
+    }
+    let value: LoomyCredential
     const store = credentialStore()
     if (store !== undefined) {
-      const snapshot = await readSnapshotFor(store, activeUserId()).catch(() => undefined)
-      if (snapshot !== undefined) return snapshotToCredential(snapshot)
+      const snapshot = await readSnapshotFor(store, chosen).catch(() => undefined)
+      if (snapshot !== undefined) value = snapshotToCredential(snapshot)
+      else value = await readLoomyCredentialFor(chosen, authFile())
+    } else {
+      value = await readLoomyCredentialFor(chosen, authFile())
     }
-    return readLoomyCredentialFor(activeUserId(), authFile())
+    cachedCredential = { userId: chosen, at: Date.now(), value }
+    return value
   }
 
   const catalog = new LoomyCatalog()
@@ -129,14 +146,37 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
       maskedPhone: account.maskedPhone,
     })),
     points: () => readLoomyPoints(),
+    pointsRemote: async () => {
+      const credential = await requestCredential()
+      const value = await fetchWorkspacePoints(credential)
+      return {
+        permanent: value.permanent,
+        daily: value.daily,
+        ...value.dailyCheckIn === undefined ? {} : { dailyCheckIn: value.dailyCheckIn },
+      }
+    },
+    claimDaily: async businessDate => {
+      const credential = await requestCredential()
+      // Loomy's business date is in Asia/Shanghai (UTC+8). Default to today
+      // there rather than the host's local date.
+      const date = businessDate ?? new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date())
+      const result = await claimDailyPoints(credential, date)
+      if (result.ok) resetLoomyPointsCache()
+      return result
+    },
     modelCount: () => catalog.current().length,
     models: () => catalog.all().map(model => ({
       id: model.id,
       name: model.name,
       ...model.rate === undefined ? {} : { rate: model.rate },
+      ...model.rateSource === undefined ? {} : { rateSource: model.rateSource },
       ...model.promo === undefined ? {} : { promo: model.promo },
       ...model.image === true ? { image: true } : {},
       ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
+      ...model.tokenPricing === undefined ? {} : { tokenPricing: model.tokenPricing },
+      ...model.imagePrice === undefined ? {} : { imagePrice: model.imagePrice },
     })),
     snapshots: async () => {
       const store = credentialStore()
@@ -166,6 +206,8 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
       if (now - lastRefresh < REFRESH_THROTTLE_MS) return
       lastRefresh = now
       resetLoomyPointsCache()
+      resetLoomy2CatalogCache()
+      cachedCredential = undefined
       await reapply?.()
     },
   }))
@@ -207,14 +249,31 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
       if (closed) return
       if (inFlight !== null) return inFlight
       inFlight = (async () => {
-        // Loomy's own list is authoritative and carries the rates; the generated
-        // OpenCode config is the fallback when the API cannot be reached.
         try {
-          try { await catalog.refreshFromApi(await requestCredential()) }
-          catch { await catalog.refreshFromFile(configFile()) }
+          // 2.0 structured catalog first (carries rates + pricing), then the local
+          // cache, then legacy sources. Any success keeps the provider usable.
+          let loaded = false
+          const credential = await requestCredential().catch(() => undefined)
+          if (credential !== undefined) {
+            try { await catalog.refreshFromDesktopApi(credential); loaded = true }
+            catch { /* fall through to local cache */ }
+          }
+          if (!loaded) {
+            const local = await readLoomy2Catalog(activeUserId()).catch(() => undefined)
+            if (local !== undefined && local.length > 0) { catalog.refreshFromLocalCatalog(local); loaded = true }
+          }
+          if (!loaded && credential !== undefined) {
+            try { await catalog.refreshFromApi(credential); loaded = true }
+            catch { /* fall through to config file */ }
+          }
+          if (!loaded) {
+            try { await catalog.refreshFromFile(configFile()); loaded = true }
+            catch { /* keep built-in snapshot */ }
+          }
+          if (!loaded) {
+            ctx.logger.warn('dsh-loomy-connect: using fallback catalog; unable to read any Loomy model source')
+          }
           loomy.invalidate()
-        } catch (error) {
-          ctx.logger.warn('dsh-loomy-connect: using fallback catalog; unable to read Loomy model configuration', error)
         } finally {
           inFlight = null
         }
@@ -238,7 +297,22 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
 
 export { createLoomyAdapter, LOOMY_PROVIDER, type LoomyAdapter } from './adapter.ts'
 export { createLoomyShim, resolveAuthFile, type LoomyAuthFile, type LoomyShim, type LoomyShimOptions } from './shim.ts'
-export { LoomyCatalog, parseLoomyApiModels, parseLoomyModels, type LoomyModel } from './catalog.ts'
+export { LoomyCatalog, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyModels, type LoomyModel } from './catalog.ts'
+export {
+  defaultLoomy2CatalogCandidates,
+  defaultLoomy2CatalogPath,
+  readLoomy2Catalog,
+  resetLoomy2CatalogCache,
+  LOOMY2_CATALOG_FILE_ENV,
+} from './local-catalog.ts'
+export {
+  claimDailyPoints,
+  fetchWorkspacePoints,
+  LOOMY_WORKSPACE_BASE,
+  type ClaimResult,
+  type LoomyCheckInState,
+  type LoomyWorkspacePoints,
+} from './points-service.ts'
 export {
   defaultLoomyAuthPath,
   defaultLoomyConfigPath,
@@ -263,7 +337,14 @@ export {
   resetLoomyPointsCache,
   type LoomyPointsSummary,
 } from './points.ts'
-export { LOOMY_STATUS_PATH, type LoomyWebPoints, type LoomyWebStatus } from './status-paths.ts'
+export {
+  LOOMY_STATUS_PATH,
+  type LoomyWebAction,
+  type LoomyWebCheckIn,
+  type LoomyWebClaimResult,
+  type LoomyWebPoints,
+  type LoomyWebStatus,
+} from './status-paths.ts'
 export { loomyStatusHandler, loomyWebStatus, registerLoomyStatusRoute, type LoomyStatusRouteOptions } from './web-status.ts'
 export {
   LOOMY_CREDENTIAL_ID_PREFIX,

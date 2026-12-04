@@ -1,6 +1,6 @@
 import Schema from "@deepseek-ai/schemastery";
 import { readFile, readdir, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createProvider } from "@earendil-works/pi-ai";
@@ -182,7 +182,7 @@ function newestLoomyPoints(records) {
 * Memoize on the directory's mtime/size so a polling card does not re-read a
 * multi-megabyte log on every tick.
 */
-let cache;
+let cache$1;
 /**
 * Read the account's points summary from Loomy's localStorage.
 *
@@ -192,19 +192,19 @@ let cache;
 async function readLoomyPoints(dir) {
 	const path = dir ?? process.env.LOOMY_LOCAL_STORAGE_DIR ?? defaultLoomyLocalStorageDir();
 	const fingerprint = await fingerprintLevelDbDir(path);
-	if (cache !== void 0 && cache.key === fingerprint) return cache.value;
+	if (cache$1 !== void 0 && cache$1.key === fingerprint) return cache$1.value;
 	const records = [];
 	try {
 		for (const text of await readLevelDbTexts(path)) records.push(...extractLoomyPoints(text));
 	} catch {
-		cache = {
+		cache$1 = {
 			key: fingerprint,
 			value: void 0
 		};
 		return;
 	}
 	const value = newestLoomyPoints(records);
-	cache = {
+	cache$1 = {
 		key: fingerprint,
 		value
 	};
@@ -212,7 +212,7 @@ async function readLoomyPoints(dir) {
 }
 /** Drop the memoized read; tests and the status route use this. */
 function resetLoomyPointsCache() {
-	cache = void 0;
+	cache$1 = void 0;
 }
 /**
 * The `localStorage` key Loomy's renderer keeps the sign-in session under.
@@ -377,6 +377,12 @@ async function readLoomyCredential(authFile) {
 //#region src/upstream.ts
 const LOOMY_API_BASE = "https://loomyad.xunfei.cn/api/v1";
 /**
+* Loomy 2.0 moved the authoritative model catalog — including the displayed
+* rate and per-token pricing — to `/desktop/models`. Unlike the legacy
+* `/models` endpoint it authenticates with `Authorization: Bearer <session>`
+* (the legacy one uses a `token` header). See docs/Loomy2.0接入方案-v1.0-20261204.md.
+*/
+/**
 * Hard ceiling for one model-discovery call.
 *
 * Cold DNS+TLS to the gateway has been measured at 0.8-1.2s, but a hung or
@@ -405,6 +411,23 @@ var LoomyUpstreamClient = class {
 			signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout])
 		});
 		if (!response.ok) throw new Error(`Loomy model list failed (HTTP ${response.status})`);
+		return response.text();
+	}
+	/**
+	* Loomy 2.0's structured catalog: the same models as `/models`, but each row
+	* carries `display_multiplier`, `token_pricing` and `image_pricing`.
+	* Bearer auth only — the legacy `token` header is ignored here.
+	*/
+	async desktopModels(credential, signal) {
+		const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS);
+		const response = await fetch(`${LOOMY_API_BASE}/desktop/models`, {
+			headers: {
+				Accept: "application/json",
+				Authorization: `Bearer ${credential.session}`
+			},
+			signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout])
+		});
+		if (!response.ok) throw new Error(`Loomy 2.0 model catalog failed (HTTP ${response.status})`);
 		return response.text();
 	}
 	async chatStream(credential, body, signal) {
@@ -636,6 +659,66 @@ function parseLoomyModels(text) {
 	}
 }
 /**
+* Parse Loomy 2.0's structured catalog (`GET /api/v1/desktop/models`).
+*
+* 2.0 stopped encoding the rate in the model name and moved it, together with
+* exact per-token pricing, into dedicated fields. Modalities also moved from
+* `capabilities.{input,output}_modalities` to `inputTypes`/`outputTypes`.
+*/
+function parseLoomy2Catalog(text) {
+	try {
+		const document = JSON.parse(text);
+		if (typeof document !== "object" || document === null) return [];
+		const data = document.data;
+		if (!Array.isArray(data)) return [];
+		const arrayOf = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+		const models = [];
+		for (const entry of data) {
+			if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+			const row = entry;
+			const id = typeof row.id === "string" ? row.id.trim() : "";
+			if (id === "") continue;
+			const name = typeof row.name === "string" && row.name.trim() !== "" ? row.name.trim() : id;
+			const capabilities = row.capabilities;
+			const output = arrayOf(row.outputTypes ?? capabilities?.output_modalities);
+			const input = arrayOf(row.inputTypes ?? capabilities?.input_modalities);
+			const image = output.length > 0 && !output.includes("text");
+			const multiplier = typeof row.display_multiplier === "number" && row.display_multiplier >= 0 ? row.display_multiplier : 1;
+			const rawPricing = row.token_pricing;
+			const pricing = rawPricing !== null && typeof rawPricing === "object" && !Array.isArray(rawPricing) ? rawPricing : void 0;
+			const tokenPricing = pricing !== void 0 && pricing.rounding === "ceil_per_request" && [
+				"input_points_per_million_tokens",
+				"output_points_per_million_tokens",
+				"cached_input_points_per_million_tokens"
+			].every((field) => typeof pricing[field] === "number" && pricing[field] >= 0) ? {
+				input: pricing.input_points_per_million_tokens,
+				output: pricing.output_points_per_million_tokens,
+				cachedInput: pricing.cached_input_points_per_million_tokens,
+				rounding: "ceil_per_request"
+			} : void 0;
+			const rawImagePricing = row.image_pricing;
+			const imagePricing = rawImagePricing !== null && typeof rawImagePricing === "object" && !Array.isArray(rawImagePricing) ? rawImagePricing : void 0;
+			const imagePrice = typeof imagePricing?.points_per_image === "number" && imagePricing.points_per_image >= 0 ? imagePricing.points_per_image : void 0;
+			models.push({
+				id,
+				name,
+				contextWindow: positiveOrUndefined(row.context_length ?? row.contextWindow),
+				maxTokens: positiveOrUndefined(row.max_output_tokens ?? row.outputTokenLimit),
+				supportsImages: input.includes("image"),
+				reasoning: capabilities?.reasoning === true,
+				rate: multiplier,
+				rateSource: "structured",
+				...image ? { image: true } : {},
+				...tokenPricing === void 0 ? {} : { tokenPricing },
+				...imagePrice === void 0 ? {} : { imagePrice }
+			});
+		}
+		return models;
+	} catch {
+		return [];
+	}
+}
+/**
 * The account's model list.
 *
 * Loomy's `/v1/models` is authoritative and carries the rates, so it is the
@@ -659,6 +742,15 @@ var LoomyCatalog = class {
 		const text = models.filter((model) => model.image !== true);
 		if (text.length > 0) this.served = text;
 	}
+	/** Loomy 2.0: the structured catalog endpoint carries rates and pricing. */
+	async refreshFromDesktopApi(credential, signal) {
+		this.accept(parseLoomy2Catalog(await new LoomyUpstreamClient().desktopModels(credential, signal)));
+	}
+	/** Loomy 2.0: a pre-parsed local catalog (from `~/.loomy/.../models.json`). */
+	refreshFromLocalCatalog(models) {
+		this.accept(models);
+	}
+	/** Legacy 1.0 endpoint, kept as a compatibility fallback. */
 	async refreshFromApi(credential, signal) {
 		this.accept(parseLoomyApiModels(await new LoomyUpstreamClient().models(credential, signal)));
 	}
@@ -667,6 +759,173 @@ var LoomyCatalog = class {
 		this.accept(parseLoomyModels(await readFile(path, "utf8")));
 	}
 };
+//#endregion
+//#region src/local-catalog.ts
+/**
+* Read Loomy 2.0's on-disk model catalog as an offline rate source.
+*
+* Loomy 2.0 keeps the authoritative catalog — the very one its own UI reads —
+* at `<userData>/cache/official-models/models.json` (a plain JSON file, NOT a
+* SQLite database). It carries `display_multiplier`, `token_pricing` and
+* `image_pricing` for every model, so reading it needs no network and no
+* credentials. This module is strictly read-only.
+*
+* @module dsh-loomy-connect/local-catalog
+*/
+/** Override for non-standard installs. */
+const LOOMY2_CATALOG_FILE_ENV = "LOOMY2_CATALOG_FILE";
+/** Candidate `models.json` paths, most-likely first. */
+function defaultLoomy2CatalogCandidates() {
+	const relative = join("cache", "official-models", "models.json");
+	return [join(homedir(), ".loomy", relative), join(homedir(), "Library", "Application Support", "loomy", relative)];
+}
+/** Explicit override → first existing candidate → primary default. */
+function defaultLoomy2CatalogPath() {
+	const override = process.env[LOOMY2_CATALOG_FILE_ENV];
+	if (override !== void 0 && override.trim() !== "") return override;
+	for (const candidate of defaultLoomy2CatalogCandidates()) if (existsSync(candidate)) return candidate;
+	return defaultLoomy2CatalogCandidates()[0];
+}
+let cache;
+function fingerprint(path) {
+	try {
+		const stat = statSync(path);
+		return `${stat.mtimeMs}:${stat.size}`;
+	} catch {
+		return "missing";
+	}
+}
+/**
+* Read and normalize the 2.0 catalog. Rejects stale/incompatible versions and,
+* when `userId` is given, a row belonging to a different account.
+*
+* Returns `undefined` on any problem so callers can fall through to the next
+* source without special-casing errors.
+*/
+async function readLoomy2Catalog(userId) {
+	const path = defaultLoomy2CatalogPath();
+	const key = fingerprint(path);
+	if (cache !== void 0 && cache.fingerprint === key) return cache.value;
+	let value;
+	try {
+		const document = JSON.parse(await readFile(path, "utf8"));
+		if (typeof document === "object" && document !== null) {
+			const record = document;
+			const account = record.account;
+			const validVersion = record.version === 2 || record.version === "2";
+			const accountMatches = userId === void 0 || account === void 0 || account.userId === void 0 || account.userId === userId;
+			const checkedAt = typeof record.checkedAt === "number" ? record.checkedAt : NaN;
+			if (validVersion && accountMatches && Number.isFinite(checkedAt) && Array.isArray(record.value)) {
+				const parsed = parseLoomy2Catalog(JSON.stringify({ data: record.value }));
+				if (parsed.length > 0) value = parsed;
+			}
+		}
+	} catch {
+		value = void 0;
+	}
+	cache = {
+		fingerprint: key,
+		value
+	};
+	return value;
+}
+/** Drop the memoized read (used by the status route's refresh). */
+function resetLoomy2CatalogCache() {
+	cache = void 0;
+}
+//#endregion
+//#region src/points-service.ts
+const LOOMY_WORKSPACE_BASE = "https://loomy.xunfei.cn";
+function baseUrl() {
+	const override = process.env.LOOMY_WORKSPACE_BASE;
+	return (override !== void 0 && override.trim() !== "" ? override : LOOMY_WORKSPACE_BASE).replace(/\/$/, "");
+}
+function numberOrZero(value) {
+	return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+function parseCheckIn(value) {
+	if (typeof value !== "object" || value === null) return void 0;
+	const row = value;
+	if (![
+		"available",
+		"claimed",
+		"inactive"
+	].includes(String(row.status))) return void 0;
+	if (typeof row.businessDate !== "string" || typeof row.resetsAt !== "string") return void 0;
+	return {
+		status: row.status,
+		amount: numberOrZero(row.amount),
+		businessDate: row.businessDate,
+		resetsAt: row.resetsAt
+	};
+}
+/** Fetch the live balance + daily check-in state; throws on auth/network failure. */
+async function fetchWorkspacePoints(credential, signal) {
+	const base = baseUrl();
+	const response = await fetch(`${base}/api/workspace/auth/points-summary`, {
+		headers: {
+			Accept: "application/json",
+			token: credential.session,
+			Origin: base
+		},
+		credentials: "omit",
+		signal
+	});
+	if (!response.ok) throw new Error(`Loomy points summary failed (HTTP ${response.status})`);
+	const document = await response.json();
+	if (document.success !== true || document.data === void 0) throw new Error("Loomy points summary rejected");
+	const data = document.data;
+	const checkIn = parseCheckIn(data.dailyCheckIn);
+	return {
+		permanent: numberOrZero(data.permanent),
+		daily: numberOrZero(data.daily),
+		...checkIn === void 0 ? {} : { dailyCheckIn: checkIn }
+	};
+}
+const VERIFICATION_CODE = "FREE_REWARD_VERIFICATION_REQUIRED";
+/**
+* Claim today's daily grant. `businessDate` must be `YYYY-MM-DD`.
+*
+* Verification challenges are consumed here and reduced to a boolean flag:
+* neither verificationId nor captchaId ever leaves this module.
+*/
+async function claimDailyPoints(credential, businessDate, signal) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) throw new Error("签到日期无效");
+	const base = baseUrl();
+	const response = await fetch(`${base}/api/workspace/points/daily-check-in`, {
+		method: "POST",
+		headers: {
+			Accept: "application/json",
+			"Content-Type": "application/json",
+			token: credential.session,
+			Origin: base
+		},
+		credentials: "omit",
+		body: JSON.stringify({ businessDate }),
+		signal
+	});
+	let payload = {};
+	try {
+		payload = await response.json();
+	} catch {}
+	const code = typeof payload.code === "string" ? payload.code : "";
+	if (!response.ok || payload.success !== true) {
+		const error = typeof payload.error === "string" ? payload.error : "";
+		if (response.status === 409 || code === VERIFICATION_CODE || /安全验证/.test(error)) return {
+			ok: false,
+			needsVerification: true,
+			message: "请完成安全验证后领取奖励"
+		};
+		return {
+			ok: false,
+			message: /不满足领取条件/.test(error) ? "当前账号暂不满足领取条件" : error.length > 0 ? error : `领取失败（HTTP ${response.status}）`
+		};
+	}
+	return {
+		ok: true,
+		message: "领取成功"
+	};
+}
 //#endregion
 //#region src/status-paths.ts
 /** Node-free constants and types shared by the Host and browser halves. */
@@ -1125,6 +1384,16 @@ async function loomyWebStatus(deps, force = false) {
 		...snapshots === void 0 || snapshots.length === 0 ? {} : { snapshots }
 	};
 	try {
+		let remote = await deps.pointsRemote?.().catch(() => void 0);
+		if (remote !== void 0) return {
+			...status,
+			points: {
+				permanent: remote.permanent,
+				daily: remote.daily,
+				source: "workspace",
+				...remote.dailyCheckIn === void 0 ? {} : { dailyCheckIn: remote.dailyCheckIn }
+			}
+		};
 		const points = await deps.points();
 		if (points === void 0) return status;
 		return {
@@ -1132,6 +1401,7 @@ async function loomyWebStatus(deps, force = false) {
 			points: {
 				permanent: points.permanent,
 				daily: points.daily,
+				source: "cache",
 				...points.updatedAt === void 0 ? {} : { updatedAt: points.updatedAt }
 			}
 		};
@@ -1160,7 +1430,21 @@ function loomyStatusHandler(deps) {
 				json(res, 400, { error: "invalid JSON body" });
 				return;
 			}
-			if ((typeof body === "object" && body !== null && typeof body.action === "string" ? body.action.trim() : "") === "pull") {
+			const action = typeof body === "object" && body !== null && typeof body.action === "string" ? body.action.trim() : "";
+			if (action === "claim-daily") {
+				if (deps.claimDaily === void 0) {
+					json(res, 501, { error: "daily check-in is not supported in this profile" });
+					return;
+				}
+				const bodyDate = typeof body === "object" && body !== null && typeof body.businessDate === "string" ? body.businessDate.trim() : "";
+				try {
+					json(res, 200, await deps.claimDaily(bodyDate === "" ? void 0 : bodyDate));
+				} catch (error) {
+					json(res, 500, { error: safeMessage(error) });
+				}
+				return;
+			}
+			if (action === "pull") {
 				if (deps.pull === void 0) {
 					json(res, 501, { error: "credential snapshots are not supported in this profile" });
 					return;
@@ -1287,13 +1571,24 @@ function apply(ctx, config = {}) {
 	* pulled does the live cache answer, which leaves an existing profile running
 	* exactly as before the feature existed.
 	*/
+	const CREDENTIAL_TTL_MS = 6e4;
+	let cachedCredential;
 	const requestCredential = async () => {
+		const chosen = activeUserId();
+		if (cachedCredential !== void 0 && cachedCredential.userId === chosen && Date.now() - cachedCredential.at < CREDENTIAL_TTL_MS) return cachedCredential.value;
+		let value;
 		const store = credentialStore();
 		if (store !== void 0) {
-			const snapshot = await readSnapshotFor(store, activeUserId()).catch(() => void 0);
-			if (snapshot !== void 0) return snapshotToCredential(snapshot);
-		}
-		return readLoomyCredentialFor(activeUserId(), authFile());
+			const snapshot = await readSnapshotFor(store, chosen).catch(() => void 0);
+			if (snapshot !== void 0) value = snapshotToCredential(snapshot);
+			else value = await readLoomyCredentialFor(chosen, authFile());
+		} else value = await readLoomyCredentialFor(chosen, authFile());
+		cachedCredential = {
+			userId: chosen,
+			at: Date.now(),
+			value
+		};
+		return value;
 	};
 	const catalog = new LoomyCatalog();
 	const shim = createLoomyShim({
@@ -1317,14 +1612,35 @@ function apply(ctx, config = {}) {
 			maskedPhone: account.maskedPhone
 		})),
 		points: () => readLoomyPoints(),
+		pointsRemote: async () => {
+			const value = await fetchWorkspacePoints(await requestCredential());
+			return {
+				permanent: value.permanent,
+				daily: value.daily,
+				...value.dailyCheckIn === void 0 ? {} : { dailyCheckIn: value.dailyCheckIn }
+			};
+		},
+		claimDaily: async (businessDate) => {
+			const result = await claimDailyPoints(await requestCredential(), businessDate ?? new Intl.DateTimeFormat("en-CA", {
+				timeZone: "Asia/Shanghai",
+				year: "numeric",
+				month: "2-digit",
+				day: "2-digit"
+			}).format(/* @__PURE__ */ new Date()));
+			if (result.ok) resetLoomyPointsCache();
+			return result;
+		},
 		modelCount: () => catalog.current().length,
 		models: () => catalog.all().map((model) => ({
 			id: model.id,
 			name: model.name,
 			...model.rate === void 0 ? {} : { rate: model.rate },
+			...model.rateSource === void 0 ? {} : { rateSource: model.rateSource },
 			...model.promo === void 0 ? {} : { promo: model.promo },
 			...model.image === true ? { image: true } : {},
-			...model.contextWindow === void 0 ? {} : { contextWindow: model.contextWindow }
+			...model.contextWindow === void 0 ? {} : { contextWindow: model.contextWindow },
+			...model.tokenPricing === void 0 ? {} : { tokenPricing: model.tokenPricing },
+			...model.imagePrice === void 0 ? {} : { imagePrice: model.imagePrice }
 		})),
 		snapshots: async () => {
 			const store = credentialStore();
@@ -1351,6 +1667,8 @@ function apply(ctx, config = {}) {
 			if (now - lastRefresh < REFRESH_THROTTLE_MS) return;
 			lastRefresh = now;
 			resetLoomyPointsCache();
+			resetLoomy2CatalogCache();
+			cachedCredential = void 0;
 			await reapply?.();
 		}
 	}));
@@ -1400,14 +1718,29 @@ function apply(ctx, config = {}) {
 			if (inFlight !== null) return inFlight;
 			inFlight = (async () => {
 				try {
-					try {
-						await catalog.refreshFromApi(await requestCredential());
-					} catch {
-						await catalog.refreshFromFile(configFile());
+					let loaded = false;
+					const credential = await requestCredential().catch(() => void 0);
+					if (credential !== void 0) try {
+						await catalog.refreshFromDesktopApi(credential);
+						loaded = true;
+					} catch {}
+					if (!loaded) {
+						const local = await readLoomy2Catalog(activeUserId()).catch(() => void 0);
+						if (local !== void 0 && local.length > 0) {
+							catalog.refreshFromLocalCatalog(local);
+							loaded = true;
+						}
 					}
+					if (!loaded && credential !== void 0) try {
+						await catalog.refreshFromApi(credential);
+						loaded = true;
+					} catch {}
+					if (!loaded) try {
+						await catalog.refreshFromFile(configFile());
+						loaded = true;
+					} catch {}
+					if (!loaded) ctx.logger.warn("dsh-loomy-connect: using fallback catalog; unable to read any Loomy model source");
 					loomy.invalidate();
-				} catch (error) {
-					ctx.logger.warn("dsh-loomy-connect: using fallback catalog; unable to read Loomy model configuration", error);
 				} finally {
 					inFlight = null;
 				}
@@ -1419,4 +1752,4 @@ function apply(ctx, config = {}) {
 	}).catch((error) => ctx.logger.error("dsh-loomy-connect: failed to start loopback gateway", error));
 }
 //#endregion
-export { Config, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LoomyCatalog, LoomyUpstreamClient, apply, createLoomyAdapter, createLoomyShim, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };
+export { Config, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, LoomyCatalog, LoomyUpstreamClient, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };

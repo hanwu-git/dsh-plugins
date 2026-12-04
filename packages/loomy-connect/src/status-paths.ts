@@ -11,6 +11,14 @@ export const LOOMY_PROVIDER = 'loomy'
 /** Plugin-owned status endpoint consumed by its browser half. */
 export const LOOMY_STATUS_PATH = '/plugins/dsh-loomy-connect/status'
 
+/** The daily check-in grant state, from Loomy 2.0's Workspace API. */
+export interface LoomyWebCheckIn {
+  status: 'available' | 'claimed' | 'inactive'
+  amount: number
+  businessDate: string
+  resetsAt: string
+}
+
 /** The account's points split the way Loomy's own UI presents it. */
 export interface LoomyWebPoints {
   /** Long-lived points — Loomy labels these 永久积分. */
@@ -19,6 +27,17 @@ export interface LoomyWebPoints {
   daily: number
   /** ISO timestamp of Loomy's last refresh, so the card can show staleness. */
   updatedAt?: string
+  /** Where the numbers came from — live Workspace API or the local cache fallback. */
+  source?: 'workspace' | 'cache'
+  /** 2.0 daily check-in state, when the Workspace API provided it. */
+  dailyCheckIn?: LoomyWebCheckIn
+}
+
+/** Result of the daily check-in POST action. */
+export interface LoomyWebClaimResult {
+  ok: boolean
+  needsVerification?: boolean
+  message?: string
 }
 
 /** One model as Loomy lists it, including the rate it bills at. */
@@ -26,8 +45,10 @@ export interface LoomyWebModel {
   id: string
   /** Loomy's own display name, which carries the rate (e.g. `…（x3.0）`). */
   name: string
-  /** Points multiplier Loomy prints in the name — 3 for `x3.0`. */
+  /** Points multiplier — 3 for `x3.0`. */
   rate?: number
+  /** Where `rate` came from — 2.0 structured field or the 1.0 name suffix. */
+  rateSource?: 'structured' | 'legacy'
   /** Promotional label Loomy prints in the name, e.g. 限时免费. */
   promo?: string
   /** True for image generators: listed for reference, never served to DSH. */
@@ -38,6 +59,10 @@ export interface LoomyWebModel {
    * the card renders that as `未提供` rather than guessing.
    */
   contextWindow?: number
+  /** Exact per-million-token pricing (2.0) — a clearer basis than the multiplier. */
+  tokenPricing?: { input: number; output: number; cachedInput: number; rounding: 'ceil_per_request' }
+  /** Per-image price (2.0), for image generators. */
+  imagePrice?: number
 }
 
 /** A signed-in account the settings card can pick from. */
@@ -81,3 +106,9 @@ export type LoomyWebStatus =
     pointsError?: string
   }
   | { status: 'error'; message: string }
+
+/** POST actions the status route accepts, in addition to account selection/pull. */
+export type LoomyWebAction =
+  | { action: 'claim-daily'; businessDate?: string }
+  | { action: 'pull' }
+  | { action: 'set-account'; userId: string }

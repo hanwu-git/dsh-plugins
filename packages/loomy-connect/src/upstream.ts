@@ -4,6 +4,13 @@ import type { LoomyCredential } from './auth.ts'
 export const LOOMY_API_BASE = 'https://loomyad.xunfei.cn/api/v1'
 
 /**
+ * Loomy 2.0 moved the authoritative model catalog — including the displayed
+ * rate and per-token pricing — to `/desktop/models`. Unlike the legacy
+ * `/models` endpoint it authenticates with `Authorization: Bearer <session>`
+ * (the legacy one uses a `token` header). See docs/Loomy2.0接入方案-v1.0-20261204.md.
+ */
+
+/**
  * Hard ceiling for one model-discovery call.
  *
  * Cold DNS+TLS to the gateway has been measured at 0.8-1.2s, but a hung or
@@ -36,6 +43,24 @@ export class LoomyUpstreamClient {
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     })
     if (!response.ok) throw new Error(`Loomy model list failed (HTTP ${response.status})`)
+    return response.text()
+  }
+
+  /**
+   * Loomy 2.0's structured catalog: the same models as `/models`, but each row
+   * carries `display_multiplier`, `token_pricing` and `image_pricing`.
+   * Bearer auth only — the legacy `token` header is ignored here.
+   */
+  async desktopModels(credential: LoomyCredential, signal?: AbortSignal): Promise<string> {
+    const timeout = AbortSignal.timeout(MODELS_TIMEOUT_MS)
+    const response = await fetch(`${LOOMY_API_BASE}/desktop/models`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${credential.session}`,
+      },
+      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+    })
+    if (!response.ok) throw new Error(`Loomy 2.0 model catalog failed (HTTP ${response.status})`)
     return response.text()
   }
 
