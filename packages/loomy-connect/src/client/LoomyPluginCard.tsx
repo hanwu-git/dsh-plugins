@@ -199,6 +199,9 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
   const [busy, setBusy] = useState(false)
   const [claiming, setClaiming] = useState(false)
   const [claimMessage, setClaimMessage] = useState<string | undefined>(undefined)
+  const [testModel, setTestModel] = useState<string>('')
+  const [testing, setTesting] = useState(false)
+  const [testMessage, setTestMessage] = useState<string | undefined>(undefined)
   /** Which of the two tabs (积分 / 模型) is showing. */
   const [tab, setTab] = useState<'account' | 'models'>('account')
   const mounted = useRef(true)
@@ -289,6 +292,43 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
       }
     } finally {
       if (mounted.current) setClaiming(false)
+    }
+  }
+  const manualTest = async (): Promise<void> => {
+    setTesting(true)
+    setTestMessage(undefined)
+    try {
+      const response = await fetch(LOOMY_STATUS_PATH, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action: 'test-chat', modelId: testModel }),
+      })
+      const value = (await response.json().catch(() => undefined)) as
+        | { ok?: boolean; modelId?: string; elapsedMs?: number; firstTokenMs?: number; reply?: string; error?: string }
+        | undefined
+      if (!response.ok) throw new Error(value?.error ?? t('requestFailed'))
+      if (value?.ok === true) {
+        const params = {
+          model: value.modelId ?? testModel,
+          ms: String(value.elapsedMs ?? 0),
+          first: String(value.firstTokenMs ?? 0),
+          reply: value.reply ?? '',
+        }
+        setTestMessage(value.firstTokenMs === undefined ? t('testOkNoFirst', params) : t('testOk', params))
+      } else {
+        setTestMessage(t('testFail', {
+          model: value?.modelId ?? testModel,
+          message: value?.error ?? t('requestFailed'),
+          ms: String(value?.elapsedMs ?? 0),
+        }))
+      }
+    } catch (error) {
+      if (mounted.current) {
+        setTestMessage(t('testFail', { model: testModel, message: error instanceof Error ? error.message : t('requestFailed'), ms: '0' }))
+      }
+    } finally {
+      if (mounted.current) setTesting(false)
     }
   }
   const [pullBusy, setPullBusy] = useState(false)
@@ -398,6 +438,33 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
                     </select>
                   </div>
                   <p className={CSS.hint}>{t('activeAccountHint')}</p>
+                </div>
+              )
+              : null}
+            {status.status === 'signed-in'
+              ? (
+                <div className={CSS.section}>
+                  <h3 className={CSS.heading}>{t('testHeading')}</h3>
+                  <p className={CSS.hint}>{t('testHint')}</p>
+                  <div className={CSS.accountRow}>
+                    <label className={CSS.accountLabel} htmlFor="dlc-test-model">{t('testPickModel')}</label>
+                    <select
+                      id="dlc-test-model"
+                      className={CSS.accountSelect}
+                      value={testModel}
+                      onChange={(event) => setTestModel(event.target.value)}
+                    >
+                      <option value="">{t('modelsTag').replace('{count}', 'auto')}</option>
+                      {(status.models ?? []).filter(model => model.image !== true).map(model => (
+                        <option key={model.id} value={model.id}>{modelName(model.name)}</option>
+                      ))}
+                    </select>
+                    <button type="button" className={CSS.refreshButton} disabled={testing} onClick={() => void manualTest()}>
+                      <span className={CSS.refreshInner}><span>{testing ? t('testRunning') : t('testRun')}</span></span>
+                    </button>
+                  </div>
+                  {testMessage === undefined ? null : <p className={CSS.hint} role="status">{testMessage}</p>}
+                  <p className={CSS.hint}>{t('testConsumedNote')}</p>
                 </div>
               )
               : null}

@@ -927,6 +927,119 @@ async function claimDailyPoints(credential, businessDate, signal) {
 	};
 }
 //#endregion
+//#region src/chat-test.ts
+const TEST_PROMPT = "Reply with OK only.";
+const TEST_TIMEOUT_MS = 3e4;
+function safeError(error) {
+	return (error instanceof Error ? error.message : String(error)).replace(/[A-Za-z0-9_-]{24,}/gu, "[redacted]").slice(0, 300);
+}
+/** Strip SSE framing and return the first non-empty content delta, if any. */
+function firstContentDelta(chunk) {
+	for (const line of chunk.split("\n")) {
+		if (!line.startsWith("data:")) continue;
+		const payload = line.slice(5).trim();
+		if (payload === "" || payload === "[DONE]") continue;
+		try {
+			const content = JSON.parse(payload).choices?.[0]?.delta?.content;
+			if (typeof content === "string" && content.trim() !== "") return content.trim();
+		} catch {}
+	}
+}
+/** Run a one-turn connectivity test. Never throws; failures come back as `ok:false`. */
+async function runChatTest(gateway, modelId, fetchImpl = fetch) {
+	const started = Date.now();
+	const id = modelId === void 0 || modelId.trim() === "" ? "auto" : modelId.trim();
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), TEST_TIMEOUT_MS);
+	let firstTokenMs;
+	let reply = "";
+	try {
+		const response = await fetchImpl(`${gateway.baseUrl()}/v1/chat/completions`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Accept: "text/event-stream",
+				Authorization: `Bearer ${gateway.token()}`,
+				Host: new URL(gateway.baseUrl()).host
+			},
+			body: JSON.stringify({
+				model: id,
+				stream: true,
+				max_tokens: 32,
+				messages: [{
+					role: "user",
+					content: TEST_PROMPT
+				}]
+			}),
+			signal: controller.signal
+		});
+		if (!response.ok) {
+			const detail = (await response.text().catch(() => "")).slice(0, 200);
+			return {
+				ok: false,
+				modelId: id,
+				elapsedMs: Date.now() - started,
+				error: `上游返回 HTTP ${response.status}${detail ? `: ${safeError(detail)}` : ""}`
+			};
+		}
+		if (response.body === null) return {
+			ok: false,
+			modelId: id,
+			elapsedMs: Date.now() - started,
+			error: "上游未返回流"
+		};
+		const reader = response.body.getReader();
+		const decoder = new TextDecoder();
+		let buffer = "";
+		outer: while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			buffer += decoder.decode(value, { stream: true });
+			const delta = firstContentDelta(buffer);
+			if (delta !== void 0) {
+				reply = delta;
+				firstTokenMs = Date.now() - started;
+				controller.abort();
+				break outer;
+			}
+			if (buffer.length > 64e3) buffer = buffer.slice(-8e3);
+			if (Date.now() - started > TEST_TIMEOUT_MS) break;
+		}
+		try {
+			await reader.cancel().catch(() => {});
+		} catch {}
+		if (reply === "") return {
+			ok: false,
+			modelId: id,
+			elapsedMs: Date.now() - started,
+			error: "连接在首字前结束（可能超时或上游无输出）"
+		};
+		return {
+			ok: true,
+			modelId: id,
+			elapsedMs: Date.now() - started,
+			...firstTokenMs === void 0 ? {} : { firstTokenMs },
+			reply: reply.slice(0, 120)
+		};
+	} catch (error) {
+		if (controller.signal.aborted && reply !== "") return {
+			ok: true,
+			modelId: id,
+			elapsedMs: Date.now() - started,
+			...firstTokenMs === void 0 ? {} : { firstTokenMs },
+			reply: reply.slice(0, 120)
+		};
+		return {
+			ok: false,
+			modelId: id,
+			elapsedMs: Date.now() - started,
+			error: safeError(error)
+		};
+	} finally {
+		clearTimeout(timer);
+	}
+}
+//#endregion
 //#region src/status-paths.ts
 /** Node-free constants and types shared by the Host and browser halves. */
 /**
@@ -1444,6 +1557,19 @@ function loomyStatusHandler(deps) {
 				}
 				return;
 			}
+			if (action === "test-chat") {
+				if (deps.testChat === void 0) {
+					json(res, 501, { error: "chat test is not supported in this profile" });
+					return;
+				}
+				const modelId = typeof body === "object" && body !== null && typeof body.modelId === "string" ? body.modelId.trim() : "";
+				try {
+					json(res, 200, await deps.testChat(modelId === "" ? void 0 : modelId));
+				} catch (error) {
+					json(res, 500, { error: safeMessage(error) });
+				}
+				return;
+			}
 			if (action === "pull") {
 				if (deps.pull === void 0) {
 					json(res, 501, { error: "credential snapshots are not supported in this profile" });
@@ -1630,6 +1756,7 @@ function apply(ctx, config = {}) {
 			if (result.ok) resetLoomyPointsCache();
 			return result;
 		},
+		testChat: async (modelId) => runChatTest(shim, modelId),
 		modelCount: () => catalog.current().length,
 		models: () => catalog.all().map((model) => ({
 			id: model.id,
@@ -1752,4 +1879,4 @@ function apply(ctx, config = {}) {
 	}).catch((error) => ctx.logger.error("dsh-loomy-connect: failed to start loopback gateway", error));
 }
 //#endregion
-export { Config, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, LoomyCatalog, LoomyUpstreamClient, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };
+export { Config, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, LoomyCatalog, LoomyUpstreamClient, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };

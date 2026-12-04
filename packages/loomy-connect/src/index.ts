@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import { LoomyCatalog } from './catalog.ts'
 import { readLoomy2Catalog, resetLoomy2CatalogCache } from './local-catalog.ts'
 import { claimDailyPoints, fetchWorkspacePoints } from './points-service.ts'
+import { runChatTest } from './chat-test.ts'
 import { createLoomyAdapter, LOOMY_PROVIDER } from './adapter.ts'
 import { readAllLoomyCredentials, readLoomyCredential, readLoomyCredentialFor, type LoomyCredential } from './auth.ts'
 import {
@@ -166,6 +167,7 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
       if (result.ok) resetLoomyPointsCache()
       return result
     },
+    testChat: async modelId => runChatTest(shim, modelId),
     modelCount: () => catalog.current().length,
     models: () => catalog.all().map(model => ({
       id: model.id,
@@ -344,7 +346,9 @@ export {
   type LoomyWebClaimResult,
   type LoomyWebPoints,
   type LoomyWebStatus,
+  type LoomyWebTestResult,
 } from './status-paths.ts'
+export { firstContentDelta, runChatTest, type TestGateway } from './chat-test.ts'
 export { loomyStatusHandler, loomyWebStatus, registerLoomyStatusRoute, type LoomyStatusRouteOptions } from './web-status.ts'
 export {
   LOOMY_CREDENTIAL_ID_PREFIX,

@@ -66,6 +66,15 @@ export const en = {
   claimOk: 'Claimed successfully',
   claimNeedsVerification: 'Please complete the security check in Loomy’s main window, then try again',
   claimFailed: 'Claim failed: {message}',
+  testHeading: 'Connection test',
+  testHint: 'Send one minimal message through the selected account and model to verify the whole chain works. Uses a few points.',
+  testPickModel: 'Test model',
+  testRun: 'Test connection',
+  testRunning: 'Testing…',
+  testOk: 'OK · {model} replied “{reply}” in {ms} ms (first token {first} ms)',
+  testOkNoFirst: 'OK · {model} replied “{reply}” in {ms} ms',
+  testFail: 'Failed · {model}: {message} ({ms} ms)',
+  testConsumedNote: 'Each test sends one short prompt and consumes a small number of points.',
 } as const
 
 export const zh = {
@@ -134,6 +143,15 @@ export const zh = {
   claimOk: '领取成功',
   claimNeedsVerification: '请在 Loomy 主窗口完成安全验证后重试',
   claimFailed: '领取失败：{message}',
+  testHeading: '连接测试',
+  testHint: '用当前账号和所选模型发送一条最短消息，验证「网关→Loomy→回复」整条链路是否通畅。',
+  testPickModel: '测试模型',
+  testRun: '测试连接',
+  testRunning: '测试中…',
+  testOk: '成功 · {model} 在 {ms} 毫秒回复「{reply}」（首字 {first} 毫秒）',
+  testOkNoFirst: '成功 · {model} 在 {ms} 毫秒回复「{reply}」',
+  testFail: '失败 · {model}：{message}（{ms} 毫秒）',
+  testConsumedNote: '每次测试发送一条短提示词，会消耗极少量积分。',
 } as const
 
 export type LoomySettingsKey = keyof typeof en

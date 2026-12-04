@@ -518,6 +518,9 @@ window.__ModuleLoader__.load({
 			const [busy, setBusy] = (0, react.useState)(false);
 			const [claiming, setClaiming] = (0, react.useState)(false);
 			const [claimMessage, setClaimMessage] = (0, react.useState)(void 0);
+			const [testModel, setTestModel] = (0, react.useState)("");
+			const [testing, setTesting] = (0, react.useState)(false);
+			const [testMessage, setTestMessage] = (0, react.useState)(void 0);
 			/** Which of the two tabs (积分 / 模型) is showing. */
 			const [tab, setTab] = (0, react.useState)("account");
 			const mounted = (0, react.useRef)(true);
@@ -602,6 +605,47 @@ window.__ModuleLoader__.load({
 					if (mounted.current) setClaimMessage(t("claimFailed", { message: error instanceof Error ? error.message : t("requestFailed") }));
 				} finally {
 					if (mounted.current) setClaiming(false);
+				}
+			};
+			const manualTest = async () => {
+				setTesting(true);
+				setTestMessage(void 0);
+				try {
+					const response = await fetch(LOOMY_STATUS_PATH, {
+						method: "POST",
+						headers: {
+							accept: "application/json",
+							"content-type": "application/json"
+						},
+						credentials: "same-origin",
+						body: JSON.stringify({
+							action: "test-chat",
+							modelId: testModel
+						})
+					});
+					const value = await response.json().catch(() => void 0);
+					if (!response.ok) throw new Error(value?.error ?? t("requestFailed"));
+					if (value?.ok === true) {
+						const params = {
+							model: value.modelId ?? testModel,
+							ms: String(value.elapsedMs ?? 0),
+							first: String(value.firstTokenMs ?? 0),
+							reply: value.reply ?? ""
+						};
+						setTestMessage(value.firstTokenMs === void 0 ? t("testOkNoFirst", params) : t("testOk", params));
+					} else setTestMessage(t("testFail", {
+						model: value?.modelId ?? testModel,
+						message: value?.error ?? t("requestFailed"),
+						ms: String(value?.elapsedMs ?? 0)
+					}));
+				} catch (error) {
+					if (mounted.current) setTestMessage(t("testFail", {
+						model: testModel,
+						message: error instanceof Error ? error.message : t("requestFailed"),
+						ms: "0"
+					}));
+				} finally {
+					if (mounted.current) setTesting(false);
 				}
 			};
 			const [pullBusy, setPullBusy] = (0, react.useState)(false);
@@ -704,6 +748,61 @@ window.__ModuleLoader__.load({
 							className: CSS$1.hint,
 							children: t("activeAccountHint")
 						})]
+					}) : null,
+					status.status === "signed-in" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: CSS$1.section,
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
+								className: CSS$1.heading,
+								children: t("testHeading")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: CSS$1.hint,
+								children: t("testHint")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: CSS$1.accountRow,
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("label", {
+										className: CSS$1.accountLabel,
+										htmlFor: "dlc-test-model",
+										children: t("testPickModel")
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("select", {
+										id: "dlc-test-model",
+										className: CSS$1.accountSelect,
+										value: testModel,
+										onChange: (event) => setTestModel(event.target.value),
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+											value: "",
+											children: t("modelsTag").replace("{count}", "auto")
+										}), (status.models ?? []).filter((model) => model.image !== true).map((model) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+											value: model.id,
+											children: modelName(model.name)
+										}, model.id))]
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+										type: "button",
+										className: CSS$1.refreshButton,
+										disabled: testing,
+										onClick: () => void manualTest(),
+										children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: CSS$1.refreshInner,
+											children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: testing ? t("testRunning") : t("testRun") })
+										})
+									})
+								]
+							}),
+							testMessage === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: CSS$1.hint,
+								role: "status",
+								children: testMessage
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: CSS$1.hint,
+								children: t("testConsumedNote")
+							})
+						]
 					}) : null,
 					status.status === "signed-in" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: CSS$1.tabs,
@@ -1464,7 +1563,16 @@ window.__ModuleLoader__.load({
 			claiming: "Claiming…",
 			claimOk: "Claimed successfully",
 			claimNeedsVerification: "Please complete the security check in Loomy’s main window, then try again",
-			claimFailed: "Claim failed: {message}"
+			claimFailed: "Claim failed: {message}",
+			testHeading: "Connection test",
+			testHint: "Send one minimal message through the selected account and model to verify the whole chain works. Uses a few points.",
+			testPickModel: "Test model",
+			testRun: "Test connection",
+			testRunning: "Testing…",
+			testOk: "OK · {model} replied “{reply}” in {ms} ms (first token {first} ms)",
+			testOkNoFirst: "OK · {model} replied “{reply}” in {ms} ms",
+			testFail: "Failed · {model}: {message} ({ms} ms)",
+			testConsumedNote: "Each test sends one short prompt and consumes a small number of points."
 		};
 		const zh = {
 			title: "DSH Loomy Connect",
@@ -1531,7 +1639,16 @@ window.__ModuleLoader__.load({
 			claiming: "领取中…",
 			claimOk: "领取成功",
 			claimNeedsVerification: "请在 Loomy 主窗口完成安全验证后重试",
-			claimFailed: "领取失败：{message}"
+			claimFailed: "领取失败：{message}",
+			testHeading: "连接测试",
+			testHint: "用当前账号和所选模型发送一条最短消息，验证「网关→Loomy→回复」整条链路是否通畅。",
+			testPickModel: "测试模型",
+			testRun: "测试连接",
+			testRunning: "测试中…",
+			testOk: "成功 · {model} 在 {ms} 毫秒回复「{reply}」（首字 {first} 毫秒）",
+			testOkNoFirst: "成功 · {model} 在 {ms} 毫秒回复「{reply}」",
+			testFail: "失败 · {model}：{message}（{ms} 毫秒）",
+			testConsumedNote: "每次测试发送一条短提示词，会消耗极少量积分。"
 		};
 		//#endregion
 		//#region src/client/index.tsx

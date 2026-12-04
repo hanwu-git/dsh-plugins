@@ -40,6 +40,21 @@ export interface LoomyWebClaimResult {
   message?: string
 }
 
+/** Result of a minimal chat round-trip used as a connectivity test. */
+export interface LoomyWebTestResult {
+  ok: boolean
+  /** Selected model id, for the result line. */
+  modelId: string
+  /** Total wall time in milliseconds. */
+  elapsedMs: number
+  /** Time to the first non-empty content token in milliseconds. */
+  firstTokenMs?: number
+  /** Short, sanitized reply fragment so the user sees a real response. */
+  reply?: string
+  /** Error message when `ok` is false. */
+  error?: string
+}
+
 /** One model as Loomy lists it, including the rate it bills at. */
 export interface LoomyWebModel {
   id: string
@@ -110,5 +125,6 @@ export type LoomyWebStatus =
 /** POST actions the status route accepts, in addition to account selection/pull. */
 export type LoomyWebAction =
   | { action: 'claim-daily'; businessDate?: string }
+  | { action: 'test-chat'; modelId?: string }
   | { action: 'pull' }
   | { action: 'set-account'; userId: string }

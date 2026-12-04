@@ -184,6 +184,20 @@ interface LoomyWebClaimResult {
   needsVerification?: boolean;
   message?: string;
 }
+/** Result of a minimal chat round-trip used as a connectivity test. */
+interface LoomyWebTestResult {
+  ok: boolean;
+  /** Selected model id, for the result line. */
+  modelId: string;
+  /** Total wall time in milliseconds. */
+  elapsedMs: number;
+  /** Time to the first non-empty content token in milliseconds. */
+  firstTokenMs?: number;
+  /** Short, sanitized reply fragment so the user sees a real response. */
+  reply?: string;
+  /** Error message when `ok` is false. */
+  error?: string;
+}
 /** One model as Loomy lists it, including the rate it bills at. */
 interface LoomyWebModel {
   id: string;
@@ -258,6 +272,9 @@ type LoomyWebStatus = {
 type LoomyWebAction = {
   action: 'claim-daily';
   businessDate?: string;
+} | {
+  action: 'test-chat';
+  modelId?: string;
 } | {
   action: 'pull';
 } | {
@@ -419,6 +436,17 @@ declare function readLoomyPoints(dir?: string): Promise<LoomyPointsSummary | und
 /** Drop the memoized read; tests and the status route use this. */
 declare function resetLoomyPointsCache(): void;
 //#endregion
+//#region src/chat-test.d.ts
+/** Gateway shape needed to run the test (the shim already exposes all three). */
+interface TestGateway {
+  baseUrl(): string;
+  token(): string;
+}
+/** Strip SSE framing and return the first non-empty content delta, if any. */
+declare function firstContentDelta(chunk: string): string | undefined;
+/** Run a one-turn connectivity test. Never throws; failures come back as `ok:false`. */
+declare function runChatTest(gateway: TestGateway, modelId?: string, fetchImpl?: typeof fetch): Promise<LoomyWebTestResult>;
+//#endregion
 //#region src/web-status.d.ts
 /** Constructor dependencies. */
 interface LoomyStatusRouteOptions {
@@ -440,6 +468,8 @@ interface LoomyStatusRouteOptions {
   } | undefined>;
   /** Claim today's daily points; returns a normalized result for the browser. */
   claimDaily?: (businessDate?: string) => Promise<LoomyWebClaimResult>;
+  /** Minimal chat round-trip through the Loomy gateway, as a connectivity test. */
+  testChat?: (modelId?: string) => Promise<LoomyWebTestResult>;
   /** How many models the plugin currently serves. */
   modelCount: () => number;
   /** Every model the account can reach, for the card to list with its rate. */
@@ -582,4 +612,4 @@ interface ConfigShape {
 declare const LOOMY_SETTINGS_NS = "loomy";
 declare function apply(ctx: Context, config?: ConfigShape): void;
 //#endregion
-export { type ClaimResult, Config, ConfigShape, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCheckInState, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebAction, type LoomyWebCheckIn, type LoomyWebClaimResult, type LoomyWebPoints, type LoomyWebStatus, type LoomyWorkspacePoints, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };
+export { type ClaimResult, Config, ConfigShape, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCheckInState, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebAction, type LoomyWebCheckIn, type LoomyWebClaimResult, type LoomyWebPoints, type LoomyWebStatus, type LoomyWebTestResult, type LoomyWorkspacePoints, type TestGateway, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };

@@ -36,6 +36,8 @@ export interface LoomyStatusRouteOptions {
   pointsRemote?: () => Promise<{ permanent: number; daily: number; dailyCheckIn?: import('./status-paths.ts').LoomyWebCheckIn } | undefined>
   /** Claim today's daily points; returns a normalized result for the browser. */
   claimDaily?: (businessDate?: string) => Promise<import('./status-paths.ts').LoomyWebClaimResult>
+  /** Minimal chat round-trip through the Loomy gateway, as a connectivity test. */
+  testChat?: (modelId?: string) => Promise<import('./status-paths.ts').LoomyWebTestResult>
   /** How many models the plugin currently serves. */
   modelCount: () => number
   /** Every model the account can reach, for the card to list with its rate. */
@@ -182,6 +184,24 @@ export function loomyStatusHandler(
           : ''
         try {
           json(res, 200, await deps.claimDaily(bodyDate === '' ? undefined : bodyDate))
+        } catch (error: unknown) {
+          json(res, 500, { error: safeMessage(error) })
+        }
+        return
+      }
+
+      // Minimal chat round-trip to prove the whole chain works: credential →
+      // gateway → Loomy upstream → streamed reply. Consumes a few points.
+      if (action === 'test-chat') {
+        if (deps.testChat === undefined) {
+          json(res, 501, { error: 'chat test is not supported in this profile' })
+          return
+        }
+        const modelId = typeof body === 'object' && body !== null && typeof (body as { modelId?: unknown }).modelId === 'string'
+          ? (body as { modelId: string }).modelId.trim()
+          : ''
+        try {
+          json(res, 200, await deps.testChat(modelId === '' ? undefined : modelId))
         } catch (error: unknown) {
           json(res, 500, { error: safeMessage(error) })
         }
