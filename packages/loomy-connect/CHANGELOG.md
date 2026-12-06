@@ -1,5 +1,16 @@
 # Loomy 模型接入 更新日志
 
+## 0.5.1 (2026-12-06)
+- 设置卡片「聊天账号」区下方新增「连接测试」：选模型（或自动）后发一条最短消息，验证「网关 → Loomy 上游 → 回复」整条链路，返回耗时、首字延迟与回复片段（脱敏截断）。
+- 状态路由新增 POST `{action:"test-chat", modelId?}`，host 用当前账号 session 直调链路，30 秒超时、首个非空 token 即停止读取；失败明确提示超时/上游错误，不泄露凭证。
+- 每次测试消耗极少量积分；仅测文本模型，UI 明确标注消耗提示。
+
+## 0.5.0 (2026-12-04)
+- 适配 Loomy 2.0：倍率改读新端点 `GET /api/v1/desktop/models`（Bearer 认证），结构化字段 `display_multiplier` / `token_pricing` / `image_pricing`，支持小数倍率与每百万 token 定价。
+- 五级回落：desktop/models → 本地缓存 → 旧 /models → 配置文件 → 内置快照；兼容旧版 `（x3.0）` 后缀解析。
+- 积分改读 workspace `points-summary` 端点；签到按钮引导主窗口完成安全验证（上游 409 风控），不静默领取。
+- 卡片显示倍率来源、计费明细与签到状态；新增 0.5.0 设计规格与验证脚本（15/15 PASS）。
+
 ## 0.4.2 (2026-12-02)
 - **修复启动崩溃循环（严重）**：0.4.0 凭据快照写入的键 `loomy:account:<userId>` 不符合 DSH 凭据键契约 `<scope>/<id>`（段必须匹配 `^[a-z][a-z0-9-]*$`）——写入时不校验、启动加载时严格校验，一条毒键即可让 credentials 服务激活失败，级联拖死 connection 等 15 个插件，host 启动崩溃循环。
 - 键格式改为 `loomy/account-<userId>`（scope=`loomy`，id=`account-<数字>`，两段均合法），并在**写入源头**断言段模式与空 userId，非法键写前即抛错，不再可能污染 `.credentials.yaml`。
