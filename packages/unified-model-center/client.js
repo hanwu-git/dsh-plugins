@@ -40,6 +40,13 @@ window.__ModuleLoader__.load({
         providerSignedOut: '未登录',
         providerNoModels: '该渠道当前没有模型（可能未登录或未开通）',
         hiddenHint: '关闭某个渠道请用它分组标题前的勾选，单个模型用下方勾选',
+        healthProbe: '检测', healthProbing: '检测中…', healthCheckedAt: '最近检测 {time}',
+        healthOk: '正常', healthWarn: '额度紧张', healthBad: '限流中',
+        healthBadReset: '限流中 · {reset}', healthBadNoReset: '限流中 · 未提供恢复时间',
+        healthNoProbe: '豆包渠道暂不支持单模型探针，已刷新额度状态',
+        healthReasonRecentFail: '近期连续失败', healthReasonExhausted: '额度已用尽',
+        healthReasonSignedOut: '未登录', healthReasonRateLimited: '上游限流',
+        healthReasonProbeFailed: '检测响应异常', healthChannelOnly: '仅渠道级预警',
       },
       en: {
         nav: 'Model Center',
@@ -58,6 +65,13 @@ window.__ModuleLoader__.load({
         providerSignedOut: 'Not signed in',
         providerNoModels: 'This channel has no models right now (not signed in, or not enabled)',
         hiddenHint: 'Use the checkbox in a group header to turn a whole channel off; use the row checkboxes for single models',
+        healthProbe: 'Test', healthProbing: 'Testing…', healthCheckedAt: 'Last checked {time}',
+        healthOk: 'OK', healthWarn: 'Low quota', healthBad: 'Rate limited',
+        healthBadReset: 'Rate limited · {reset}', healthBadNoReset: 'Rate limited · no reset time given',
+        healthNoProbe: 'Doubao has no per-model probe; channel quota status refreshed',
+        healthReasonRecentFail: 'Recent consecutive failures', healthReasonExhausted: 'Quota exhausted',
+        healthReasonSignedOut: 'Not signed in', healthReasonRateLimited: 'Upstream rate limit',
+        healthReasonProbeFailed: 'Probe response invalid', healthChannelOnly: 'Channel-level only',
       },
     }
     function tr(t, key, vars) {
@@ -213,6 +227,139 @@ window.__ModuleLoader__.load({
         }
       })()
       return tabbitInflight
+    }
+
+    /* ---------------- connector health (限流健康检测) ----------------
+     * Two layers, both read-only from the browser's point of view:
+     *   1) cheap预警: read each connector's existing read-only routes, cached
+     *      5 min, refreshed automatically when the model center opens.
+     *   2) precise probe: only when the user clicks a channel's 检测 button;
+     *      loomy reuses its status POST test-chat, doubao has no HTTP probe
+     *      endpoint so it just re-reads quota/stats (channel-level only).
+     * A credential never reaches the browser; all calls are same-origin.
+     */
+    const HEALTH_TTL_MS = 5 * 60 * 1000
+    const PROBE_TTL_MS = 10 * 60 * 1000
+    const HEALTH_FALLBACK_RESET_MS = 30 * 60 * 1000
+    const LIMIT_WORDS = /429|rate.?limit|限流|风控|risk.?challenge|quota.?exhaust|额度已用尽|too many requests/i
+    let healthStore = { channels: {}, probe: {}, inflight: {}, at: 0 }
+    const healthListeners = new Set()
+    function subscribeHealth(l) { healthListeners.add(l); return () => healthListeners.delete(l) }
+    function getHealth() { return healthStore }
+    function emitHealth() { for (const l of healthListeners) l() }
+
+    const jsonGet = async (path) => {
+      const res = await fetch(path, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' })
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      return res.json()
+    }
+
+    /** Earliest future reset instant from a quota payload, if any. */
+    function resetAtOfQuota(quota) {
+      const now = Date.now()
+      let best
+      for (const w of ((quota && quota.windows && Object.values(quota.windows)) || [])) {
+        for (const win of (Array.isArray(w) ? w : [w])) {
+          const ms = win && typeof win.resetsAt === 'number' ? win.resetsAt : null
+          if (ms !== null && ms > now && (best === undefined || ms < best)) best = ms
+        }
+      }
+      return best
+    }
+
+    function classifyDoubaoQuota(quota, stats) {
+      const resetAt = resetAtOfQuota(quota)
+      if (quota && quota.exhausted === true) {
+        return { level: 'bad', reason: 'quotaExhausted', ...resetAt === undefined ? {} : { resetAt } }
+      }
+      const totals = (stats && stats.totals) || {}
+      const failed = typeof totals.failed === 'number' ? totals.failed : 0
+      const succeeded = typeof totals.succeeded === 'number' ? totals.succeeded : 0
+      if (failed >= 3 && succeeded === 0) return { level: 'warn', reason: 'recentFail' }
+      return { level: 'ok' }
+    }
+
+    /** Cheap channel-level预警 for the two in-scope providers. */
+    async function loadHealthChannel(providerId) {
+      try {
+        if (providerId === 'doubao') {
+          const [quota, stats] = await Promise.all([
+            jsonGet('/plugins/dsh-connect-doubao/quota'),
+            jsonGet('/plugins/dsh-connect-doubao/stats'),
+          ])
+          return classifyDoubaoQuota(quota, stats)
+        }
+        if (providerId === 'loomy') {
+          const j = await jsonGet('/plugins/dsh-loomy-connect/status')
+          return j && j.status === 'signed-in' ? { level: 'ok' } : { level: 'warn', reason: 'signedOut' }
+        }
+      } catch { /* unreachable route → unknown, silent */ }
+      return { level: 'unknown' }
+    }
+
+    function ensureHealth(force) {
+      if (!force && healthStore.at > 0 && Date.now() - healthStore.at < HEALTH_TTL_MS) return Promise.resolve()
+      if (healthStore.inflight.auto) return healthStore.inflight.auto
+      healthStore.inflight.auto = (async () => {
+        const channels = {}
+        for (const id of ['doubao', 'loomy']) channels[id] = await loadHealthChannel(id)
+        healthStore = { ...healthStore, channels, at: Date.now() }
+        emitHealth()
+      })().finally(() => { healthStore.inflight.auto = null })
+      return healthStore.inflight.auto
+    }
+
+    /** Precise per-model probe, triggered only by the channel's 检测 button. */
+    async function probeChannel(providerId, modelIds) {
+      if (!modelIds || modelIds.length === 0) return
+      const start = Date.now()
+      const probe = { ...healthStore.probe }
+      for (const modelId of modelIds) {
+        const key = providerId + '::' + modelId
+        if (providerId === 'loomy') {
+          try {
+            const res = await fetch('/plugins/dsh-loomy-connect/status', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', accept: 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ action: 'test-chat', modelId }),
+              signal: AbortSignal.timeout(15000),
+            })
+            const j = await res.json().catch(() => ({}))
+            if (res.ok && j && j.ok === true) probe[key] = { level: 'ok', at: Date.now() }
+            else if (LIMIT_WORDS.test(String((j && j.error) || '')) || res.status === 429) {
+              probe[key] = { level: 'bad', reason: 'rateLimited', ...(j && typeof j.resetAt === 'number' ? { resetAt: j.resetAt } : {}), at: Date.now() }
+            } else probe[key] = { level: 'warn', reason: 'probeFailed', at: Date.now() }
+          } catch {
+            probe[key] = { level: 'warn', reason: 'probeFailed', at: Date.now() }
+          }
+        } else {
+          // doubao has no HTTP probe endpoint: re-read channel-level signals.
+          const ch = await loadHealthChannel('doubao')
+          probe[key] = { ...ch, at: Date.now(), channelOnly: true }
+          break // one channel refresh serves all doubao models
+        }
+      }
+      healthStore = { ...healthStore, probe, probeAt: providerId === 'doubao' ? Date.now() : healthStore.probeAt, checked: { ...(healthStore.checked || {}), [providerId]: Date.now() } }
+      emitHealth()
+      return Date.now() - start
+    }
+
+    function healthOf(providerId, modelId) {
+      const p = healthStore.probe[providerId + '::' + modelId]
+      if (p && Date.now() - (p.at || 0) < PROBE_TTL_MS) return p
+      const ch = healthStore.channels[providerId]
+      if (ch && ch.level !== 'unknown') return ch
+      return { level: 'unknown' }
+    }
+
+    function fmtReset(ms) {
+      const left = ms - Date.now()
+      if (left <= 0) return '已过恢复时间'
+      const mins = Math.round(left / 60000)
+      if (mins < 60) return '约 ' + Math.max(1, mins) + ' 分钟后'
+      const hours = Math.round(left / 3600000)
+      return '约 ' + Math.max(1, hours) + ' 小时后'
     }
 
     /* ---------------- data store (module level, one fetch per window) ---------------- */
@@ -433,6 +580,13 @@ window.__ModuleLoader__.load({
       .umc-pill.free{background:rgba(240,180,0,.14);color:var(--dsw-alias-state-warn-primary,#f0b400);border-color:rgba(240,180,0,.3)}
       .umc-pill.think{background:rgba(160,120,220,.14);color:#bd9ce8;border-color:rgba(160,120,220,.3)}
       .umc-pill.src{background:rgba(128,128,128,.12);color:var(--dsw-alias-label-tertiary,#a0a0b4)}
+      .umc-pill.health.ok{background:rgba(53,196,106,.14);color:var(--dsw-alias-state-success-primary,#6ee79b);border-color:rgba(53,196,106,.3)}
+      .umc-pill.health.warn{background:rgba(240,180,0,.14);color:var(--dsw-alias-state-warn-primary,#f0b400);border-color:rgba(240,180,0,.3)}
+      .umc-pill.health.bad{background:rgba(240,80,80,.14);color:#ff8a8a;border-color:rgba(240,80,80,.35)}
+      .umc-health-btn{font-size:10px;line-height:1.4;border:1px solid rgba(128,128,128,.35);background:transparent;color:var(--dsw-alias-label-secondary,#c9c9d2);border-radius:999px;padding:1px 8px;cursor:pointer}
+      .umc-health-btn:hover{border-color:rgba(79,140,255,.55);color:var(--dsw-alias-brand-text,#8ea6d8)}
+      .umc-health-btn:disabled{opacity:.55;cursor:default}
+      .umc-health-at{font-size:10px;color:var(--dsw-alias-label-tertiary,#6e6e78)}
       .umc-freq{height:3px;border-radius:2px;background:rgba(128,128,128,.3);width:40px;overflow:hidden}
       .umc-freq i{display:block;height:100%;background:var(--dsw-alias-brand-primary,#4f8cff)}
       .umc-check{color:var(--dsw-alias-brand-primary,#4f8cff);font-size:13px}
@@ -625,8 +779,30 @@ window.__ModuleLoader__.load({
       return { left, top: Math.max(12, Math.min(top, window.innerHeight - H - 12)) }
     }
 
+    /** Shared health badge used by both the popup row and the settings editor. */
+    function healthPill(providerId, modelId, t) {
+      if (providerId !== 'doubao' && providerId !== 'loomy') return null
+      const hlt = healthOf(providerId, modelId)
+      if (!hlt || hlt.level === 'unknown') return null
+      const reason = hlt.reason
+      const reasonText = reason === 'recentFail' ? tr(t, 'healthReasonRecentFail')
+        : reason === 'quotaExhausted' ? tr(t, 'healthReasonExhausted')
+        : reason === 'signedOut' ? tr(t, 'healthReasonSignedOut')
+        : reason === 'rateLimited' ? tr(t, 'healthReasonRateLimited')
+        : reason === 'probeFailed' ? tr(t, 'healthReasonProbeFailed') : ''
+      const levelText = hlt.level === 'ok' ? tr(t, 'healthOk')
+        : hlt.level === 'warn' ? tr(t, 'healthWarn')
+        : (hlt.resetAt ? tr(t, 'healthBadReset', { reset: fmtReset(hlt.resetAt) }) : tr(t, 'healthBadNoReset'))
+      const checkedAt = hlt.at || (hlt.level === 'bad' && hlt.resetAt === undefined ? 0 : healthStore.at)
+      const tip = (reasonText ? reasonText + ' · ' : '') + (checkedAt ? tr(t, 'healthCheckedAt', { time: new Date(checkedAt).toLocaleTimeString('zh-CN', { hour12: false }) }) : '')
+      return h('span', {
+        className: 'umc-pill health ' + hlt.level,
+        title: tip,
+      }, levelText)
+    }
+
     /* ---------------- one model row ---------------- */
-    function Row({ provider, model, current, freqMax, showFreq, showSource, onPick }) {
+    function Row({ provider, model, current, freqMax, showFreq, showSource, onPick, t }) {
       const pills = []
       if (model.rate) pills.push(h('span', { key: 'r', className: 'umc-pill rate' + (lowRate(model.rate) ? ' lo' : '') }, model.rate))
       if (model.free) pills.push(h('span', { key: 'f', className: 'umc-pill free' }, '免费'))
@@ -636,6 +812,8 @@ window.__ModuleLoader__.load({
       if (model.effort && model.effort.length) pills.push(h('span', { key: 'e', className: 'umc-pill think' }, '思考 ' + model.effort.length + '档'))
       if (model.image) pills.push(h('span', { key: 'i', className: 'umc-pill think' }, '生图'))
       if (showSource) pills.push(h('span', { key: 's', className: 'umc-pill src' }, provider.label))
+      const hp = healthPill(provider.providerId || provider.id, model.id, t)
+      if (hp) pills.push(h('span', { key: 'h' }, hp))
       const f = getFreq(provider.id, model.id)
       const bar = showFreq && f
         ? h('div', { className: 'umc-freq', title: '本连接使用 ' + f + ' 次' },
@@ -723,10 +901,13 @@ window.__ModuleLoader__.load({
     function ModelCenterSettingsPage(props) {
       const { t, readPrefs, writePrefs, subscribePrefs } = props
       const store = useSyncExternalStore(subscribe, getSnapshot)
+      const hStore = useSyncExternalStore(subscribeHealth, getHealth)
       const [groups, setGroups] = useState(undefined)
       const [query, setQuery] = useState('')
       const [msg, setMsg] = useState(null)
       const [busySave, setBusySave] = useState(false)
+      const [probing, setProbing] = useState(null)
+      const [probeNote, setProbeNote] = useState(null)
       const prefsRef = React.useRef({ hidden: [], modelOrder: [], providerOrder: [], disabledProviders: [] })
 
       useEffect(() => { ensureStyles() }, [])
@@ -739,6 +920,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         void ensureData(false)
+        void ensureHealth(false)
         const unsubPrefs = subscribePrefs(rebuild)
         return () => { unsubPrefs() }
       }, [rebuild])
@@ -798,6 +980,22 @@ window.__ModuleLoader__.load({
         // Then try to persist through the config store; failure is not fatal.
         void persist(next, { keepOnFailure: true })
       }
+      const runProbe = async (g) => {
+        if (g.id !== 'doubao' && g.id !== 'loomy') return
+        const visible = g.models.filter(m => m.visible).map(m => m.id)
+        const targets = visible.length ? visible : g.models.map(m => m.id)
+        setProbing(g.id)
+        setProbeNote(null)
+        try {
+          await ensureHealth(true)
+          await probeChannel(g.id, targets)
+          if (g.id === 'doubao') setProbeNote(tr(t, 'healthNoProbe'))
+        } catch (e) {
+          setProbeNote(String(e && e.message || e))
+        } finally {
+          setProbing(null)
+        }
+      }
       const move = (gi, dir) => {
         const next = cloneGroups(groups)
         const target = gi + dir
@@ -830,9 +1028,10 @@ window.__ModuleLoader__.load({
           }),
           h('button', { type: 'button', className: 'umc-set-btn', onClick: () => setAll(true) }, t('showAll')),
           h('button', { type: 'button', className: 'umc-set-btn', onClick: () => setAll(false) }, t('hideAll')),
-          h('button', { type: 'button', className: 'umc-set-btn', onClick: () => { void ensureData(true).then(() => setMsg({ kind: 'ok', text: t('refreshed') })) } }, t('refreshAll')),
+          h('button', { type: 'button', className: 'umc-set-btn', onClick: () => { void Promise.all([ensureData(true), ensureHealth(true)]).then(() => setMsg({ kind: 'ok', text: t('refreshed') })) } }, t('refreshAll')),
         ),
         msg ? h('p', { className: 'umc-set-msg' + (msg.kind === 'err' ? ' err' : '') }, msg.text) : null,
+        probeNote ? h('p', { className: 'umc-set-msg' }, probeNote) : null,
         h('p', { className: 'umc-set-msg' },
           t('hiddenCount', { count: String(hiddenCount) }) + (busySave ? ' · ' + t('saving') : '')),
         visibleCount === 0 && groups.length === 0
@@ -855,6 +1054,17 @@ window.__ModuleLoader__.load({
                     onChange: () => toggleProvider(gi),
                   }),
                   h('span', { className: 'umc-set-gname' }, g.name + ' (' + g.models.length + ')'),
+                  (g.id === 'doubao' || g.id === 'loomy')
+                    ? h('button', {
+                        type: 'button', className: 'umc-health-btn',
+                        title: tr(t, 'healthCheckedAt', { time: hStore.checked && hStore.checked[g.id] ? new Date(hStore.checked[g.id]).toLocaleTimeString('zh-CN', { hour12: false }) : '—' }),
+                        disabled: probing === g.id,
+                        onClick: () => void runProbe(g),
+                      }, probing === g.id ? tr(t, 'healthProbing') : tr(t, 'healthProbe'))
+                    : null,
+                  hStore.checked && hStore.checked[g.id]
+                    ? h('span', { className: 'umc-health-at' }, tr(t, 'healthCheckedAt', { time: new Date(hStore.checked[g.id]).toLocaleTimeString('zh-CN', { hour12: false }) }))
+                    : null,
                   off ? h('span', { className: 'umc-set-off' }, t('providerOff')) : null,
                   !g.signedIn ? h('span', { className: 'umc-set-off' }, t('providerSignedOut')) : null,
                   h('button', { type: 'button', className: 'umc-set-move', title: t('moveUp'), disabled: !!q, onClick: () => move(gi, -1) }, '↑'),
@@ -871,6 +1081,7 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'umc-mmeta' },
                       [m.rate, m.ctx ? fmtCtx(m.ctx) : null, m.effort ? t('effort') : null, m.image ? t('image') : null]
                         .filter(Boolean).join(' · ')),
+                    healthPill(g.id, m.id, t),
                     h('button', { type: 'button', className: 'umc-set-move', title: t('moveUp'), disabled: !!q, onClick: () => moveModel(gi, mi, -1) }, '↑'),
                     h('button', { type: 'button', className: 'umc-set-move', title: t('moveDown'), disabled: !!q, onClick: () => moveModel(gi, mi, 1) }, '↓'),
                   )
@@ -1156,7 +1367,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'umc-group' }, '搜索结果 · ' + hits.length + ' 项（跨全部连接）'),
           hits.length ? hits.map(([p, m], i) => h(Row, {
             key: p.id + ':' + m.id + ':' + i, provider: p, model: m,
-            current: isCurrent(p, m), showSource: true, onPick: doPick,
+            current: isCurrent(p, m), showSource: true, onPick: doPick, t,
           })) : h('div', { className: 'umc-empty' }, '没有匹配的模型'))
       } else if (activeProvider) {
         const favs = []
@@ -1172,13 +1383,13 @@ window.__ModuleLoader__.load({
               h('span', { className: 'umc-star' }, '★'), ' ' + activeProvider.label + ' 常用 · 按使用频率'),
             favs.slice(0, 3).map(([m]) => h(Row, {
               key: 'f:' + m.id, provider: activeProvider, model: m,
-              current: isCurrent(activeProvider, m), showFreq: true, freqMax, onPick: doPick,
+              current: isCurrent(activeProvider, m), showFreq: true, freqMax, onPick: doPick, t,
             }))
           ) : null,
           h('div', { className: 'umc-group' }, activeProvider.label + ' · 全部 ' + activeProvider.models.length + ' 个模型'),
           activeProvider.models.length ? activeProvider.models.map(m => h(Row, {
             key: m.id, provider: activeProvider, model: m,
-            current: isCurrent(activeProvider, m), onPick: doPick,
+            current: isCurrent(activeProvider, m), onPick: doPick, t,
           })) : h('div', { className: 'umc-empty' },
             activeProvider.signedIn ? '该连接暂无模型' : ('未登录：' + (activeProvider.error || '请先在客户端登录')))
         )
