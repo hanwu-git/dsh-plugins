@@ -147,6 +147,50 @@ Add-Rule 'program-files-roots' @'
             ])
 '@
 
+# ---- 6. pageIdentityGuard：页面自身 URL 白名单加 doubaowork-chat ----
+# 页面内 location.href 实际是 chrome://doubaowork-chat/chat，原判定只认 doubao-chat，
+# 于是把持有签名钩子的页面本身拒掉。
+Add-Rule 'identity-guard-page' @'
+    const officialPage = !page.username && !page.password && (page.origin === 'https://www.doubao.com' || ((page.protocol === 'doubao:' || page.protocol === 'chrome:') && page.hostname === 'doubao-chat' && !page.port))
+    if (!${JSON.stringify(official && expectedValid)} || !officialPage) throw identityFailure()
+'@ @'
+    const officialPage = !page.username && !page.password && (page.origin === 'https://www.doubao.com' || ((page.protocol === 'doubao:' || page.protocol === 'chrome:') && page.hostname === 'doubao-chat' && !page.port))
+    // [patch:doubaowork] Inside the 豆包工作 client the chat surface reports its own
+    // location as chrome://doubaowork-chat/chat (the doubaowork scheme is
+    // normalised to chrome by the runtime), so the doubao-chat check above
+    // rejects the very page that owns the signed fetch hook. Accept that host too.
+    const officialPageDoubaoWork = !page.username && !page.password && page.protocol === 'chrome:' && page.hostname === 'doubaowork-chat' && !page.port
+    if (!${JSON.stringify(official && expectedValid)} || !(officialPage || officialPageDoubaoWork)) throw identityFailure()
+'@
+
+# ---- 7. fetch credentials: 'include' ----
+# 关键修复。页面是 chrome://doubaowork-chat，请求 https://www.doubao.com 属跨域，
+# 默认 same-origin 策略下浏览器不发送 Cookie，guardPageCredentials 因拿不到登录
+# cookie 而抛 BRIDGE_IDENTITY_UNCONFIRMED。实测加 include 后 Cookie 正常附加
+# （含 sessionid/sid_guard/sid_tt），且错误账号仍被 ACCOUNT_MISMATCH 拒绝。
+# 注意：这不是伪造凭据，只是让浏览器发送它本来就持有的 cookie。
+Add-Rule 'fetch-credentials-identity' @'
+      const identityResponse = await fetch(${JSON.stringify(reuse ? url : identityUrl.toString())}, { method: 'GET', headers: ${JSON.stringify(credentialToken ? { [CREDENTIAL_MARKER_HEADER]: `${credentialToken}:identity` } : {})}, signal: ctl.signal, redirect: 'error' })
+'@ @'
+      const identityResponse = await fetch(${JSON.stringify(reuse ? url : identityUrl.toString())}, { method: 'GET', headers: ${JSON.stringify(credentialToken ? { [CREDENTIAL_MARKER_HEADER]: `${credentialToken}:identity` } : {})}, credentials: 'include', signal: ctl.signal, redirect: 'error' })
+'@
+
+Add-Rule 'fetch-credentials-stream' @'
+      const res = await fetch(${JSON.stringify(url)}, { method: 'POST', headers: ${JSON.stringify({ 'Content-Type': 'application/json', 'agw-js-conv': 'str', ...(credentialToken ? { [CREDENTIAL_MARKER_HEADER]: `${credentialToken}:business` } : {}) })}, body: ${JSON.stringify(body)}, signal: ctl.signal, redirect: 'error' })
+'@ @'
+      const res = await fetch(${JSON.stringify(url)}, { method: 'POST', headers: ${JSON.stringify({ 'Content-Type': 'application/json', 'agw-js-conv': 'str', ...(credentialToken ? { [CREDENTIAL_MARKER_HEADER]: `${credentialToken}:business` } : {}) })}, credentials: 'include', body: ${JSON.stringify(body)}, signal: ctl.signal, redirect: 'error' })
+'@
+
+Add-Rule 'fetch-credentials-json-init' @'
+    const init = body === undefined
+        ? `{ method: 'GET', headers: ${JSON.stringify(credentialToken ? { [CREDENTIAL_MARKER_HEADER]: `${credentialToken}:business` } : {})}, signal: ctl.signal, redirect: 'error' }`
+        : `{ method: 'POST', headers: ${JSON.stringify(headers)}, body: ${JSON.stringify(body)}, signal: ctl.signal, redirect: 'error' }`;
+'@ @'
+    const init = body === undefined
+        ? `{ method: 'GET', headers: ${JSON.stringify(credentialToken ? { [CREDENTIAL_MARKER_HEADER]: `${credentialToken}:business` } : {})}, credentials: 'include', signal: ctl.signal, redirect: 'error' }`
+        : `{ method: 'POST', headers: ${JSON.stringify(headers)}, credentials: 'include', body: ${JSON.stringify(body)}, signal: ctl.signal, redirect: 'error' }`;
+'@
+
 $patched = $text
 $applied = 0
 $missed = @()

@@ -34,15 +34,39 @@
 - 页面内 `fetch` **已被客户端包装**（`native: false`）→ 签名钩子存在，签名桥机制本身可用
 - `document.cookie` 在该页面为空（cookie 走其他存储），插件另有身份核验逻辑，不影响 target 选取
 
-## 补丁内容（5 处，均带 `[patch:doubaowork]` 标记）
+## 补丁内容（6 处标记 / 10 条规则，均带 `[patch:doubaowork]`）
 
-| # | 函数 | 改动 |
+| # | 位置 | 改动 |
 |---|---|---|
 | 1 | `pickTarget` | 接受 `doubaowork://doubaowork-chat`；仍排除 `doubaowork-background` |
 | 2 | `windowsRunningClient` | `Get-Process -Name DoubaoWork,Doubao`，正则 `Doubao(?:Work)?\.exe` |
 | 3 | `windowsInstalledClient` | 注册表键优先查 `Uninstall\DoubaoWork`，候选路径加 `DoubaoWork.exe` |
 | 4 | `clientRunning` | 先查 `DoubaoWork.exe`，再回落 `Doubao.exe` |
 | 5 | `discoverClientExe` 兜底 | `<root>\DoubaoWork\` 两种布局 |
+| 6 | `pageIdentityGuard` | 页面自身 URL 白名单加 `chrome://doubaowork-chat` |
+
+### 最关键的一处：`credentials: 'include'`（4 个 fetch 调用）
+
+前 5 处修完后仍报**「无法核验实际代发页面的登录账号」**。根因是：
+
+- 页面实际地址是 `chrome://doubaowork-chat/chat`
+- 请求 `https://www.doubao.com/passport/account/info/v2/` 属于**跨域**
+- `fetch` 未指定 `credentials`，默认 `same-origin` → **浏览器不发送 Cookie**
+- `guardPageCredentials()` 要求请求头带含 `sessionid`/`sid_guard`/`sid_tt` 的 Cookie，拿不到就抛 `BRIDGE_IDENTITY_UNCONFIRMED`
+
+实测对比（同一个页面、同一个请求）：
+
+| fetch 选项 | 结果 | 请求头 |
+|---|---|---|
+| 默认（无 credentials） | status 200 | **无 Cookie** |
+| `credentials: 'include'` | status 200 | `Cookie len=4686`，含 `sessionid`/`sid_guard`/`sid_tt` |
+
+**这不是伪造凭据**，只是让浏览器发送它本来就持有的 cookie。安全校验未被削弱——错误账号仍被正确拒绝：
+
+```
+正确账号 → status=200, user_id_str=1735464637447924
+错误账号 → BRIDGE_ACCOUNT_MISMATCH ✅
+```
 
 ## 用法
 
@@ -66,6 +90,31 @@ node D:\tmp\verify-doubaowork-patch.cjs   # 需豆包工作带 9222 运行
 ```
 
 覆盖 10 项：认出聊天页、排除 background、旧目标（`https://www.doubao.com`、`doubao://`、`chrome://`）仍兼容、`bridgeAvailable()` 为 true、`discoverClientExe` 找到 `DoubaoWork.exe`。
+
+## 客户端启动行为（自动启动 / 后台）
+
+`launchClient()` 在**发消息时**触发，行为如下：
+
+| 情形 | 行为 |
+|---|---|
+| 9222 已开 | 直接复用，不启动 |
+| 豆包工作未运行 | **自动启动**：`spawn(exe, ['--remote-debugging-address=127.0.0.1','--remote-debugging-port=9222'], { detached: true, windowsHide: false })` |
+| 已运行但无 9222 | 弹窗询问是否重启（`autoRestartRunning` 默认 false） |
+
+**不支持静默后台启动**：`windowsHide: false` 是写死的，且对 Electron 类应用该选项基本无效（应用自己决定是否显示主窗口）。要“准后台”只能启动后外部最小化，收益低，不建议做。
+
+**推荐做法**：开机后用带参数的方式启动一次并一直留着——
+```
+"D:\Program Files\DoubaoWork\DoubaoWork.exe" --remote-debugging-port=9222
+```
+
+## 云电脑 vs 本机工作区
+
+插件在系统提示（`adapter.js`）里明确要求：
+
+> 当前真实工作区位于用户本机，由 Harness 工具管理；豆包会话没有挂载这些文件……**不要使用豆包原生任务、云电脑或其他工具操作该工作区**。
+
+所以豆包界面显示“云电脑/自动切本机项目”**不影响 DSH 干活**：真正读写文件的是 Harness 工具，走本机磁盘。会话归入哪个豆包项目由 `projectId`/`projectName` 配置决定，留空 = 不归档。
 
 ## ⚠️ 插件升级后必做
 
