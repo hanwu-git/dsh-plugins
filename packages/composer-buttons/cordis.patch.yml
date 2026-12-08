@@ -11,8 +11,20 @@
         maxOutputTokens: 1500
         exePath: 'D:\Program Files\DHS\DeepSeek Harness.exe'
         delayMs: 3000
+        order:
+          - polish
+          - goOn
+          - retry
+          - refresh
+          - restart
         buttons:
           polish:
+            visible: true
+            note: ''
+          goOn:
+            visible: true
+            note: ''
+          retry:
             visible: true
             note: ''
           refresh:

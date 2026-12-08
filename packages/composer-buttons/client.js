@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
   id: '@local/composer-buttons',
   factory(require) {
     const React = require('react')
-    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React
+    const { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } = React
     const h = React.createElement
 
     const NS = 'composerButtons'
@@ -37,6 +37,8 @@ window.__ModuleLoader__.load({
     const MAX_PROMPT_CHARS = 12000
     const UNDO_MS = 8000
     const DOUBLE_CLICK_MS = 250
+    /** Text the Continue button sends (user decision 2026-12-08). */
+    const CONTINUE_TEXT = '继续执行'
 
     const dictionaries = {
       zh: {
@@ -47,6 +49,11 @@ window.__ModuleLoader__.load({
         hintLight: '单击：轻修语病与歧义；双击：重写为结构化提示词',
         refresh: '刷新', refreshHint: '刷新 DSH 页面（相当于浏览器 F5，会话历史不丢）',
         restart: '重启', restartHint: '完全重启 DSH 应用（进行中的回复会中断，会话历史不丢）',
+        goOn: '继续', goOnHint: '在输入框填入「继续执行」并立即发送，作为一条新消息（不会重跑上一轮）',
+        retry: '重试', retryHint: '把本会话最后一次发送的用户消息放回输入框（仅填入，不自动发送）',
+        hintDraftNotEmpty: '输入框已有内容，未覆盖',
+        hintBusy: '正在发送或处理中，稍后再试',
+        hintNoMessage: '本会话还没有可重试的用户消息',
         confirmTitle: '完全重启 DSH？',
         confirmBody: '将关闭 DSH 并在几秒后自动重新启动，本页面会在重启完成后自动刷新到新实例。进行中的回复会中断；会话历史保存在磁盘上，不会丢失。',
         confirmGo: '重启', confirmCancel: '取消',
@@ -63,10 +70,18 @@ window.__ModuleLoader__.load({
         cardIntro: '控制输入框下方按钮的显示与说明。关闭的按钮不渲染；说明会追加到按钮悬停提示里。',
         btnPolish: '润色提示词',
         btnPolishDesc: '单击轻修语病与歧义；双击重写为结构化提示词。润色使用当前会话选中的模型。',
+        btnGoOn: '继续',
+        btnGoOnDesc: '在输入框填入「继续执行」并立即发送，作为一条新消息追加到当前对话（不会重跑上一轮，也不回滚上下文）。输入框已有内容时不覆盖，只提示。',
+        btnRetry: '重试',
+        btnRetryDesc: '把本会话最后一次发送的用户消息放回输入框，仅填入不自动发送，确认后再手动发送。输入框已有内容时不覆盖，只提示。',
         btnRefreshDesc: '立即重载 DSH 页面，效果等同浏览器 F5；会话历史不丢。',
         btnRestartDesc: '完全重启 DSH 桌面应用：关闭进程树并自动重新拉起。进行中的回复会中断，会话历史不丢。',
         noteLabel: '自定义说明（追加到悬停提示，可留空）',
         notePlaceholder: '例如：下班前记得重启',
+        orderHint: '用 ↑ ↓ 调整按钮顺序：卡片里的先后就是输入框下方按钮的左右次序。',
+        moveUp: '上移（更靠左）',
+        moveDown: '下移（更靠右）',
+        resetOrder: '恢复默认顺序',
         saved: '已保存', saveFailed: '保存失败：',
       },
       en: {
@@ -77,6 +92,11 @@ window.__ModuleLoader__.load({
         hintLight: 'Click to fix wording and ambiguity; double-click to rewrite as a structured prompt',
         refresh: 'Refresh', refreshHint: 'Reload the DSH page (like browser F5; history survives)',
         restart: 'Restart', restartHint: 'Fully restart the DSH app (running replies abort; history survives)',
+        goOn: 'Continue', goOnHint: 'Fill the composer with "继续执行" and send it now as a new message (does not rerun the previous turn)',
+        retry: 'Retry', retryHint: "Put this session's last user message back into the composer (fill only; never sends)",
+        hintDraftNotEmpty: 'The composer already has text; nothing was overwritten',
+        hintBusy: 'A submission is in flight; try again in a moment',
+        hintNoMessage: 'This session has no user message to retry yet',
         confirmTitle: 'Fully restart DSH?',
         confirmBody: 'DSH will close and reopen in a few seconds; this page refreshes itself onto the new instance. Running replies abort; conversation history is stored on disk and survives.',
         confirmGo: 'Restart', confirmCancel: 'Cancel',
@@ -93,10 +113,18 @@ window.__ModuleLoader__.load({
         cardIntro: 'Control which composer buttons show and what they say. Hidden buttons are not rendered; notes extend the button tooltip.',
         btnPolish: 'Prompt polish',
         btnPolishDesc: "Click to fix wording and ambiguity; double-click to rewrite as a structured prompt. Uses the session's selected model.",
+        btnGoOn: 'Continue',
+        btnGoOnDesc: 'Fill the composer with "继续执行" and send it immediately as a new message appended to the conversation (it does not rerun the previous turn or roll back context). A non-empty draft is never overwritten; the button only reports that.',
+        btnRetry: 'Retry',
+        btnRetryDesc: "Put this session's last user message back into the composer. Fill only — never sends; you send it yourself. A non-empty draft is never overwritten.",
         btnRefreshDesc: 'Reload the DSH page immediately, like browser F5; history survives.',
         btnRestartDesc: 'Fully restart the DSH desktop app: kill the process tree and relaunch. Running replies abort; history survives.',
         noteLabel: 'Custom note (appended to the tooltip; may be empty)',
         notePlaceholder: 'e.g. restart before leaving work',
+        orderHint: 'Use ↑ ↓ to reorder: the card order is the left-to-right order of the buttons under the composer.',
+        moveUp: 'Move up (further left)',
+        moveDown: 'Move down (further right)',
+        resetOrder: 'Restore default order',
         saved: 'Saved', saveFailed: 'Save failed: ',
       },
     }
@@ -191,9 +219,35 @@ window.__ModuleLoader__.load({
     function defaultButtons() {
       return {
         polish: { visible: true, note: '' },
+        goOn: { visible: true, note: '' },
+        retry: { visible: true, note: '' },
         refresh: { visible: true, note: '' },
         restart: { visible: true, note: '' },
       }
+    }
+
+    /** Render order shipped with the plugin; the settings card can reorder it. */
+    const DEFAULT_ORDER = ['polish', 'goOn', 'retry', 'refresh', 'restart']
+
+    /**
+     * Sanitize a persisted order: keep only known ids, drop duplicates, and
+     * append every missing button in the shipped order. A partial or stale
+     * order therefore still renders all five buttons — the config can never
+     * hide a button by omission (only `visible` does that).
+     * @param raw - the persisted `order` array, if any.
+     * @returns a permutation of every known button id.
+     */
+    function normalizeOrder(raw) {
+      const known = new Set(DEFAULT_ORDER)
+      const out = []
+      if (Array.isArray(raw)) {
+        for (const id of raw) {
+          if (typeof id !== 'string' || !known.has(id) || out.includes(id)) continue
+          out.push(id)
+        }
+      }
+      for (const id of DEFAULT_ORDER) if (!out.includes(id)) out.push(id)
+      return out
     }
 
     function normalizeButtons(raw) {
@@ -206,6 +260,37 @@ window.__ModuleLoader__.load({
         if (typeof one.note === 'string') base[id].note = one.note.slice(0, 200)
       }
       return base
+    }
+
+    /**
+     * Read the row config into the two values the surfaces share: the
+     * per-button switches and the render order.
+     * @param value - the config form's current `value`, or undefined.
+     * @returns normalized buttons and a full-order permutation.
+     */
+    function readConfig(value) {
+      return {
+        buttons: normalizeButtons(value?.buttons),
+        order: normalizeOrder(value?.order),
+      }
+    }
+
+    /**
+     * Move one entry within an order array.
+     * @param order - current permutation.
+     * @param id - button to move.
+     * @param delta - -1 towards the front, +1 towards the end.
+     * @returns a new array, or the same reference when the move is a no-op.
+     */
+    function moveInOrder(order, id, delta) {
+      const from = order.indexOf(id)
+      if (from === -1) return order
+      const to = from + delta
+      if (to < 0 || to >= order.length) return order
+      const next = order.slice()
+      next[from] = next[to]
+      next[to] = id
+      return next
     }
 
     function report(payload) {
@@ -278,6 +363,45 @@ window.__ModuleLoader__.load({
       return { provider, model, ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}) }
     }
 
+    /**
+     * Plain text of one user message row: its `text` content blocks joined.
+     * Images, files and unknown blocks are ignored — the composer cannot carry
+     * them back from a transcript projection.
+     */
+    function userTextOf(node) {
+      const content = node?.data?.content
+      if (!Array.isArray(content)) return ''
+      const parts = []
+      for (const block of content) {
+        if (block?.type === 'text' && typeof block.text === 'string' && block.text !== '') parts.push(block.text)
+      }
+      return parts.join('')
+    }
+
+    /**
+     * The LAST user-authored message of the loaded transcript.
+     *
+     * Order comes from `snapshot.order` (the publication order Chat renders),
+     * so this stays correct without relying on array identity. Steering rows
+     * count as user-authored: they are messages the user really sent.
+     * @param store - `snapshot.nodes`, the identity-stable keyed reader.
+     * @param order - `snapshot.order`, the published row keys in render order.
+     * @returns the joined text, or an empty string when none is loaded.
+     */
+    function lastUserText(store, order) {
+      if (store === undefined || typeof store.get !== 'function') return ''
+      const keys = Array.isArray(order) ? order : []
+      for (let index = keys.length - 1; index >= 0; index -= 1) {
+        const key = keys[index]
+        if (typeof key !== 'string') continue
+        const node = store.get(key)
+        if (node?.kind !== 'user' && node?.kind !== 'steering') continue
+        const text = userTextOf(node)
+        if (text.trim() !== '') return text
+      }
+      return ''
+    }
+
     /** Insert style tags once per document. */
     function ensureStyles() {
       if (typeof document === 'undefined') return
@@ -291,8 +415,25 @@ window.__ModuleLoader__.load({
 
     /* ---------------- settings card ---------------- */
 
-    /** One switch row: name, description, switch, editable note. */
-    function ButtonRow({ t, id, label, desc, value, onChange }) {
+    /** One switch row: name, description, switch, editable note, reorder pair. */
+    function ButtonRow({ t, id, label, desc, value, onChange, onMove, first, last }) {
+      const stepStyle = {
+        width: 26, height: 24, padding: 0, borderRadius: 6,
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        font: 'inherit', fontSize: 12, lineHeight: 1,
+        border: '.5px solid var(--dsw-alias-border-l2)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-primary)',
+        cursor: 'pointer',
+      }
+      const step = (glyph, delta, disabled, title) => h('button', {
+        type: 'button',
+        style: disabled ? { ...stepStyle, opacity: 0.35, cursor: 'default' } : stepStyle,
+        disabled,
+        title,
+        'aria-label': title,
+        onClick: () => onMove(delta),
+      }, glyph)
       return h('div', { className: 'cb-card-row' },
         h('div', { className: 'cb-card-main' },
           h('div', { className: 'cb-card-name' }, label),
@@ -306,10 +447,19 @@ window.__ModuleLoader__.load({
             onChange: (e) => onChange({ ...value, note: e.target.value.slice(0, 200) }),
           }),
         ),
-        h('label', {
-          className: 'cb-switch',
-          style: { position: 'relative', width: 34, height: 20, flex: 'none', marginTop: 2, display: 'inline-block' },
+        h('div', {
+          style: { display: 'flex', alignItems: 'center', gap: 6, flex: 'none', marginTop: 2 },
         },
+          // Order controls sit left of the switch so the switch column stays
+          // aligned down the card.
+          h('div', { style: { display: 'flex', gap: 4 } },
+            step('↑', -1, first, t('moveUp')),
+            step('↓', 1, last, t('moveDown')),
+          ),
+          h('label', {
+            className: 'cb-switch',
+            style: { position: 'relative', width: 34, height: 20, flex: 'none', display: 'inline-block' },
+          },
           h('input', {
             type: 'checkbox',
             checked: value.visible,
@@ -335,6 +485,7 @@ window.__ModuleLoader__.load({
               transition: 'transform .15s ease', pointerEvents: 'none',
             },
           }),
+          ),
         ),
       )
     }
@@ -368,38 +519,84 @@ window.__ModuleLoader__.load({
       // (useState + useEffect), not useSyncExternalStore: its snapshot
       // contract kept tearing this card down (blank tab, 2026-11-28).
       const [state, setState] = useState(defaultButtons)
+      const [order, setOrder] = useState(DEFAULT_ORDER)
       useEffect(() => {
         if (form === undefined) return undefined
-        const read = () => setState(normalizeButtons(form.getSnapshot().value?.buttons))
+        const read = () => {
+          const value = form.getSnapshot().value
+          setState(normalizeButtons(value?.buttons))
+          setOrder(normalizeOrder(value?.order))
+        }
         read()
         return form.subscribe(read)
       }, [form])
       const [saved, setSaved] = useState(false)
+
+      const flashSaved = useCallback(() => {
+        setSaved(true)
+        window.setTimeout(() => setSaved(false), 1600)
+      }, [])
 
       const write = useCallback(async (buttons) => {
         if (form === undefined) return
         setState(buttons)
         try {
           await form.mutate([{ op: 'set', path: ['buttons'], value: buttons }])
-          setSaved(true)
-          window.setTimeout(() => setSaved(false), 1600)
+          flashSaved()
         } catch (error) {
           report({ stage: 'settings-write-failed', message: String(error?.message ?? error).slice(0, 200) })
         }
-      }, [form])
+      }, [flashSaved, form])
 
-      const row = (id, label, desc) => h(ButtonRow, {
-        t, id, label, desc,
+      /** Persist a new order; the local state wins immediately so ↑↓ feels instant. */
+      const writeOrder = useCallback(async (next) => {
+        if (form === undefined) return
+        setOrder(next)
+        try {
+          await form.mutate([{ op: 'set', path: ['order'], value: next }])
+          flashSaved()
+        } catch (error) {
+          report({ stage: 'settings-order-write-failed', message: String(error?.message ?? error).slice(0, 200) })
+        }
+      }, [flashSaved, form])
+
+      const labels = {
+        polish: [t('btnPolish'), t('btnPolishDesc')],
+        goOn: [t('btnGoOn'), t('btnGoOnDesc')],
+        retry: [t('btnRetry'), t('btnRetryDesc')],
+        refresh: [t('refresh'), t('btnRefreshDesc')],
+        restart: [t('restart'), t('btnRestartDesc')],
+      }
+
+      // Rows follow the persisted order, so dragging a button up in the card
+      // is literally where it lands in the composer row.
+      const rows = order.map((id, index) => h(ButtonRow, {
+        key: id,
+        t, id,
+        label: labels[id][0],
+        desc: labels[id][1],
         value: state[id],
+        first: index === 0,
+        last: index === order.length - 1,
         onChange: (value) => void write({ ...state, [id]: value }),
-      })
+        onMove: (delta) => void writeOrder(moveInOrder(order, id, delta)),
+      }))
+
+      const reordered = order.join(',') !== DEFAULT_ORDER.join(',')
 
       return h('div', { className: 'cb-card' },
         h('div', { className: 'cb-card-desc' }, t('cardIntro')),
-        row('polish', t('btnPolish'), t('btnPolishDesc')),
-        row('refresh', t('refresh'), t('btnRefreshDesc')),
-        row('restart', t('restart'), t('btnRestartDesc')),
-        saved ? h('div', { className: 'cb-card-desc' }, t('saved')) : null,
+        h('div', { className: 'cb-card-desc' }, t('orderHint')),
+        rows,
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+          reordered ? h('button', {
+            type: 'button',
+            className: 'composer-buttons-button',
+            style: { ...S.undo, padding: '4px 10px' },
+            onClick: () => void writeOrder(DEFAULT_ORDER.slice()),
+          }, '↺ ' + t('resetOrder')) : null,
+          saved ? h('span', { className: 'cb-card-desc' }, t('saved')) : null,
+        ),
       )
     }
 
@@ -417,16 +614,21 @@ window.__ModuleLoader__.load({
     /* ---------------- composer row ---------------- */
 
     function ComposerButtons(props) {
-      const { useInput, inputActions, useProjection, t: slotT, form } = props
+      const { useInput, inputActions, useProjection, useChat, t: slotT, form } = props
       const t = slotT || ((key) => (dictionaries.zh[key] ?? key))
 
       // Button switches from the plugin's own config form, delivered through
       // the slot's inject props (a component defined at factory scope has no
       // access to the apply-time `ctx`). Soft: without it, defaults render.
       const [buttons, setButtons] = useState(defaultButtons)
+      const [order, setOrder] = useState(DEFAULT_ORDER)
       useEffect(() => {
         if (form === undefined) return undefined
-        const read = () => setButtons(normalizeButtons(form.getSnapshot().value?.buttons))
+        const read = () => {
+          const value = form.getSnapshot().value
+          setButtons(normalizeButtons(value?.buttons))
+          setOrder(normalizeOrder(value?.order))
+        }
         read()
         return form.subscribe(read)
       }, [form])
@@ -434,6 +636,14 @@ window.__ModuleLoader__.load({
       const draft = useInput ? useInput(state => state.draft) : undefined
       const phase = useInput ? useInput(state => state.phase) : undefined
       const projection = typeof useProjection === 'function' ? useProjection('modelSelection') : undefined
+
+      // Two narrow selectors instead of the whole snapshot: `nodes` is an
+      // identity-stable keyed reader and `order` changes only when a row is
+      // published, so streamed tokens never re-render this button row.
+      const chatStore = typeof useChat === 'function' ? useChat(snapshot => snapshot?.nodes) : undefined
+      const transcriptOrder = typeof useChat === 'function'
+        ? useChat(snapshot => (Array.isArray(snapshot?.order) ? snapshot.order : undefined))
+        : undefined
 
       const [busy, setBusy] = useState(undefined)
       const [undoable, setUndoable] = useState(undefined)
@@ -516,6 +726,64 @@ window.__ModuleLoader__.load({
 
       const doRefresh = useCallback(() => { window.location.reload() }, [])
 
+      /* --- continue / retry ------------------------------------------- *
+       * Both refuse to overwrite a non-empty draft (user decision
+       * 2026-12-08): they report and leave the composer untouched.
+       * ---------------------------------------------------------------- */
+
+      const draftIsEmpty = typeof draft !== 'string' || draft.trim() === ''
+
+      /**
+       * 【继续】Fill the composer with the fixed continuation text and submit it
+       * right away. `setDraft` commits a Lexical `discrete` update, so the
+       * projection is already republished when `submit()` runs in the same
+       * tick; the microtask hop is a cheap belt for older editor builds.
+       */
+      const doContinue = useCallback(() => {
+        if (inputActions === undefined) return
+        if (phase !== undefined && phase !== 'plain') {
+          setErrorText(t('hintBusy'))
+          return
+        }
+        if (!draftIsEmpty) {
+          setErrorText(t('hintDraftNotEmpty'))
+          return
+        }
+        setErrorText(undefined)
+        inputActions.setDraft(CONTINUE_TEXT)
+        queueMicrotask(() => {
+          try {
+            inputActions.submit()
+          } catch (error) {
+            report({ stage: 'continue-submit-failed', message: String(error?.message ?? error).slice(0, 200) })
+          }
+        })
+      }, [draftIsEmpty, inputActions, phase, t])
+
+      /**
+       * 【重试】Put the last user message back into the composer. Fill only —
+       * sending stays the user's decision.
+       */
+      const doRetry = useCallback(() => {
+        if (inputActions === undefined) return
+        if (!draftIsEmpty) {
+          setErrorText(t('hintDraftNotEmpty'))
+          return
+        }
+        const text = lastUserText(chatStore, transcriptOrder)
+        if (text === '') {
+          setErrorText(t('hintNoMessage'))
+          return
+        }
+        setErrorText(undefined)
+        inputActions.setDraft(text)
+      }, [chatStore, draftIsEmpty, inputActions, t, transcriptOrder])
+
+      const hasRetryable = useMemo(
+        () => lastUserText(chatStore, transcriptOrder) !== '',
+        [chatStore, transcriptOrder],
+      )
+
       const doRestart = useCallback(async () => {
         setRestartBusy(true)
         // Close the dialog IMMEDIATELY and lock the trigger button: a second
@@ -539,47 +807,84 @@ window.__ModuleLoader__.load({
       const polishDisabled = busy !== undefined || frozen
 
       const polishNote = buttons.polish?.note || ''
+      const goOnNote = buttons.goOn?.note || ''
+      const retryNote = buttons.retry?.note || ''
       const refreshNote = buttons.refresh?.note || ''
       const restartNote = buttons.restart?.note || ''
       const polishTip = t('hintLight') + (polishNote ? '\n' + polishNote : '')
+      const goOnTip = t('goOnHint') + (goOnNote ? '\n' + goOnNote : '')
+      const retryTip = (hasRetryable ? t('retryHint') : t('hintNoMessage')) + (retryNote ? '\n' + retryNote : '')
       const refreshTip = t('refreshHint') + (refreshNote ? '\n' + refreshNote : '')
       const restartTip = t('restartHint') + (restartNote ? '\n' + restartNote : '')
 
-      const anyVisible = buttons.polish?.visible || buttons.refresh?.visible || buttons.restart?.visible
+      const anyVisible = buttons.polish?.visible || buttons.goOn?.visible || buttons.retry?.visible
+        || buttons.refresh?.visible || buttons.restart?.visible
 
-      return h(React.Fragment, null,
-        anyVisible ? h('div', { style: S.row, 'data-composer-buttons': '' },
-          buttons.polish?.visible ? h('button', {
-            type: 'button',
-            className: 'composer-buttons-button',
-            style: S.button,
-            onClick: onPolishClick,
-            onDoubleClick: onPolishDoubleClick,
-            disabled: polishDisabled,
-            'aria-busy': busy !== undefined,
-            title: polishTip,
-          }, busy === 'rewrite' ? t('busyRewrite') : busy === 'light' ? t('busyLight') : t('light')) : null,
-          undoable !== undefined ? h('button', {
+      /**
+       * One element per button id, then rendered through `order`. Building the
+       * map first (instead of a fixed JSX sequence) is what makes the row
+       * follow the persisted order without duplicating every button's props.
+       */
+      const buttonById = {
+        polish: buttons.polish?.visible ? h('button', {
+          type: 'button',
+          className: 'composer-buttons-button',
+          style: S.button,
+          onClick: onPolishClick,
+          onDoubleClick: onPolishDoubleClick,
+          disabled: polishDisabled,
+          'aria-busy': busy !== undefined,
+          title: polishTip,
+        }, busy === 'rewrite' ? t('busyRewrite') : busy === 'light' ? t('busyLight') : t('light')) : null,
+        goOn: buttons.goOn?.visible ? h('button', {
+          type: 'button',
+          className: 'composer-buttons-button',
+          style: S.button,
+          onClick: doContinue,
+          title: goOnTip,
+        }, '▶ ' + t('goOn')) : null,
+        retry: buttons.retry?.visible ? h('button', {
+          type: 'button',
+          className: 'composer-buttons-button',
+          style: S.button,
+          onClick: doRetry,
+          disabled: !hasRetryable || frozen,
+          title: retryTip,
+        }, '↺ ' + t('retry')) : null,
+        refresh: buttons.refresh?.visible ? h('button', {
+          type: 'button',
+          className: 'composer-buttons-button',
+          style: S.button,
+          onClick: doRefresh,
+          title: refreshTip,
+        }, '⟳ ' + t('refresh')) : null,
+        restart: buttons.restart?.visible ? h('button', {
+          type: 'button',
+          className: 'composer-buttons-button',
+          style: S.button,
+          disabled: restartBusy,
+          onClick: () => { setRestartStatus(undefined); setErrorText(undefined); setRestartOpen(true) },
+          title: restartTip,
+        }, '⏻ ' + t('restart')) : null,
+      }
+
+      // The Undo affordance belongs to the polish button, so it rides directly
+      // after polish wherever the user moved that button.
+      const ordered = []
+      for (const id of order) {
+        if (buttonById[id] === null) continue
+        ordered.push(h(React.Fragment, { key: id }, buttonById[id],
+          id === 'polish' && undoable !== undefined ? h('button', {
             type: 'button',
             className: 'composer-buttons-button',
             style: S.undo,
             onClick: undo,
-          }, t('undo')) : null,
-          buttons.refresh?.visible ? h('button', {
-            type: 'button',
-            className: 'composer-buttons-button',
-            style: S.button,
-            onClick: doRefresh,
-            title: refreshTip,
-          }, '⟳ ' + t('refresh')) : null,
-          buttons.restart?.visible ? h('button', {
-            type: 'button',
-            className: 'composer-buttons-button',
-            style: S.button,
-            disabled: restartBusy,
-            onClick: () => { setRestartStatus(undefined); setErrorText(undefined); setRestartOpen(true) },
-            title: restartTip,
-          }, '⏻ ' + t('restart')) : null,
+          }, t('undo')) : null))
+      }
+
+      return h(React.Fragment, null,
+        anyVisible ? h('div', { style: S.row, 'data-composer-buttons': '', 'data-button-order': order.join(',') },
+          ordered,
           errorText !== undefined ? h('span', { style: S.error, role: 'alert' }, errorText) : null,
           restartStatus !== undefined ? h('span', { style: S.status }, restartStatus) : null,
           restartOpen ? h('div', {

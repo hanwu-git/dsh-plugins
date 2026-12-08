@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Composer buttons",
-    "description": "One row of configurable composer buttons: prompt polish, page refresh, and app restart, each with an on/off switch and an editable note in the plugin settings."
+    "description": "One row of configurable composer buttons: prompt polish, continue, retry, page refresh, and app restart, each with an on/off switch and an editable note in the plugin settings."
   },
   "nav": "Composer buttons",
   "cardTitle": "Composer button group",

@@ -55,6 +55,16 @@ export const Config = z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
     }),
+    /** Continue: fill "继续执行" and send it as a new message. */
+    goOn: z.object({
+      visible: z.boolean().default(true).volatile(),
+      note: z.string().default('').volatile(),
+    }),
+    /** Retry: put the last user message back into the composer (fill only). */
+    retry: z.object({
+      visible: z.boolean().default(true).volatile(),
+      note: z.string().default('').volatile(),
+    }),
     refresh: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
@@ -64,6 +74,12 @@ export const Config = z.object({
       note: z.string().default('').volatile(),
     }),
   }),
+  /**
+   * Left-to-right order of the buttons under the composer. The settings card
+   * writes here with ↑/↓; the browser half appends any id missing from a
+   * partial or stale list, so an old profile still renders every button.
+   */
+  order: z.array(z.string()).default(['polish', 'goOn', 'retry', 'refresh', 'restart']),
 })
 
 function sendJson(res, status, value) {

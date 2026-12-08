@@ -8,19 +8,49 @@ can never share a line — merging is the only way).
 | **Button** | **Action** | **Confirmation** |
 |---|---|---|
 | 润色提示词 | Single click: light polish. Double click: rewrite as a structured prompt. Uses the session's selected model. | None; Undo for 8 s after a change. |
+| ▶ 继续 | Fills `继续执行` into the composer and sends it immediately as a new message. | None. Refuses a non-empty draft. |
+| ↺ 重试 | Puts the session's **last user message** back into the composer. Fill only — never sends. | None. Disabled when the transcript has no user message; refuses a non-empty draft. |
 | ⟳ 刷新 | `location.reload()` — instant page reload. | None. |
 | ⏻ 重启 | Fully restarts the DSH desktop app. | Yes — in-flight turns abort. |
+
+## Continue vs. the shipped "continue" button
+
+DSH already renders a primary **继续生成** button, but only while the last turn
+ended in a retryable failure — it calls `retry(failureSeq)` with an empty
+composer. This row's **继续** is unconditional: it sends `继续执行` as an ordinary
+new message, appending to the conversation instead of resuming a failed turn.
+Neither of them rolls context back.
+
+## How Retry reads the transcript
+
+`conversation.input.dock` is session-scoped, so the component receives the
+standard `useChat` selector hook that ui-chat contributes
+(`ctx.uiSession.provide({ hooks: ['chat'], … })`). Retry selects two narrow
+values — `snapshot.nodes` (identity-stable keyed reader) and `snapshot.order` —
+so streamed tokens never re-render the button row, then walks `order` backwards
+for the last `user` / `steering` node and joins its `type: 'text'` content
+blocks. Images and files are not restored: the composer has no projection back
+to a transcript attachment.
 
 ## Settings
 
 The plugin settings card (Settings → Plugins → 输入框按钮组) lists every button
 with:
 
+- **↑ / ↓ reorder controls** — the card order IS the left-to-right order of the
+  buttons under the composer. The order persists in `order` and applies
+  immediately; when it differs from the shipped order a **恢复默认顺序** button
+  appears at the bottom of the card.
 - a **switch** that shows or hides the button (hidden buttons are not rendered
   at all, so a hidden restart cannot be triggered accidentally);
 - the button's fixed **description** (what it does and what it costs);
 - an editable **note** field whose text is appended to the button's tooltip —
   use it for personal reminders like "restart before leaving work".
+
+Order is sanitized on read (`normalizeOrder`): unknown ids are dropped,
+duplicates collapse, and any button missing from a partial or stale `order` is
+appended in the shipped sequence. A missing or malformed `order` therefore
+still renders every button — only `visible: false` hides one.
 
 ## Why merged
 
@@ -50,6 +80,7 @@ helper** that outlives DSH:
 | `maxOutputTokens` | `1500` | Polish output cap (64–32000). |
 | `exePath` | `D:\Program Files\DHS\DeepSeek Harness.exe` | The executable the restart helper relaunches. |
 | `delayMs` | `3000` | Milliseconds between the kill and the relaunch (1000–30000). |
+| `order` | `['polish','goOn','retry','refresh','restart']` | Left-to-right button order; the settings card's ↑/↓ writes here. |
 | `buttons.*.visible` | `true` | Per-button switch (settings card writes here). |
 | `buttons.*.note` | `''` | Per-button tooltip note (settings card writes here). |
 
