@@ -78,8 +78,16 @@ export const Config = z.object({
    * Left-to-right order of the buttons under the composer. The settings card
    * writes here with ↑/↓; the browser half appends any id missing from a
    * partial or stale list, so an old profile still renders every button.
+   *
+   * `.volatile()` is REQUIRED, not cosmetic: DSH's settings projection builds
+   * the editable form from volatile nodes only (`dsh-settings/src/schema.ts`
+   * `volatileForm`), so a non-volatile field never reaches
+   * `configForms.get(ns).getSnapshot().value` and any `mutate()` on it throws
+   * `Config field "order" is not volatile`. Without it the card read
+   * `undefined` on every render and snapped back to the default order
+   * (reported 2026-12-08).
    */
-  order: z.array(z.string()).default(['polish', 'goOn', 'retry', 'refresh', 'restart']),
+  order: z.array(z.string()).default(['polish', 'goOn', 'retry', 'refresh', 'restart']).volatile(),
 })
 
 function sendJson(res, status, value) {

@@ -82,6 +82,7 @@ window.__ModuleLoader__.load({
         moveUp: '上移（更靠左）',
         moveDown: '下移（更靠右）',
         resetOrder: '恢复默认顺序',
+        saveRefused: '保存被拒绝，已恢复原值（详情见诊断日志）',
         saved: '已保存', saveFailed: '保存失败：',
       },
       en: {
@@ -125,6 +126,7 @@ window.__ModuleLoader__.load({
         moveUp: 'Move up (further left)',
         moveDown: 'Move down (further right)',
         resetOrder: 'Restore default order',
+        saveRefused: 'Save was refused; the previous value was restored (see diagnostics)',
         saved: 'Saved', saveFailed: 'Save failed: ',
       },
     }
@@ -402,6 +404,38 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    /**
+     * Whether two orders are the same sequence.
+     * @param a - first order.
+     * @param b - second order.
+     * @returns true when both list the same ids in the same positions.
+     */
+    function sameOrder(a, b) {
+      if (a === b) return true
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+      for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false
+      return true
+    }
+
+    /**
+     * Whether two button maps carry the same switches and notes.
+     * @param a - first normalized map.
+     * @param b - second normalized map.
+     * @returns true when every button's `visible` and `note` match.
+     */
+    function sameButtons(a, b) {
+      if (a === b) return true
+      if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+      for (const key of keys) {
+        const one = a[key]
+        const two = b[key]
+        if (one === undefined || two === undefined) return false
+        if (one.visible !== two.visible || one.note !== two.note) return false
+      }
+      return true
+    }
+
     /** Insert style tags once per document. */
     function ensureStyles() {
       if (typeof document === 'undefined') return
@@ -524,41 +558,79 @@ window.__ModuleLoader__.load({
         if (form === undefined) return undefined
         const read = () => {
           const value = form.getSnapshot().value
-          setState(normalizeButtons(value?.buttons))
-          setOrder(normalizeOrder(value?.order))
+          // Keep the previous reference when nothing actually changed:
+          // normalizeOrder/normalizeButtons always build new objects, and
+          // storing them unconditionally would re-render (and could reset
+          // local edits) on every unrelated config notification.
+          const nextButtons = normalizeButtons(value?.buttons)
+          const nextOrder = normalizeOrder(value?.order)
+          setState(prev => (sameButtons(prev, nextButtons) ? prev : nextButtons))
+          setOrder(prev => (sameOrder(prev, nextOrder) ? prev : nextOrder))
         }
         read()
         return form.subscribe(read)
       }, [form])
       const [saved, setSaved] = useState(false)
+      const [saveError, setSaveError] = useState(undefined)
 
       const flashSaved = useCallback(() => {
         setSaved(true)
         window.setTimeout(() => setSaved(false), 1600)
       }, [])
 
+      /**
+       * Persist the button switches.
+       *
+       * `mutate` resolves to a BOOLEAN, and `false` means the Host refused the
+       * write (it then reloads its own state, discarding our optimistic
+       * value). Awaiting it without checking the result made a refused write
+       * look successful and then silently snap back on the next read — the
+       * "改完又自动复原" complaint. On refusal we re-read the form so the UI
+       * shows the Host's truth and the user gets a visible message.
+       */
       const write = useCallback(async (buttons) => {
         if (form === undefined) return
         setState(buttons)
+        setSaveError(undefined)
         try {
-          await form.mutate([{ op: 'set', path: ['buttons'], value: buttons }])
+          const ok = await form.mutate([{ op: 'set', path: ['buttons'], value: buttons }])
+          if (ok === false) {
+            setSaveError(t('saveRefused'))
+            report({ stage: 'settings-write-refused' })
+            return
+          }
           flashSaved()
         } catch (error) {
+          setSaveError(t('saveRefused'))
           report({ stage: 'settings-write-failed', message: String(error?.message ?? error).slice(0, 200) })
         }
-      }, [flashSaved, form])
+      }, [flashSaved, form, t])
 
-      /** Persist a new order; the local state wins immediately so ↑↓ feels instant. */
+      /**
+       * Persist a new order; the local state wins immediately so ↑/↓ feels
+       * instant, and a refused write rolls the visible order back to the
+       * Host's value instead of leaving a lie on screen.
+       */
       const writeOrder = useCallback(async (next) => {
         if (form === undefined) return
+        const previous = order
         setOrder(next)
+        setSaveError(undefined)
         try {
-          await form.mutate([{ op: 'set', path: ['order'], value: next }])
+          const ok = await form.mutate([{ op: 'set', path: ['order'], value: next }])
+          if (ok === false) {
+            setOrder(previous)
+            setSaveError(t('saveRefused'))
+            report({ stage: 'settings-order-write-refused' })
+            return
+          }
           flashSaved()
         } catch (error) {
+          setOrder(previous)
+          setSaveError(t('saveRefused'))
           report({ stage: 'settings-order-write-failed', message: String(error?.message ?? error).slice(0, 200) })
         }
-      }, [flashSaved, form])
+      }, [flashSaved, form, order, t])
 
       const labels = {
         polish: [t('btnPolish'), t('btnPolishDesc')],
@@ -596,6 +668,9 @@ window.__ModuleLoader__.load({
             onClick: () => void writeOrder(DEFAULT_ORDER.slice()),
           }, '↺ ' + t('resetOrder')) : null,
           saved ? h('span', { className: 'cb-card-desc' }, t('saved')) : null,
+          saveError !== undefined
+            ? h('span', { className: 'cb-card-desc', style: { color: 'var(--dsw-alias-state-error-primary)' } }, saveError)
+            : null,
         ),
       )
     }

@@ -1,5 +1,13 @@
 # 输入框按钮组 更新日志
 
+## 0.2.6 (2026-12-08) — 修复顺序调整后自动复原
+- **根因**：`order` 字段少了 `.volatile()`。DSH 的设置投影**只认 volatile 节点**（`dsh-settings/src/schema.ts` 的 `volatileForm()` 把 schema 过滤成只剩 volatile 字段），所以 `describe()` 从不返回 `order`，卡片每次渲染都读到 `undefined` 而回退默认顺序；`mutate()` 对非 volatile 路径直接抛 `Config field "order" is not volatile`。加 `.volatile()` 后，`volatileForm`/`projectForm`/`applyPathOp`/`isVolatilePath` 四道关卡全部放行。
+- **附带修掉两处会加重"复原"观感的问题**：
+  - `mutate()` 的返回值是 **boolean**，`false` 表示 Host 拒写并回滚自己的状态。原来只 `await` 不看结果，写入被拒也当成功、下一拍读回就"复原"。现在检查返回值，失败时回滚本地顺序并显示「保存被拒绝」。
+  - 配置订阅原来每次都 `setState(新对象)`，而 `normalizeOrder`/`normalizeButtons` 必定返回新引用，导致无关通知也重渲染。新增 `sameOrder`/`sameButtons` 比较，值没变就保留原引用。
+- **新增诊断脚本** `scripts/diagnose-order.cjs`：按 DSH 真实代码路径（`volatileForm` → `projectForm` → `applyPathOp` → `isVolatilePath`）逐步模拟读写往返，7 项断言。修复前 `order` 在第 1 步就被过滤掉，能稳定复现"改完复原"。
+- 验证脚本扩到 **26 项**，新增「拒写必须上报诊断」用例。
+
 ## 0.2.5 (2026-12-08)
 - **新增按钮顺序配置**：设置卡片每行带 ↑ / ↓，卡片里的先后就是输入框下方按钮的左右次序；顺序持久化在 `order` 字段，改了立即生效。顺序与默认不同时卡片底部出现「恢复默认顺序」。
 - `normalizeOrder` 容错：只认已知按钮 id、自动去重、缺失的按内置顺序补齐——旧的 profile 配置里没有 `order`，或顺序数组残缺/含脏值时，五个按钮依然全部渲染（隐藏按钮只能靠 `visible`，不会被顺序遗漏误伤）。

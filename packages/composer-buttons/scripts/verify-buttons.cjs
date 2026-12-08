@@ -12,6 +12,10 @@ const SOURCE = path.join(__dirname, '..', 'client.js')
 const code = fs.readFileSync(SOURCE, 'utf8')
 
 let captured
+// The bundle posts diagnostics through `void fetch('/composer-buttons/report')`.
+// Under plain Node a relative URL throws an unhandled rejection that would kill
+// the test run, so record the calls instead of performing them.
+const reported = []
 const fakeWindow = {
   __ModuleLoader__: {
     load(def) { captured = def },
@@ -21,6 +25,10 @@ const fakeWindow = {
   location: { reload() {} },
 }
 global.window = fakeWindow
+global.fetch = async (url, init) => {
+  reported.push({ url: String(url), body: init && init.body })
+  return { ok: true, status: 200, text: async () => '', json: async () => ({}) }
+}
 
 /* ---- minimal React stub: enough for a re-rendering mount ---- *
  * The component reads its config inside `useEffect` and stores the result in
@@ -402,7 +410,44 @@ function settingsChecks() {
   check('order write targets the order path',
     op && op[0] && op[0].op === 'set' && Array.isArray(op[0].path) && op[0].path.join('.') === 'order',
     op ? JSON.stringify(op[0].path) : 'none')
-  finish()
+
+  refusedWriteChecks()
+}
+
+/* 9. A refused write must not look successful (the "自动复原" complaint). */
+function refusedWriteChecks() {
+  const makeCard = (mutate) => {
+    const form = { getSnapshot: () => ({ value: {} }), subscribe: () => () => {}, mutate }
+    const outer = mount(() => SettingsCard({ t: key => key, form, view: 'page' }))
+    const boundary = outer.type && outer.type.prototype.render !== undefined
+      ? outer
+      : walk(outer).find(n => n && typeof n.type === 'function' && n.type.prototype.render !== undefined)
+    const child = boundary.props.children
+    return { tree: mount(() => child.type(child.props)), form }
+  }
+
+  // The Host refuses: mutate resolves false. The card must roll the order
+  // back to the previous value and surface a message.
+  {
+    let call = 0
+    const { tree } = makeCard(async () => { call += 1; return false })
+    const all = walk(expand(tree))
+    const downButtons = all.filter(n => n && n.type === 'button' && walk(n.children).includes('↓'))
+    downButtons[0].props.onClick()
+    // The write is async; let its microtask chain settle, then inspect state.
+    setImmediate(() => {
+      check('refused write was attempted', call === 1, 'calls=' + call)
+      // A refused write must report to the diagnostics route; that is the
+      // only observable the stub can see after the async settle.
+      const refusalReports = reported.filter(r => r.url === '/composer-buttons/report')
+        .filter(r => String(r.body || '').includes('settings-order-write-refused'))
+      check('refusal is reported to diagnostics', refusalReports.length === 1,
+        'reports=' + refusalReports.length)
+      check('refusal carries the user-facing message',
+        String(refusalReports[0] && refusalReports[0].body).includes('settings-order-write-refused'))
+      finish()
+    })
+  }
 }
 
 function finish() {

@@ -91,6 +91,20 @@ the same pattern prompt-polish shipped with.
 
 ## Dev notes (pitfalls)
 
+- **A live-editable field MUST be `.volatile()`.** DSH builds the settings form
+  from volatile nodes only (`dsh-settings/src/schema.ts` → `volatileForm`), so a
+  non-volatile field is silently absent from `configForms.get(ns)
+  .getSnapshot().value`, and any write to it throws `Config field "x" is not
+  volatile`. `order` shipped without the marker in 0.2.5 and snapped back to the
+  default on every render. Verify with `scripts/diagnose-order.cjs`.
+- **`mutate()` resolves to a boolean.** `false` means the Host refused the write
+  and reloaded its own state; awaiting it without checking makes a refused write
+  look successful and then "revert" on the next read. Check it, roll the local
+  value back, and show a message.
+- **Normalized config objects are new references.** `normalizeOrder` /
+  `normalizeButtons` always allocate, so storing them unconditionally re-renders
+  on every unrelated config notification. Compare first (`sameOrder` /
+  `sameButtons`) and keep the previous reference when equal.
 - **configForms namespaces are patch row ids.** The Host settings provider
   serves each active row's config under `ns: entry.options.id` — the `id`
   field of the row in `cordis.patch.yml`. `ctx.configForms.get('<ns>')` must
