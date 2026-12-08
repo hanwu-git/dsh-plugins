@@ -246,7 +246,9 @@ window.__ModuleLoader__.load({
         url: '/plugins/dsh-connect-tabbit/usage',
         unit: '',
         adapt: (json, t) => {
-          const entry = (json?.regions || []).find((r) => r?.region === region)
+          // The plugin reports region as 'tabbit-cn'/'tabbit-global'; accept
+          // both the bare key and the prefixed form so both shapes match.
+          const entry = (json?.regions || []).find((r) => r?.region === region || r?.region === 'tabbit-' + region)
           const rows = Array.isArray(entry?.credits) ? entry.credits : []
           const signedIn = entry?.available !== false && (rows.length > 0 || entry?.pool?.length > 0)
           if (!signedIn) return { value: null, detailKey: entry?.available === false ? 'disabled' : 'signedOut', state: entry?.available === false ? 'off' : 'warn' }
@@ -281,7 +283,10 @@ window.__ModuleLoader__.load({
         url: '/plugins/dsh-doubao-dock/state',
         unit: '',
         adapt: (json) => {
-          const quotaMap = json?.quota
+          // /state carries `quotas` (plural, keyed by account id); `accounts`
+          // is the sign-in evidence, not the quota presence.
+          const quotaMap = json?.quotas ?? json?.quota
+          const accounts = Array.isArray(json?.accounts) ? json.accounts : []
           const activeId = json?.activeAccountId
           let entry = activeId && quotaMap ? quotaMap[activeId] : undefined
           if (entry === undefined || entry === null) {
@@ -289,7 +294,11 @@ window.__ModuleLoader__.load({
             entry = first
           }
           if (entry === undefined || entry === null) {
-            return { value: null, detailKey: 'signedOut', state: 'warn' }
+            return {
+              value: null,
+              detailKey: accounts.length > 0 ? 'notConnected' : 'signedOut',
+              state: accounts.length > 0 ? 'off' : 'warn',
+            }
           }
           const windows = Array.isArray(entry.windows) ? entry.windows : []
           const nowMs = Date.now()

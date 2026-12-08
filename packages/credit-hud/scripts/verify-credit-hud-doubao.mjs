@@ -65,11 +65,26 @@ if (entryMatch) {
   const r3 = adapt({ quota: { only: { planName: 'X', available: 42, windows: [] } } })
   check('falls back to first account', r3.value === 42, String(r3.value))
 
-  // d) no quota at all → signedOut warn
-  const r4 = adapt({ activeAccountId: 'x', quota: {} })
-  check('empty quota → signedOut warn', r4.state === 'warn' && r4.value === null, JSON.stringify(r4))
+  // d) no quota at all but accounts present → notConnected (not signedOut)
+  const r4 = adapt({ activeAccountId: 'x', quota: {}, accounts: [{ id: 'x' }] })
+  check('logged-in but no quota → notConnected off', r4.state === 'off' && r4.value === null, JSON.stringify(r4))
 
-  // e) stale/old expiry windows do not leak into expiry
+  // e) no accounts at all → signedOut
+  const r4b = adapt({ activeAccountId: 'x', quotas: {} })
+  check('no accounts → signedOut warn', r4b.state === 'warn' && r4b.value === null, JSON.stringify(r4b))
+
+  // f) quotas (plural) shape works — the actual dock /state field name
+  const r6 = adapt({
+    activeAccountId: 'a1',
+    quotas: { a1: { planName: '免费体验', available: 8451, expiringSoon: 8451, windows: [
+      { name: '活动赠送额度', remaining: 8451, used: 0, total: 8451, resetAt: new Date(now + 2 * 24 * 3600 * 1000).toISOString() },
+    ] } },
+    accounts: [{ id: 'a1' }],
+  })
+  check('plural quotas shape resolves', r6.value === 8451, String(r6.value))
+  check('plural quotas expiring', r6.expiring === 8451, String(r6.expiring))
+
+  // g) stale/old expiry windows do not leak into expiry
   const r5 = adapt({
     quota: { a: { planName: 'S', available: 10, expiringSoon: 0, windows: [
       { name: 'old', remaining: 10, used: 0, total: 10, resetAt: new Date(now - 1000).toISOString() },
@@ -78,7 +93,30 @@ if (entryMatch) {
   check('stale window excluded from expiry', r5.expiryAtMs === undefined, String(r5.expiryAtMs))
 }
 
-// ---- 2. wiring checks ----
+// ---- 3. tabbit region matching (was matching only bare 'cn'/'global') ----
+const tabbitEntry = src.match(/id: 'tabbit' \+ \(region === 'cn'[\s\S]*?\n        \},/)
+check('tabbit SOURCE extracted', !!tabbitEntry)
+if (tabbitEntry) {
+  const tAd = (tabbitEntry[0].match(/adapt: \(json, t\) => \{[\s\S]*?\n        \},/) || [])[0]
+  check('tabbit adapt extracted', !!tAd)
+  const tAdapt = (0, eval)(`(function(){ const asNumber = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null); const region = 'cn'; return ${tAd.replace('adapt: ', '').replace(/,\s*$/, '')}; })()`)
+  const usage = {
+    regions: [
+      { region: 'tabbit-cn', available: true, pool: [{ id: 'a' }], credits: [{ status: 'ok', remaining: 100, unit: 'percent', kind: 'quota' }] },
+      { region: 'tabbit-global', available: true, pool: [], credits: [] },
+    ],
+  }
+  const tr = tAdapt(usage, (k) => k)
+  check('prefixed region tabbit-cn matches cn', tr.state === 'ok' && tr.value === 100, JSON.stringify(tr))
+  const tAdaptG = (0, eval)(`(function(){ const asNumber = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null); const region = 'global'; return ${tAd.replace('adapt: ', '').replace(/,\s*$/, '')}; })()`)
+  const tr2 = tAdaptG(usage, (k) => k)
+  check('prefixed region tabbit-global matches global', tr2.state === 'warn' && tr2.detailKey === 'signedOut', JSON.stringify(tr2))
+  const bareUsage = { regions: [{ region: 'cn', available: true, pool: [], credits: [{ status: 'ok', remaining: 50, unit: 'percent' }] }] }
+  const tr3 = tAdapt(bareUsage, (k) => k)
+  check('bare region cn still matches', tr3.state === 'ok' && tr3.value === 50, JSON.stringify(tr3))
+}
+
+// ---- 4. wiring checks ----
 check('old endpoint gone', !src.includes('/plugins/dsh-connect-doubao'))
 check('label srcDoubao still wired', src.includes("labelKey: 'srcDoubao'"))
 
