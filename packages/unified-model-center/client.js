@@ -43,10 +43,11 @@ window.__ModuleLoader__.load({
         healthProbe: '检测', healthProbing: '检测中…', healthCheckedAt: '最近检测 {time}',
         healthOk: '正常', healthWarn: '额度紧张', healthBad: '限流中',
         healthBadReset: '限流中 · {reset}', healthBadNoReset: '限流中 · 未提供恢复时间',
-        healthNoProbe: '豆包渠道暂不支持单模型探针，已刷新额度状态',
+        healthNoProbe: '豆包工作渠道无单模型探针，已刷新渠道状态',
         healthReasonRecentFail: '近期连续失败', healthReasonExhausted: '额度已用尽',
         healthReasonSignedOut: '未登录', healthReasonRateLimited: '上游限流',
         healthReasonProbeFailed: '检测响应异常', healthChannelOnly: '仅渠道级预警',
+        rateFromCache: '倍率来自豆包工作客户端本地缓存', rateFromSnapshot: '倍率为内置快照（{date}），仅供参考',
       },
       en: {
         nav: 'Model Center',
@@ -68,10 +69,11 @@ window.__ModuleLoader__.load({
         healthProbe: 'Test', healthProbing: 'Testing…', healthCheckedAt: 'Last checked {time}',
         healthOk: 'OK', healthWarn: 'Low quota', healthBad: 'Rate limited',
         healthBadReset: 'Rate limited · {reset}', healthBadNoReset: 'Rate limited · no reset time given',
-        healthNoProbe: 'Doubao has no per-model probe; channel quota status refreshed',
+        healthNoProbe: 'Doubao Work has no per-model probe; channel status refreshed',
         healthReasonRecentFail: 'Recent consecutive failures', healthReasonExhausted: 'Quota exhausted',
         healthReasonSignedOut: 'Not signed in', healthReasonRateLimited: 'Upstream rate limit',
         healthReasonProbeFailed: 'Probe response invalid', healthChannelOnly: 'Channel-level only',
+        rateFromCache: 'Rate from the Doubao Work client cache on this machine', rateFromSnapshot: 'Rate from a bundled snapshot ({date}), for reference only',
       },
     }
     function tr(t, key, vars) {
@@ -162,18 +164,20 @@ window.__ModuleLoader__.load({
           })),
       })),
       {
-        id: 'doubao', label: '豆包', providerId: 'doubao',
-        path: '/plugins/dsh-connect-doubao/catalog',
-        refreshPath: '/plugins/dsh-connect-doubao/catalog', refreshMethod: 'GET',
-        parse: j => (j.models || []).map(m => {
-          const rate = m.rate && m.rate.text ? m.rate.text : null
-          const promo = !!(rate && (/免费|优惠|新上线/.test(rate)))
+        id: 'doubao', label: '豆包工作', providerId: 'doubao',
+        // dsh-doubao-dock replaced dsh-connect-doubao; its /state returns the
+        // model catalog, per-account quota and health in one payload.
+        path: '/plugins/dsh-doubao-dock/state',
+        refreshPath: '/plugins/dsh-doubao-dock/state', refreshMethod: 'GET',
+        parse: j => (j.models || []).filter(m => m.enabled !== false).map(m => {
           const levels = (m.reasoningLevels || []).map(l => l.id)
           return {
-            id: m.id, name: m.name, rate,
-            ctx: null, image: /生图|seedream|image/i.test(m.id + m.name),
+            id: m.id, name: m.name,
+            modelItemKey: m.modelItemKey || null,
+            rate: null, // merged from the local client cache by ensureDoubaoRates
+            ctx: m.contextWindow || null, image: !!m.images,
             effort: levels.length ? levels : null,
-            badge: m.badge || null, promo,
+            badge: m.subscriptionRequired ? '订阅专享' : (m.badge || null), promo: false,
           }
         }),
       },
@@ -234,8 +238,8 @@ window.__ModuleLoader__.load({
      *   1) cheap预警: read each connector's existing read-only routes, cached
      *      5 min, refreshed automatically when the model center opens.
      *   2) precise probe: only when the user clicks a channel's 检测 button;
-     *      loomy reuses its status POST test-chat, doubao has no HTTP probe
-     *      endpoint so it just re-reads quota/stats (channel-level only).
+     *      loomy reuses its status POST test-chat, doubao-work has no HTTP
+     *      probe endpoint so it just re-reads /state (channel-level only).
      * A credential never reaches the browser; all calls are same-origin.
      */
     const HEALTH_TTL_MS = 5 * 60 * 1000
@@ -254,40 +258,25 @@ window.__ModuleLoader__.load({
       return res.json()
     }
 
-    /** Earliest future reset instant from a quota payload, if any. */
-    function resetAtOfQuota(quota) {
-      const now = Date.now()
-      let best
-      for (const w of ((quota && quota.windows && Object.values(quota.windows)) || [])) {
-        for (const win of (Array.isArray(w) ? w : [w])) {
-          const ms = win && typeof win.resetsAt === 'number' ? win.resetsAt : null
-          if (ms !== null && ms > now && (best === undefined || ms < best)) best = ms
-        }
-      }
-      return best
-    }
-
-    function classifyDoubaoQuota(quota, stats) {
-      const resetAt = resetAtOfQuota(quota)
-      if (quota && quota.exhausted === true) {
-        return { level: 'bad', reason: 'quotaExhausted', ...resetAt === undefined ? {} : { resetAt } }
-      }
-      const totals = (stats && stats.totals) || {}
-      const failed = typeof totals.failed === 'number' ? totals.failed : 0
-      const succeeded = typeof totals.succeeded === 'number' ? totals.succeeded : 0
-      if (failed >= 3 && succeeded === 0) return { level: 'warn', reason: 'recentFail' }
-      return { level: 'ok' }
-    }
-
     /** Cheap channel-level预警 for the two in-scope providers. */
     async function loadHealthChannel(providerId) {
       try {
         if (providerId === 'doubao') {
-          const [quota, stats] = await Promise.all([
-            jsonGet('/plugins/dsh-connect-doubao/quota'),
-            jsonGet('/plugins/dsh-connect-doubao/stats'),
-          ])
-          return classifyDoubaoQuota(quota, stats)
+          // dsh-doubao-dock /state carries a per-account health verdict that
+          // includes rate_limited — far more accurate than failure counts.
+          const state = await jsonGet('/plugins/dsh-doubao-dock/state')
+          const active = state && (state.activeAccountId
+            || (Array.isArray(state.accounts) && state.accounts[0] && state.accounts[0].id))
+          const health = state && active && state.health ? state.health[active] : undefined
+          const hState = health && typeof health.state === 'string' ? health.state : 'available'
+          if (hState === 'rate_limited') return { level: 'bad', reason: 'rateLimited' }
+          if (hState === 'credentials' || hState === 'network' || hState === 'error') {
+            return { level: 'warn', reason: 'recentFail' }
+          }
+          if (!Array.isArray(state.models) || state.models.length === 0) {
+            return { level: 'warn', reason: 'signedOut' }
+          }
+          return { level: 'ok' }
         }
         if (providerId === 'loomy') {
           const j = await jsonGet('/plugins/dsh-loomy-connect/status')
@@ -362,6 +351,45 @@ window.__ModuleLoader__.load({
       return '约 ' + Math.max(1, hours) + ' 小时后'
     }
 
+    /* ---------------- doubao-work model rates (local client cache) ----------------
+     * dsh-doubao-dock strips billing multipliers from /state, so the Host reads
+     * the DoubaoWork desktop client's own Preferences cache and serves them via
+     * /plugins/unified-model-center/doubao-rates. Failure here is silent: rows
+     * simply show no rate pill. */
+    const RATES_TTL_MS = 10 * 60 * 1000
+    const DOUBAO_RATES_PATH = '/plugins/unified-model-center/doubao-rates'
+    let doubaoRates = { map: new Map(), at: 0, source: null, inflight: null }
+    function ensureDoubaoRates(force) {
+      if (!force && doubaoRates.at > 0 && Date.now() - doubaoRates.at < RATES_TTL_MS) return Promise.resolve()
+      if (doubaoRates.inflight) return doubaoRates.inflight
+      doubaoRates.inflight = (async () => {
+        try {
+          const res = await fetch(DOUBAO_RATES_PATH, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' })
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          const j = await res.json()
+          const map = new Map()
+          for (const r of (Array.isArray(j.rates) ? j.rates : [])) {
+            if (r && typeof r.key === 'string' && typeof r.text === 'string' && r.text !== '') {
+              map.set(r.key, { text: r.text, kind: r.kind === 'promo' ? 'promo' : 'ratio' })
+            }
+          }
+          doubaoRates = { ...doubaoRates, map, at: Date.now(), source: j.source === 'snapshot' ? 'snapshot' : 'live', inflight: null }
+        } catch {
+          // Keep whatever map we had; on first failure the map stays empty.
+          doubaoRates = { ...doubaoRates, at: Date.now(), inflight: null }
+        }
+      })()
+      return doubaoRates.inflight
+    }
+    /** Merge cached rates into one doubao model row (exact modelItemKey join). */
+    function applyDoubaoRate(model) {
+      const key = model.modelItemKey
+      if (typeof key !== 'string' || key === '') return model
+      const hit = doubaoRates.map.get(key)
+      if (!hit) return model
+      return { ...model, rate: hit.text, promo: hit.kind === 'promo' }
+    }
+
     /* ---------------- data store (module level, one fetch per window) ---------------- */
     let snapshot = { loading: true, providers: [], error: null }
     const listeners = new Set()
@@ -390,7 +418,10 @@ window.__ModuleLoader__.load({
         const signedIn = json.status === 'signed-in' || json.signedIn === true
           || (json.ok === true && Array.isArray(json.models))
           || (Array.isArray(json.models) && json.status === undefined && json.signedIn === undefined && json.ok === undefined)
-        return { ...p, models: signedIn ? p.parse(json) : [], signedIn: !!signedIn, error: signedIn ? null : '未登录' }
+        const models = signedIn ? p.parse(json) : []
+        // doubao-work: /state carries no multiplier; join the local-cache rates.
+        const withRates = p.id === 'doubao' ? models.map(applyDoubaoRate) : models
+        return { ...p, models: withRates, signedIn: !!signedIn, error: signedIn ? null : '未登录' }
       } catch (e) {
         return { ...p, models: [], signedIn: false, error: String(e && e.message || e) }
       }
@@ -398,6 +429,7 @@ window.__ModuleLoader__.load({
 
     async function fetchAll() {
       void loadTabbitUsage(false)
+      void ensureDoubaoRates(false)
       const results = await Promise.all(PROVIDERS.map(p => loadOne(p, false)))
       const order = id => PROVIDERS.findIndex(x => x.id === id)
       results.sort((a, b) => order(a.id) - order(b.id))
@@ -804,7 +836,15 @@ window.__ModuleLoader__.load({
     /* ---------------- one model row ---------------- */
     function Row({ provider, model, current, freqMax, showFreq, showSource, onPick, t }) {
       const pills = []
-      if (model.rate) pills.push(h('span', { key: 'r', className: 'umc-pill rate' + (lowRate(model.rate) ? ' lo' : '') }, model.rate))
+      if (model.rate) {
+        // Doubao-work rates come from the local client cache; say so on hover.
+        const rateTip = (provider.id === 'doubao' && t)
+          ? (doubaoRates.source === 'snapshot'
+              ? tr(t, 'rateFromSnapshot', { date: '2026-12-08' })
+              : tr(t, 'rateFromCache'))
+          : undefined
+        pills.push(h('span', { key: 'r', className: 'umc-pill rate' + (lowRate(model.rate) ? ' lo' : ''), ...(rateTip ? { title: rateTip } : {}) }, model.rate))
+      }
       if (model.free) pills.push(h('span', { key: 'f', className: 'umc-pill free' }, '免费'))
       if (model.promo) pills.push(h('span', { key: 'p', className: 'umc-pill free' }, '优惠'))
       const ctx = fmtCtx(model.ctx)

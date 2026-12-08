@@ -1,6 +1,6 @@
 {
   "name": "@local/credit-hud",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Left-bottom credit balance HUD: one entry in the sidebar footer that opens a floating panel listing the current credit balance of every connected platform.",

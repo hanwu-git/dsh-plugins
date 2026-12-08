@@ -1,5 +1,11 @@
 # 统一模型中心 更新日志
 
+## 1.5.0 (2026-12-08)
+- 豆包渠道由 `dsh-connect-doubao` 切换为 `dsh-doubao-dock`（豆包工作）：渠道标签改「豆包工作」，模型读 `/plugins/dsh-doubao-dock/state`，映射上下文/推理档/生图/订阅专享角标。
+- 模型倍率恢复：doubao-dock 的 `/state` 不含倍率，Host 新增只读路由 `/plugins/unified-model-center/doubao-rates`，解析豆包工作客户端本地 `Preferences` 菜单缓存（`saman.local_storage_for_web['frontend-request-cache']` → `BriefListRequestCache` → `item_list[].tag_list`），按 `modelItemKey` 精确关联到模型行；Preferences 不可读时回落内置快照（截至 2026-12-08，标注"仅供参考"）。
+- 健康检测改用 doubao-dock 的 `health.state`（`rate_limited` 等），比失败计数更准；探针按钮改为刷新 `/state`。
+- 倍率来源在模型行 title 提示（本地缓存 / 内置快照）。
+
 ## 1.4.0 (2026-12-06)
 - 新增限流健康检测（豆包工作 + Loomy）：模型行显示健康角标（正常/额度紧张/限流中），限流时显示预计恢复时间（无时间则标注"未提供恢复时间"）。
 - 低成本预警：打开模型勾选中心时自动读取豆包 `/quota`+`/stats` 与 Loomy `/status`，5 分钟缓存；渠道不可达静默降级，不打扰用户。

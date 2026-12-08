@@ -272,40 +272,65 @@ window.__ModuleLoader__.load({
         },
       })),
       {
+        // dsh-doubao-dock replaced dsh-connect-doubao; its /state carries a
+        // per-account QuotaSummary: { planName, available, expiringSoon,
+        // windows[] { name, remaining, used, total, unit, resetAt } }.
         id: 'doubao',
         channel: 'doubao',
         labelKey: 'srcDoubao',
-        url: '/plugins/dsh-connect-doubao/quota?region=cn',
+        url: '/plugins/dsh-doubao-dock/state',
         unit: '',
         adapt: (json) => {
-          if (json?.ok !== true) {
-            return { value: null, detail: String(json?.error ?? ''), detailKey: json?.error ? undefined : 'disabled', state: 'warn' }
+          const quotaMap = json?.quota
+          const activeId = json?.activeAccountId
+          let entry = activeId && quotaMap ? quotaMap[activeId] : undefined
+          if (entry === undefined || entry === null) {
+            const first = quotaMap && typeof quotaMap === 'object' ? Object.values(quotaMap)[0] : undefined
+            entry = first
           }
-          const windows = json?.windows?.incentive
-          const first = Array.isArray(windows) ? windows[0] : undefined
-          if (first === undefined || first === null) return { value: null, detailKey: 'notConnected', state: 'off' }
-          const total = asNumber(first.totalAmount) ?? 0
-          const used = asNumber(first.usedAmount) ?? 0
+          if (entry === undefined || entry === null) {
+            return { value: null, detailKey: 'signedOut', state: 'warn' }
+          }
+          const windows = Array.isArray(entry.windows) ? entry.windows : []
           const nowMs = Date.now()
-          let sum = 0
-          let nearest
-          let timed = 0
-          for (const w of windows) {
-            const fixed = asNumber(w?.resetsAt)
-            const rel = asNumber(w?.resetsInMs)
-            const at = fixed !== null && fixed > 0 ? fixed : rel !== null && rel > 0 ? nowMs + rel : null
-            if (at === null) continue
-            timed += 1
-            if (at <= nowMs || at - nowMs > THREE_DAYS_MS) continue
-            sum += Math.max(0, (asNumber(w?.totalAmount) ?? 0) - (asNumber(w?.usedAmount) ?? 0))
-            if (nearest === undefined || at < nearest) nearest = at
+          let value = asNumber(entry.available)
+          if (value === null) {
+            let sum = 0
+            for (const w of windows) sum += Math.max(0, asNumber(w?.remaining) ?? 0)
+            value = windows.length > 0 ? sum : null
           }
+          if (value === null) return { value: null, detailKey: 'notConnected', state: 'off' }
+          // "Lapses within 3 days" uses the same column as trae/workbuddy:
+          // prefer the summary's expiringSoon, else sum windows resetting soon.
+          let expiring = asNumber(entry.expiringSoon)
+          let nearest
+          if (expiring === null) {
+            let sum = 0
+            for (const w of windows) {
+              const at = typeof w?.resetAt === 'string' ? Date.parse(w.resetAt) : null
+              if (at === null || !Number.isFinite(at) || at <= nowMs || at - nowMs > THREE_DAYS_MS) continue
+              sum += Math.max(0, asNumber(w?.remaining) ?? 0)
+              if (nearest === undefined || at < nearest) nearest = at
+            }
+            expiring = windows.length > 0 ? sum : undefined
+          } else {
+            for (const w of windows) {
+              const at = typeof w?.resetAt === 'string' ? Date.parse(w.resetAt) : null
+              if (at === null || !Number.isFinite(at) || at <= nowMs || at - nowMs > THREE_DAYS_MS) continue
+              if (nearest === undefined || at < nearest) nearest = at
+            }
+          }
+          const first = windows[0]
+          const used = asNumber(first?.used)
+          const total = asNumber(first?.total)
+          const plan = typeof entry.planName === 'string' && entry.planName !== '' ? entry.planName : ''
+          const detail = `${plan} ${used !== null && total !== null ? `${used}/${total}` : ''}`.trim()
           return {
-            value: Math.max(0, total - used),
-            detail: `${first.label ?? ''} ${used}/${total}`.trim(),
+            value,
+            detail,
             state: 'ok',
-            expiring: timed === 0 ? undefined : sum,
-            expiryAtMs: nearest ?? null,
+            ...(expiring === null || expiring === undefined ? {} : { expiring }),
+            ...(nearest === undefined ? {} : { expiryAtMs: nearest }),
           }
         },
       },
