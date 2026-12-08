@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.1",
-          "publishTimestamp": 1796538869,
+          "publishTimestamp": 1796704533,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "6d4f34cba79a03e375988024899bb2aeb7e4492c",
+            "commit": "f6e9e88d61b7d8afc953fb02e8e791f87a85ba8a",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -61,16 +61,16 @@
         "directory": "packages/unified-model-center"
       },
       "dist-tags": {
-        "latest": "1.4.0"
+        "latest": "1.5.0"
       },
       "versions": [
         {
-          "version": "1.4.0",
-          "publishTimestamp": 1796538869,
+          "version": "1.5.0",
+          "publishTimestamp": 1796704533,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "6d4f34cba79a03e375988024899bb2aeb7e4492c",
+            "commit": "f6e9e88d61b7d8afc953fb02e8e791f87a85ba8a",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1796538869,
+          "publishTimestamp": 1796704533,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "6d4f34cba79a03e375988024899bb2aeb7e4492c",
+            "commit": "f6e9e88d61b7d8afc953fb02e8e791f87a85ba8a",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -121,8 +121,8 @@
         "zh": "输入框按钮组"
       },
       "description": {
-        "en": "One row of configurable composer buttons: prompt polish, page refresh, and app restart, each with an on/off switch and an editable note in the plugin settings.",
-        "zh": "输入框下方一行可配置按钮：润色提示词、刷新页面、重启应用；插件设置里可逐个开关并编辑说明。"
+        "en": "One row of configurable composer buttons: prompt polish, continue, retry, page refresh, and app restart, each with an on/off switch and an editable note in the plugin settings.",
+        "zh": "输入框下方一行可配置按钮：润色提示词、继续、重试、刷新页面、重启应用；插件设置里可逐个开关并编辑说明。"
       },
       "icon": "icons/composer-buttons.svg",
       "author": "hanwu-git",
@@ -131,16 +131,16 @@
         "directory": "packages/composer-buttons"
       },
       "dist-tags": {
-        "latest": "0.2.3"
+        "latest": "0.2.5"
       },
       "versions": [
         {
-          "version": "0.2.3",
-          "publishTimestamp": 1796538869,
+          "version": "0.2.5",
+          "publishTimestamp": 1796704533,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "6d4f34cba79a03e375988024899bb2aeb7e4492c",
+            "commit": "f6e9e88d61b7d8afc953fb02e8e791f87a85ba8a",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -166,16 +166,16 @@
         "directory": "packages/credit-hud"
       },
       "dist-tags": {
-        "latest": "0.2.1"
+        "latest": "0.3.0"
       },
       "versions": [
         {
-          "version": "0.2.1",
-          "publishTimestamp": 1796538869,
+          "version": "0.3.0",
+          "publishTimestamp": 1796704533,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "6d4f34cba79a03e375988024899bb2aeb7e4492c",
+            "commit": "f6e9e88d61b7d8afc953fb02e8e791f87a85ba8a",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.1.2",
-          "publishTimestamp": 1796538869,
+          "publishTimestamp": 1796704533,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "6d4f34cba79a03e375988024899bb2aeb7e4492c",
+            "commit": "f6e9e88d61b7d8afc953fb02e8e791f87a85ba8a",
             "path": "packages/tool-picker"
           },
           "engines": {
