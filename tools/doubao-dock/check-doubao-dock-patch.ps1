@@ -46,31 +46,45 @@ Write-Host ""
 $hasPatch = $text.Contains('[patch:doubaowork]')
 $patchMarks = ([regex]::Matches($text, '\[patch:doubaowork\]')).Count
 
-# ---- 检查 2：上游是否已原生支持 doubaowork ----
-# 先把我们自己加的补丁代码剥掉，否则会把补丁误判成上游支持。
-# 补丁块的形态：以 `// [patch:doubaowork]` 开头的若干注释行，加上紧随其后的
-# 相关语句。这里采取更稳的做法：删掉所有 patch 注释行，并删掉补丁引入的
-# doubaowork / DoubaoWork 字面量，再看还剩不剩上游自带的痕迹。
-$withoutPatch = ($text -split "`n" |
-    Where-Object { $_ -notmatch '\[patch:doubaowork\]' }) -join "`n"
-# 补丁引入的具体代码行（含 doubaowork 协议分支、DoubaoWork 探测），逐条剔除。
-$patchLines = @(
-    "doubaowork:",
-    "doubaowork-chat",
-    'Get-Process -Name DoubaoWork,Doubao',
-    'Doubao(?:Work)?',
-    'DoubaoWork.exe',
-    'DoubaoWork\',
-    "Uninstall\\DoubaoWork"
-)
-foreach ($marker in $patchLines) {
-    $withoutPatch = ($withoutPatch -split "`n" |
-        Where-Object { $_ -notlike "*$marker*" }) -join "`n"
-}
-$upstreamPickTarget = $withoutPatch -match "doubaowork"
-$upstreamRunning = $withoutPatch -match 'DoubaoWork'
+# 补丁前的原始文件（打补丁脚本写的备份），用来判断上游原生支持情况。
+$bridgeDir = Split-Path $bridge
+$backups = @(Get-ChildItem $bridgeDir -Filter 'bridge.js.bak-doubaowork-*' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending)
+$backup = if ($backups.Count -gt 0) { $backups[0].FullName } else { $null }
 
-Write-Host '上游原生支持情况（已排除我们的补丁）：'
+# ---- 检查 2：上游是否已原生支持 doubaowork ----
+# 判断「上游是否原生支持」不能靠剥自己补丁的字符串——补丁引入的标识符千变万化，
+# 逐条剔除必然漏。改用最可靠的基准：和备份文件（补丁前的原始 bridge.js）比对。
+#
+#   - 有备份：备份就是上游原文，直接查它是否含 doubaowork 支持。
+#   - 无备份：退化为查当前文件；此时若含 [patch:doubaowork] 标记，说明是补丁带来的，
+#     上游情况未知，报 2（需人工核对）而不是瞎猜。
+$baseline = $null
+if ($backup) { $baseline = Get-Content $backup -Raw -Encoding UTF8 }
+
+if ($baseline) {
+    $upstreamPickTarget = $baseline -match 'doubaowork:'
+    $upstreamRunning = ($baseline -match 'DoubaoWork') -or ($baseline -match 'Uninstall\\\\DoubaoWork')
+    $baselineNote = '以备份文件为基准'
+} elseif (-not $hasPatch) {
+    # 没有补丁也没有备份：当前文件就是上游原文。
+    $upstreamPickTarget = $text -match 'doubaowork:'
+    $upstreamRunning = ($text -match 'DoubaoWork') -or ($text -match 'Uninstall\\\\DoubaoWork')
+    $baselineNote = '当前文件即上游原文（未打补丁）'
+} else {
+    # 有补丁但备份丢了：无法判断上游。
+    Write-Host ''
+    Write-Host '上游原生支持情况：' -ForegroundColor Yellow
+    Write-Host '  无法判断 —— 补丁已在位，但找不到补丁前的备份文件。' -ForegroundColor Yellow
+    Write-Host ("  当前补丁状态: 已打（{0} 处标记）" -f $patchMarks)
+    Write-Host ''
+    Write-Host '⚠ 情况不明：备份缺失，无法区分「上游已支持」和「补丁带来的支持」。' -ForegroundColor Yellow
+    Write-Host '  请人工核对：查看插件 CHANGELOG/上游仓库是否已支持豆包工作。'
+    Write-Host '  若确认上游仍不支持，直接重跑 patch-doubao-dock.ps1 即可（幂等会跳过）。'
+    exit 2
+}
+
+Write-Host ("上游原生支持情况（{0}）：" -f $baselineNote)
 Write-Host ("  pickTarget 认 doubaowork 协议 : {0}" -f $(if ($upstreamPickTarget) { '是' } else { '否' }))
 Write-Host ("  进程/注册表认 DoubaoWork     : {0}" -f $(if ($upstreamRunning) { '是' } else { '否' }))
 Write-Host ("  当前补丁状态                 : {0}" -f $(if ($hasPatch) { "已打（$patchMarks 处标记）" } else { '未打' }))
