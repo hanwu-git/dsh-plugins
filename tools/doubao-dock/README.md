@@ -101,12 +101,36 @@ node D:\tmp\verify-doubaowork-patch.cjs   # 需豆包工作带 9222 运行
 | 豆包工作未运行 | **自动启动**：`spawn(exe, ['--remote-debugging-address=127.0.0.1','--remote-debugging-port=9222'], { detached: true, windowsHide: false })` |
 | 已运行但无 9222 | 弹窗询问是否重启（`autoRestartRunning` 默认 false） |
 
-**不支持静默后台启动**：`windowsHide: false` 是写死的，且对 Electron 类应用该选项基本无效（应用自己决定是否显示主窗口）。要“准后台”只能启动后外部最小化，收益低，不建议做。
+**不支持静默后台启动**：`windowsHide: false` 是写死的，且对 Electron 类应用该选项基本无效（应用自己决定是否显示主窗口）。
 
-**推荐做法**：开机后用带参数的方式启动一次并一直留着——
+### 最小化启动：没有可靠的客户端参数，用外部最小化
+
+实测（2026-12-08）四个候选参数：
+
+| 参数 | 结果 |
+|---|---|
+| `--start-minimized` | ❌ 窗口正常显示 |
+| `--minimized` | ⚠️ **不稳定**——首次看似有效，连测 2 次均失败（首次是启动时序造成的误判） |
+| `--hidden` | ❌ 无效 |
+| `--silent` | ❌ 无效 |
+
+**可靠方案**：启动后调 Win32 `ShowWindow(hWnd, SW_MINIMIZE)`。实测 `IsIconic=True`，且 **9222 端口保持可用**，签名桥不受影响。
+
+用 `start-doubao-minimized.ps1` 一步完成：
+
+```powershell
+cd D:\obj\dsh-mod-sel\tools\doubao-dock
+.\start-doubao-minimized.ps1              # 启动（或复用）+ 最小化
+.\start-doubao-minimized.ps1 -Restart     # 已在运行但没开端口时，退出重开
 ```
-"D:\Program Files\DoubaoWork\DoubaoWork.exe" --remote-debugging-port=9222
-```
+
+| 场景 | 脚本行为 | 退出码 |
+|---|---|---|
+| 未运行 | 带 9222 启动 → 等端口就绪 → 最小化 | 0 |
+| 已运行且端口可用 | 直接复用 → 最小化现有窗口 | 0 |
+| 已运行但无端口 | 提示需 `-Restart`（端口只能启动时开） | 2 |
+
+实测记录：冷启动 `IsIconic=True` + `9222=True` + 身份核验 `status=200`；复用场景同样能把已还原的窗口重新最小化。
 
 ## 云电脑 vs 本机工作区
 
