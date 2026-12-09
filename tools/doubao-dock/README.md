@@ -44,11 +44,11 @@
 | 4 | `clientRunning` | 先查 `DoubaoWork.exe`，再回落 `Doubao.exe`；`tasklist` 超时 5s→15s；catch 区分超时与权限、不再把所有错误误报为"检查权限" |
 | 5 | `discoverClientExe` 兜底 | `<root>\DoubaoWork\` 两种布局 |
 | 6 | `pageIdentityGuard` | 页面自身 URL 白名单加 `chrome://doubaowork-chat` |
-| 7 | `stopExistingClient` | 自动重启关闭旧客户端时同时关 `DoubaoWork`，否则报 `BRIDGE_QUIT_FAILED`（"豆包尚未退出，已停止重启"） |
-| 8 | `stopExistingClient` 轮询 | 关闭后等待 25×200ms(5s) → 50×200ms(10s)，16 个 DoubaoWork 进程关闭需要更久 |
+| 7 | `stopExistingClient` | 自动重启时**强杀** `DoubaoWork,Doubao`（`Stop-Process -Force`）；16 个进程中多数无窗口，`CloseMainWindow()` 关不掉 |
+| 8 | `stopExistingClient` 轮询 | 50×200ms(10s) 内每轮反复强杀（防守护进程重拉）；失败文案明确为"豆包工作尚未退出" |
 | 9 | `fetch ×4` | 跨域请求补 `credentials: 'include'`（见下） |
 
-> 第 4、7、8 条为 2026-12-09 补充：设置 `DOUBAO_DOCK_BRIDGE_RESTART=1` 后自动重启会跳过确认框；但 `stopExistingClient` 原只关旧版 `Doubao`→本机 `DoubaoWork.exe` 关不掉（BRIDGE_QUIT_FAILED），且 `clientRunning` 的 `tasklist` 5s 超时在系统繁忙时误报"检查进程查询权限"。本次一并放宽超时到 15s、放宽关闭轮询到 10s、修正误导文案。
+> 第 4、7、8 条为 2026-12-09 补充：设置 `DOUBAO_DOCK_BRIDGE_RESTART=1` 后自动重启会跳过确认框；但 `stopExistingClient` 原只关旧版 `Doubao`，后改 `CloseMainWindow()` 对 `DoubaoWork` 无窗口后台进程无效 → 报 `BRIDGE_QUIT_FAILED`；`clientRunning` 的 `tasklist` 5s 超时在系统繁忙时误报"检查进程查询权限"。本次一并放宽超时到 15s、改用强杀 + 轮询反复强杀、失败文案明确为"豆包工作尚未退出"。
 
 ### 最关键的一处：`credentials: 'include'`（4 个 fetch 调用）
 

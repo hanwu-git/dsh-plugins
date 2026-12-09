@@ -90,6 +90,8 @@ Write-Host ("  进程/注册表认 DoubaoWork     : {0}" -f $(if ($upstreamRunni
 Write-Host ("  自动重启关闭 DoubaoWork      : {0}" -f $(if ($baseline -match 'stopExistingClient' -and $baseline -match 'DoubaoWork,Doubao') { '是(上游)' } elseif ($text -match 'DoubaoWork,Doubao') { '是(补丁)' } else { '否' }))
 Write-Host ("  进程查询超时文案/15s         : {0}" -f $(if ($text -match '查询豆包进程超时' -and $text -match 'DoubaoWork\.exe.*15000') { '是(补丁)' } else { '否' }))
 Write-Host ("  关闭轮询放宽 50 次           : {0}" -f $(if ($text -match 'index < 50') { '是(补丁)' } else { '否' }))
+Write-Host ("  强杀 DoubaoWork (Stop-Process): {0}" -f $(if ($text -match 'DoubaoWork,Doubao.*Stop-Process -Force') { '是(补丁)' } else { '否' }))
+Write-Host ("  退出失败文案=豆包工作        : {0}" -f $(if ($text -match '豆包工作尚未退出') { '是(补丁)' } else { '否' }))
 Write-Host ("  当前补丁状态                 : {0}" -f $(if ($hasPatch) { "已打（$patchMarks 处标记）" } else { '未打' }))
 Write-Host ""
 

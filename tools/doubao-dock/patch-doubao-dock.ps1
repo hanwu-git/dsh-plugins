@@ -148,29 +148,33 @@ Add-Rule 'clientRunning' @'
                 : '无法确认豆包是否已在运行，已停止自动启动。请检查系统进程查询权限后重试。');
 '@
 
-# ---- 5b. stopExistingClient：自动重启时也要关闭 DoubaoWork ----
+# ---- 5b. stopExistingClient：强杀 DoubaoWork（含无窗口后台进程）----
 Add-Rule 'stopExistingClient-doubaowork' @'
             await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process -Name Doubao -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }'], 5000, signal);
 '@ @'
-            // [patch:doubaowork] Automatic restart must also close 豆包工作 (DoubaoWork);
-            // otherwise clientRunning() still sees it and BRIDGE_QUIT_FAILED is thrown.
-            await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process -Name DoubaoWork,Doubao -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }'], 5000, signal);
+            // [patch:doubaowork] Force-kill 豆包工作 (DoubaoWork): most of its 16 processes
+            // are windowless, so CloseMainWindow() never closes them and restart hangs.
+            await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process -Name DoubaoWork,Doubao -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue'], 5000, signal);
 '@
 
-# ---- 5c. stopExistingClient 轮询放宽：25×200ms(5s) → 50×200ms(10s) ----
+# ---- 5c. stopExistingClient 轮询：循环内反复强杀 + 新文案 ----
 Add-Rule 'stopExistingClient-wait' @'
     for (let index = 0; index < 25; index++) {
         if (!await clientRunning(platform, signal))
             return;
         await delay(200, undefined, { signal });
     }
+    throw new BridgeStartupError('豆包尚未退出，已停止重启。请先保存内容并手动退出豆包，再重新发起会话。', 'BRIDGE_QUIT_FAILED');
 '@ @'
-    // [patch:doubaowork] 16 DoubaoWork processes may need more than 5s to close.
+    // [patch:doubaowork] Re-kill survivors each tick (a watchdog may respawn them), and
+    // report the real product name in the failure message.
     for (let index = 0; index < 50; index++) {
         if (!await clientRunning(platform, signal))
             return;
+        await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process -Name DoubaoWork,Doubao -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue'], 5000, signal);
         await delay(200, undefined, { signal });
     }
+    throw new BridgeStartupError('豆包工作尚未退出，已停止重启。请手动退出豆包工作后重试。', 'BRIDGE_QUIT_FAILED');
 '@
 
 # ---- 5. Program Files 兜底：加入 DoubaoWork ----
