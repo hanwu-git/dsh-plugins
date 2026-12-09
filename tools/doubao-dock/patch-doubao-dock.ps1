@@ -119,19 +119,33 @@ Add-Rule 'registry-candidates' @'
                 ];
 '@
 
-# ---- 4. clientRunning：tasklist 认 DoubaoWork.exe ----
+# ---- 4. clientRunning：tasklist 认 DoubaoWork.exe，放宽超时并修正误导文案 ----
 Add-Rule 'clientRunning' @'
             const { stdout } = await run('tasklist', ['/FI', 'IMAGENAME eq Doubao.exe', '/NH'], 5000, signal);
             running = /Doubao\.exe/i.test(stdout);
+        }
+        catch {
+            signal?.throwIfAborted();
+            throw new BridgeStartupError('无法确认豆包是否已在运行，已停止自动启动。请检查系统进程查询权限后重试。');
 '@ @'
             // [patch:doubaowork] Accept either image; the legacy filter matched Doubao.exe
-            // only, so a running 豆包工作 looked "not running".
-            const { stdout } = await run('tasklist', ['/FI', 'IMAGENAME eq DoubaoWork.exe', '/NH'], 5000, signal);
+            // only, so a running 豆包工作 looked "not running". Use 15s: a busy host with
+            // 16 DoubaoWork processes can make tasklist exceed the old 5s limit.
+            const { stdout } = await run('tasklist', ['/FI', 'IMAGENAME eq DoubaoWork.exe', '/NH'], 15000, signal);
             running = /DoubaoWork\.exe/i.test(stdout);
             if (!running) {
-                const legacy = await run('tasklist', ['/FI', 'IMAGENAME eq Doubao.exe', '/NH'], 5000, signal);
+                const legacy = await run('tasklist', ['/FI', 'IMAGENAME eq Doubao.exe', '/NH'], 15000, signal);
                 running = /Doubao\.exe/i.test(legacy.stdout);
             }
+        }
+        catch (error) {
+            signal?.throwIfAborted();
+            // [patch:doubaowork] The old text blamed permissions for every error, including
+            // timeouts under load. Report the actual cause without exposing internals.
+            const timedOut = error?.killed === true || error?.code === 'ETIMEDOUT';
+            throw new BridgeStartupError(timedOut
+                ? '查询豆包进程超时，已停止自动启动。系统繁忙时请稍后重试。'
+                : '无法确认豆包是否已在运行，已停止自动启动。请检查系统进程查询权限后重试。');
 '@
 
 # ---- 5b. stopExistingClient：自动重启时也要关闭 DoubaoWork ----
@@ -141,6 +155,22 @@ Add-Rule 'stopExistingClient-doubaowork' @'
             // [patch:doubaowork] Automatic restart must also close 豆包工作 (DoubaoWork);
             // otherwise clientRunning() still sees it and BRIDGE_QUIT_FAILED is thrown.
             await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process -Name DoubaoWork,Doubao -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }'], 5000, signal);
+'@
+
+# ---- 5c. stopExistingClient 轮询放宽：25×200ms(5s) → 50×200ms(10s) ----
+Add-Rule 'stopExistingClient-wait' @'
+    for (let index = 0; index < 25; index++) {
+        if (!await clientRunning(platform, signal))
+            return;
+        await delay(200, undefined, { signal });
+    }
+'@ @'
+    // [patch:doubaowork] 16 DoubaoWork processes may need more than 5s to close.
+    for (let index = 0; index < 50; index++) {
+        if (!await clientRunning(platform, signal))
+            return;
+        await delay(200, undefined, { signal });
+    }
 '@
 
 # ---- 5. Program Files 兜底：加入 DoubaoWork ----

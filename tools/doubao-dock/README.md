@@ -34,19 +34,21 @@
 - 页面内 `fetch` **已被客户端包装**（`native: false`）→ 签名钩子存在，签名桥机制本身可用
 - `document.cookie` 在该页面为空（cookie 走其他存储），插件另有身份核验逻辑，不影响 target 选取
 
-## 补丁内容（7 处标记 / 11 条规则，均带 `[patch:doubaowork]`）
+## 补丁内容（9 处标记 / 12 条规则，均带 `[patch:doubaowork]`）
 
 | # | 位置 | 改动 |
 |---|---|---|
 | 1 | `pickTarget` | 接受 `doubaowork://doubaowork-chat`；仍排除 `doubaowork-background` |
 | 2 | `windowsRunningClient` | `Get-Process -Name DoubaoWork,Doubao`，正则 `Doubao(?:Work)?\.exe` |
 | 3 | `windowsInstalledClient` | 注册表键优先查 `Uninstall\DoubaoWork`，候选路径加 `DoubaoWork.exe` |
-| 4 | `clientRunning` | 先查 `DoubaoWork.exe`，再回落 `Doubao.exe` |
+| 4 | `clientRunning` | 先查 `DoubaoWork.exe`，再回落 `Doubao.exe`；`tasklist` 超时 5s→15s；catch 区分超时与权限、不再把所有错误误报为"检查权限" |
 | 5 | `discoverClientExe` 兜底 | `<root>\DoubaoWork\` 两种布局 |
 | 6 | `pageIdentityGuard` | 页面自身 URL 白名单加 `chrome://doubaowork-chat` |
 | 7 | `stopExistingClient` | 自动重启关闭旧客户端时同时关 `DoubaoWork`，否则报 `BRIDGE_QUIT_FAILED`（"豆包尚未退出，已停止重启"） |
+| 8 | `stopExistingClient` 轮询 | 关闭后等待 25×200ms(5s) → 50×200ms(10s)，16 个 DoubaoWork 进程关闭需要更久 |
+| 9 | `fetch ×4` | 跨域请求补 `credentials: 'include'`（见下） |
 
-> 第 7 条为 2026-12-09 补充：设置 `DOUBAO_DOCK_BRIDGE_RESTART=1` 后自动重启会跳过确认框，但若 `stopExistingClient` 只关旧版 `Doubao`，本机运行的 `DoubaoWork.exe` 不会被关闭，轮询 5 秒后抛 `BRIDGE_QUIT_FAILED`。
+> 第 4、7、8 条为 2026-12-09 补充：设置 `DOUBAO_DOCK_BRIDGE_RESTART=1` 后自动重启会跳过确认框；但 `stopExistingClient` 原只关旧版 `Doubao`→本机 `DoubaoWork.exe` 关不掉（BRIDGE_QUIT_FAILED），且 `clientRunning` 的 `tasklist` 5s 超时在系统繁忙时误报"检查进程查询权限"。本次一并放宽超时到 15s、放宽关闭轮询到 10s、修正误导文案。
 
 ### 最关键的一处：`credentials: 'include'`（4 个 fetch 调用）
 
