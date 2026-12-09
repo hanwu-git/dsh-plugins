@@ -34,7 +34,7 @@
 - 页面内 `fetch` **已被客户端包装**（`native: false`）→ 签名钩子存在，签名桥机制本身可用
 - `document.cookie` 在该页面为空（cookie 走其他存储），插件另有身份核验逻辑，不影响 target 选取
 
-## 补丁内容（6 处标记 / 10 条规则，均带 `[patch:doubaowork]`）
+## 补丁内容（7 处标记 / 11 条规则，均带 `[patch:doubaowork]`）
 
 | # | 位置 | 改动 |
 |---|---|---|
@@ -44,6 +44,9 @@
 | 4 | `clientRunning` | 先查 `DoubaoWork.exe`，再回落 `Doubao.exe` |
 | 5 | `discoverClientExe` 兜底 | `<root>\DoubaoWork\` 两种布局 |
 | 6 | `pageIdentityGuard` | 页面自身 URL 白名单加 `chrome://doubaowork-chat` |
+| 7 | `stopExistingClient` | 自动重启关闭旧客户端时同时关 `DoubaoWork`，否则报 `BRIDGE_QUIT_FAILED`（"豆包尚未退出，已停止重启"） |
+
+> 第 7 条为 2026-12-09 补充：设置 `DOUBAO_DOCK_BRIDGE_RESTART=1` 后自动重启会跳过确认框，但若 `stopExistingClient` 只关旧版 `Doubao`，本机运行的 `DoubaoWork.exe` 不会被关闭，轮询 5 秒后抛 `BRIDGE_QUIT_FAILED`。
 
 ### 最关键的一处：`credentials: 'include'`（4 个 fetch 调用）
 

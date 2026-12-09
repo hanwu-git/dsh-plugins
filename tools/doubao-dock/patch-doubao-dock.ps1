@@ -134,6 +134,15 @@ Add-Rule 'clientRunning' @'
             }
 '@
 
+# ---- 5b. stopExistingClient：自动重启时也要关闭 DoubaoWork ----
+Add-Rule 'stopExistingClient-doubaowork' @'
+            await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process -Name Doubao -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }'], 5000, signal);
+'@ @'
+            // [patch:doubaowork] Automatic restart must also close 豆包工作 (DoubaoWork);
+            // otherwise clientRunning() still sees it and BRIDGE_QUIT_FAILED is thrown.
+            await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process -Name DoubaoWork,Doubao -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }'], 5000, signal);
+'@
+
 # ---- 5. Program Files 兜底：加入 DoubaoWork ----
 Add-Rule 'program-files-roots' @'
             for (const executable of [win32.join(root, 'Doubao', 'app', 'Doubao.exe'), win32.join(root, 'Doubao', 'Doubao.exe')])
