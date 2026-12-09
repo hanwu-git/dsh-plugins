@@ -119,6 +119,12 @@ if (tabbitEntry) {
 // ---- 4. wiring checks ----
 check('old endpoint gone', !src.includes('/plugins/dsh-connect-doubao'))
 check('label srcDoubao still wired', src.includes("labelKey: 'srcDoubao'"))
+check('settings entry registered', src.includes("id: 'credit-hud-settings', order: 3"))
+const creditsOrder = Number(((src.match(/id: 'credit-hud', order: (\d+)/) || [])[1] ?? NaN))
+const settingsOrder = Number(((src.match(/id: 'credit-hud-settings', order: (\d+)/) || [])[1] ?? NaN))
+check('settings entry sits above credits', settingsOrder < creditsOrder, settingsOrder + ' vs ' + creditsOrder)
+check('settings opens via shortcut command', src.includes("registry.invoke('settings.open'"))
+check('settings menu fallback present', src.includes('aria-haspopup=menu'))
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)

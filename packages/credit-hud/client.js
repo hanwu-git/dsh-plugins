@@ -43,6 +43,8 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- i18n
     const zh = {
       entry: '积分',
+      settingsEntry: '设置',
+      settingsTitle: '打开设置面板',
       title: '各平台积分余额',
       subtitle: '点刷新可立即更新；打开期间每 60 秒自动刷新',
       refresh: '刷新',
@@ -75,6 +77,8 @@ window.__ModuleLoader__.load({
     }
     const en = {
       entry: 'Credits',
+      settingsEntry: 'Settings',
+      settingsTitle: 'Open the settings panel',
       title: 'Credit balances',
       subtitle: 'Refresh any time; auto-refresh every 60s while open',
       refresh: 'Refresh',
@@ -491,6 +495,50 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * Open the settings dialog without detouring through the account menu.
+     *
+     * `ui-settings-general` registers its own entry as the `settings.open`
+     * shortcut command, so invoking it runs the very same code path the account
+     * menu's 设置 row uses. It keeps working when the user rebinds a key, and the
+     * desktop runtime's native keyboard handler, which swallows synthetic key
+     * events, is bypassed entirely.
+     *
+     * @param ctx - plugin context, used to reach the shortcuts service.
+     */
+    function openSettings(ctx) {
+      try {
+        const shortcuts = ctx !== null && typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined
+        const registry = shortcuts?.registry
+        if (registry !== undefined && typeof registry.invoke === 'function') {
+          registry.invoke('settings.open', { region: 'page', modal: null, target: null, source: 'menu' })
+          return
+        }
+      } catch (_error) { /* fall through to the account-menu route */ }
+      const launcher = document.querySelector('button[aria-haspopup=menu]')
+      if (launcher === null) return
+      launcher.click()
+      window.setTimeout(() => {
+        const rows = Array.from(document.querySelectorAll('[role=menuitem], [role=option]'))
+        const row = rows.find((node) => /^(设置|Settings)/.test((node.textContent ?? '').trim()))
+        if (row !== undefined) row.click()
+      }, 80)
+    }
+
+    /** Footer entry that opens the settings dialog directly. */
+    function SettingsButton() {
+      const t = useT()
+      return h('button', {
+        style: S.entry,
+        title: t('settingsTitle'),
+        type: 'button',
+        onClick: () => { openSettings(pluginCtx) },
+      },
+        h('span', { 'aria-hidden': 'true' }, '⚙'),
+        h('span', null, t('settingsEntry')),
+      )
+    }
+
     function Panel() {
       const isOpen = useOpen()
       const t = useT()
@@ -599,6 +647,9 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Plugin context captured by apply(), needed by the Settings entry. */
+    let pluginCtx = null
+
     /** The translator bound to this plugin's dictionary, injected by apply(). */
     let translate = (key) => key
     function useT() {
@@ -610,10 +661,15 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), '@local/credit-hud: dictionaries')
         translate = ctx.locale.bind(NS)
+        pluginCtx = ctx
 
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action', id: 'credit-hud', order: 4,
         }, FooterButton))
+        // A second footer entry: Settings in one click instead of two.
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action', id: 'credit-hud-settings', order: 3,
+        }, SettingsButton))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay', id: 'credit-hud-panel', order: 101,
         }, Panel))
