@@ -58,13 +58,13 @@
 - 新增 `lastUserContent(store, order)`：取代 `lastUserText`，返回最后一条 user/steering 节点的 `{ text, images, files }`；纯附件消息视为可重试。
 - `doRetry()` 改为 async 编排：守卫 → 读附件 → `createDrafts` → `addAttachments` → `setDraft`；恢复期间 `restoreBusy` 忙碌态禁用按钮防重复；sessionId + ref guard 丢弃过期异步结果。
 - `restoreAttachments()`：图片走 `session.readAttachment`，文件走新增 Host 路由；单个失败跳过并计数，不阻断整体。
-- 注入面：slot `inject` 增加 `conversation` / `sessions`（通过 apply ctx 注入 `ctx.get(...)`），供组件读取。
+- 注入面：slot `inject` 增加 `conversation` / `sessions`（通过 apply ctx 注入 `ctx.get(...)`），供组件读取。会话 id 从 dock 的 owner props `InputZone { session, input }` 取 `session.sessionId`（同时兼容直接的 `sessionId` prop）。
 - `hasRetryable` 改为「有文字或有附件」；tooltip 文案更新为含附件说明（zh/en）。
 
 ### 5.2 `index.js`（Host 半）
 - 新增路由常量 `ATTACHMENT_PATH = '/composer-buttons/attachment-bytes'`。
 - `apply` 的 `inject` 增加 `attachments`：`ctx.get('attachments')`。
-- 注册 `POST` 路由：连接信任闸 → 校验 body 中 `ref.attachmentId` 为非空字符串 → `ctx.attachments.readFileStream(ref)` 读字节 → base64 返回 `{ data, name, bytes }`；单文件体积上限（默认 200MB）与读取超时；非法引用/超限返回明确错误码。不接受任意路径，仅接受不透明 attachmentId，防路径穿越。
+- 注册 `POST` 路由：连接信任闸 → 校验 body 中 `ref.attachmentId` 为非空字符串、`ref.bytes` 为合法非负整数（DSH 会按它校验存储对象完整性）→ `ctx.attachments.readFileStream(ref)` 流式读字节并逐块校验上限 → base64 返回 `{ data, name, bytes }`；单文件体积上限 **50MB**（base64+JSON 往返内存代价约为原始字节 4 倍，明显低于 DSH 的 200MB 存储上限）与 30s 读取超时；非法引用/超限返回明确错误码。不接受任意路径，仅接受不透明 attachmentId，防路径穿越。
 
 ### 5.3 配置 / 文档
 - `cordis.patch.yml`：无 schema 字段变化（按钮开关不变）。
@@ -83,7 +83,9 @@
 | 全部附件失败 | 文字仍填入，提示「附件恢复失败，请手动重新添加」 |
 | 重复点击 | `restoreBusy` 忙碌态禁用按钮 |
 | 会话切换/卸载 | sessionId + alive ref guard 丢弃过期异步结果，避免串会话 |
-| 体积超限 | Host 路由设上限（默认 200MB），返回明确错误码 |
+| 体积超限 | Host 路由设上限 **50MB**，流式读取逐块校验，返回明确错误码 |
+| `addAttachments` 返回 false | 视为注册失败，给出非阻断提示，文字仍填入（DSH 在 composer 冻结时返回 false，不能当成成功） |
+| subagent 会话 | `uploadImages` 按 `session.getSnapshot().subagent === null` 派生：subagent 图片走内联、不走 Host 上传（与 DSH 自身调用点一致） |
 | 安全 | Host 路由挂连接信任闸，仅收不透明 attachmentId，不接受路径 |
 
 ## 7. 测试与验证

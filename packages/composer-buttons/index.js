@@ -21,8 +21,9 @@ import z from '@deepseek-ai/schemastery'
 export const REWRITE_PATH = '/composer-buttons/rewrite'
 export const RESTART_PATH = '/composer-buttons/restart'
 export const REPORT_PATH = '/composer-buttons/report'
+export const ATTACHMENT_PATH = '/composer-buttons/attachment-bytes'
 
-export const inject = ['webServer', 'connection', 'llm']
+export const inject = ['webServer', 'connection', 'llm', 'attachments']
 
 /** Defaults, also used when the row omits them. */
 const DEFAULT_EXE_PATH = 'D:\\Program Files\\DHS\\DeepSeek Harness.exe'
@@ -31,6 +32,13 @@ const DEFAULT_TIMEOUT_MS = 45000
 const DEFAULT_MAX_OUTPUT_TOKENS = 1500
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_PROMPT_CHARS = 12000
+/**
+ * Upper bound for one restored file attachment (bytes). The bytes travel back
+ * as base64 inside a JSON response, which peaks at ~4x the raw size in memory
+ * (raw chunks + base64 + JSON string), so this cap is deliberately lower than
+ * the Host's 200 MB store limit.
+ */
+const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 
 /**
  * The config schema Cordis validates the row against. Declared with the
@@ -136,6 +144,30 @@ function parseRoute(route) {
     model,
     ...(typeof reasoningEffort === 'string' && reasoningEffort !== '' ? { reasoningEffort } : {}),
   }
+}
+
+/**
+ * Parse one attachment-bytes request body. Accepts only a durable, opaque file
+ * reference: `{ ref: { attachmentId, name?, bytes? } }`. No filesystem path is
+ * ever accepted from the wire.
+ * @returns the normalized ref, or null when malformed.
+ */
+function parseAttachmentBody(text) {
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const ref = parsed.ref
+  if (typeof ref !== 'object' || ref === null) return null
+  if (typeof ref.attachmentId !== 'string' || ref.attachmentId.trim() === '') return null
+  const name = typeof ref.name === 'string' && ref.name !== '' ? ref.name.slice(0, 255) : 'attachment'
+  // DSH verifies ref.bytes against the stored object; a missing/invalid value
+  // would fail integrity and silently skip the attachment. Require it up front.
+  if (!Number.isSafeInteger(ref.bytes) || ref.bytes < 0) return null
+  return { attachmentId: ref.attachmentId, name, bytes: ref.bytes }
 }
 
 /** Parse one polish body; null when malformed. */
@@ -455,6 +487,85 @@ export function apply(ctx, config) {
       } catch { /* socket gone */ }
     }),
   }), 'composer-buttons: POST restart')
+
+  // Restore a durable file attachment's bytes so the browser can rebuild a
+  // File draft on retry. Behind the same connection trust fence; accepts only
+  // an opaque attachmentId, never a path. Streamed with a hard byte cap.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: ATTACHMENT_PATH,
+    handler: (req, res) => (async () => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      const essence = String(req.headers['content-type']).split(';', 1)[0]?.trim().toLowerCase()
+      if (essence !== 'application/json') {
+        sendJson(res, 415, { code: 'unsupported-media-type', message: 'content-type must be application/json' })
+        return
+      }
+      const text = await readBoundedBody(req)
+      if (text === null) {
+        sendJson(res, 413, { code: 'payload-too-large', message: 'request body is too large' })
+        return
+      }
+      const ref = parseAttachmentBody(text)
+      if (ref === null) {
+        sendJson(res, 400, { code: 'bad-request', message: 'body must carry a durable file reference' })
+        return
+      }
+      if (ref.bytes > MAX_ATTACHMENT_BYTES) {
+        sendJson(res, 413, { code: 'attachment-too-large', message: 'attachment exceeds the size limit' })
+        return
+      }
+      const attachments = ctx.get('attachments')
+      if (typeof attachments?.readFileStream !== 'function') {
+        sendJson(res, 502, { code: 'no-attachment-store', message: 'the Host attachment store is unavailable' })
+        return
+      }
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(new Error('timeout')), 30000)
+      try {
+        const chunks = []
+        let size = 0
+        for await (const chunk of attachments.readFileStream(
+          { attachmentId: ref.attachmentId, name: ref.name, bytes: ref.bytes },
+          controller.signal,
+        )) {
+          size += chunk.length
+          if (size > MAX_ATTACHMENT_BYTES) {
+            sendJson(res, 413, { code: 'attachment-too-large', message: 'attachment exceeds the size limit' })
+            return
+          }
+          chunks.push(Buffer.from(chunk))
+        }
+        const data = Buffer.concat(chunks).toString('base64')
+        logLine('attachment-bytes-ok', { bytes: size })
+        sendJson(res, 200, { data, name: ref.name, bytes: size })
+      } catch (error) {
+        const aborted = controller.signal.aborted
+        logLine('attachment-bytes-failed', {
+          aborted,
+          message: String(error?.message ?? error).slice(0, 300),
+        })
+        sendJson(res, aborted ? 504 : 502, {
+          code: aborted ? 'timeout' : 'attachment-read-failed',
+          message: aborted ? 'attachment read timed out' : String(error?.message ?? error).slice(0, 300),
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+    })().catch((error) => {
+      logLine('attachment-route-threw', { message: String(error?.message ?? error).slice(0, 300) })
+      try {
+        if (res.headersSent) res.destroy()
+        else sendJson(res, 500, { code: 'internal-error', message: String(error?.message ?? error).slice(0, 300) })
+      } catch { /* socket gone */ }
+    }),
+  }), 'composer-buttons: POST attachment-bytes')
 
   // Diagnostics mirror (same shape as prompt-polish's report route).
   ctx.effect(() => ctx.webServer.register({

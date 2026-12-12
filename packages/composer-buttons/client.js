@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
     const REWRITE_PATH = '/composer-buttons/rewrite'
     const RESTART_PATH = '/composer-buttons/restart'
     const REPORT_PATH = '/composer-buttons/report'
+    const ATTACHMENT_PATH = '/composer-buttons/attachment-bytes'
 
     const MAX_PROMPT_CHARS = 12000
     const UNDO_MS = 8000
@@ -50,10 +51,13 @@ window.__ModuleLoader__.load({
         refresh: '刷新', refreshHint: '刷新 DSH 页面（相当于浏览器 F5，会话历史不丢）',
         restart: '重启', restartHint: '完全重启 DSH 应用（进行中的回复会中断，会话历史不丢）',
         goOn: '继续', goOnHint: '在输入框填入「继续执行」并立即发送，作为一条新消息（不会重跑上一轮）',
-        retry: '重试', retryHint: '把本会话最后一次发送的用户消息放回输入框（仅填入，不自动发送）',
+        retry: '重试', retryHint: '把本会话最后一次发送的用户消息（含图片/附件）放回输入框（仅填入，不自动发送）',
         hintDraftNotEmpty: '输入框已有内容，未覆盖',
         hintBusy: '正在发送或处理中，稍后再试',
+        hintRetryBusy: '正在恢复附件，请稍候',
         hintNoMessage: '本会话还没有可重试的用户消息',
+        hintAttachmentsPartial: '部分附件恢复失败，请手动重新添加',
+        hintAttachmentsFailed: '附件恢复失败，文字已填入，请手动重新添加附件',
         confirmTitle: '完全重启 DSH？',
         confirmBody: '将关闭 DSH 并在几秒后自动重新启动，本页面会在重启完成后自动刷新到新实例。进行中的回复会中断；会话历史保存在磁盘上，不会丢失。',
         confirmGo: '重启', confirmCancel: '取消',
@@ -73,7 +77,7 @@ window.__ModuleLoader__.load({
         btnGoOn: '继续',
         btnGoOnDesc: '在输入框填入「继续执行」并立即发送，作为一条新消息追加到当前对话（不会重跑上一轮，也不回滚上下文）。输入框已有内容时不覆盖，只提示。',
         btnRetry: '重试',
-        btnRetryDesc: '把本会话最后一次发送的用户消息放回输入框，仅填入不自动发送，确认后再手动发送。输入框已有内容时不覆盖，只提示。',
+        btnRetryDesc: '把本会话最后一次发送的用户消息连同图片/附件放回输入框，仅填入不自动发送，确认后再手动发送。输入框已有内容时不覆盖，只提示。',
         btnRefreshDesc: '立即重载 DSH 页面，效果等同浏览器 F5；会话历史不丢。',
         btnRestartDesc: '完全重启 DSH 桌面应用：关闭进程树并自动重新拉起。进行中的回复会中断，会话历史不丢。',
         noteLabel: '自定义说明（追加到悬停提示，可留空）',
@@ -94,10 +98,13 @@ window.__ModuleLoader__.load({
         refresh: 'Refresh', refreshHint: 'Reload the DSH page (like browser F5; history survives)',
         restart: 'Restart', restartHint: 'Fully restart the DSH app (running replies abort; history survives)',
         goOn: 'Continue', goOnHint: 'Fill the composer with "继续执行" and send it now as a new message (does not rerun the previous turn)',
-        retry: 'Retry', retryHint: "Put this session's last user message back into the composer (fill only; never sends)",
+        retry: 'Retry', retryHint: "Put this session's last user message (with images/files) back into the composer (fill only; never sends)",
         hintDraftNotEmpty: 'The composer already has text; nothing was overwritten',
         hintBusy: 'A submission is in flight; try again in a moment',
+        hintRetryBusy: 'Restoring attachments; please wait',
         hintNoMessage: 'This session has no user message to retry yet',
+        hintAttachmentsPartial: 'Some attachments could not be restored; please re-add them manually',
+        hintAttachmentsFailed: 'Attachment restore failed; text was filled in — please re-add attachments manually',
         confirmTitle: 'Fully restart DSH?',
         confirmBody: 'DSH will close and reopen in a few seconds; this page refreshes itself onto the new instance. Running replies abort; conversation history is stored on disk and survives.',
         confirmGo: 'Restart', confirmCancel: 'Cancel',
@@ -117,7 +124,7 @@ window.__ModuleLoader__.load({
         btnGoOn: 'Continue',
         btnGoOnDesc: 'Fill the composer with "继续执行" and send it immediately as a new message appended to the conversation (it does not rerun the previous turn or roll back context). A non-empty draft is never overwritten; the button only reports that.',
         btnRetry: 'Retry',
-        btnRetryDesc: "Put this session's last user message back into the composer. Fill only — never sends; you send it yourself. A non-empty draft is never overwritten.",
+        btnRetryDesc: "Put this session's last user message together with its images/files back into the composer. Fill only — never sends; you send it yourself. A non-empty draft is never overwritten.",
         btnRefreshDesc: 'Reload the DSH page immediately, like browser F5; history survives.',
         btnRestartDesc: 'Fully restart the DSH desktop app: kill the process tree and relaunch. Running replies abort; history survives.',
         noteLabel: 'Custom note (appended to the tooltip; may be empty)',
@@ -355,6 +362,94 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Decode a base64 string into a Uint8Array without deprecated atob on Node-ish stubs. */
+    function base64ToBytes(base64) {
+      if (typeof atob === 'function') {
+        const binary = atob(base64)
+        const out = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i)
+        return out
+      }
+      // Fallback for environments without atob (offline tests): Buffer.
+      if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(base64, 'base64'))
+      throw new Error('no base64 decoder available')
+    }
+
+    /** Infer an image MIME from a filename; used only for durable file refs. */
+    function mimeFromName(name) {
+      const ext = String(name || '').toLowerCase().split('.').pop()
+      const map = {
+        png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+        gif: 'image/gif', svg: 'image/svg+xml', pdf: 'application/pdf',
+        txt: 'text/plain', md: 'text/markdown', csv: 'text/csv',
+        json: 'application/json', zip: 'application/zip',
+      }
+      return map[ext] ?? 'application/octet-stream'
+    }
+
+    /**
+     * Read one durable image's bytes through the session's gateway-authorized
+     * readAttachment, then rebuild a browser File. Image refs carry a verified
+     * mediaType, so no filename sniffing is needed.
+     */
+    async function imageToFile(session, ref) {
+      const result = await session.readAttachment({
+        attachmentId: ref.attachmentId,
+        mediaType: ref.mediaType ?? 'image/png',
+        bytes: ref.bytes ?? 0,
+        width: ref.width ?? 0,
+        height: ref.height ?? 0,
+        ...(ref.name === undefined ? {} : { name: ref.name }),
+      })
+      const value = result?.ok === true ? result.value : result
+      const data = value?.data
+      if (typeof data === 'string') {
+        return new File([base64ToBytes(data)], ref.name ?? 'image', { type: ref.mediaType ?? 'image/png' })
+      }
+      if (data instanceof Uint8Array || ArrayBuffer.isView(data)) {
+        return new File([data], ref.name ?? 'image', { type: ref.mediaType ?? 'image/png' })
+      }
+      throw new Error('image bytes unavailable')
+    }
+
+    /**
+     * Read one durable file's bytes through the Host route, then rebuild a File.
+     * Never sends a filesystem path — only the opaque attachment reference.
+     */
+    async function fileToFile(ref) {
+      const response = await fetch(ATTACHMENT_PATH, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ref }),
+      })
+      const raw = await response.text().catch(() => '')
+      let body
+      try { body = raw === '' ? undefined : JSON.parse(raw) } catch { /* non-JSON */ }
+      if (!response.ok) throw new Error(body?.message || `HTTP ${response.status}`)
+      if (typeof body?.data !== 'string') throw new Error('file bytes unavailable')
+      return new File([base64ToBytes(body.data)], ref.name ?? body.name ?? 'attachment', {
+        type: mimeFromName(ref.name ?? body.name),
+      })
+    }
+
+    /**
+     * Restore every attachment of one user message into browser Files.
+     * Each attachment is independent: one failure never blocks the others.
+     * @returns `{ files, failed }` — rebuilt Files in message order and a
+     *   failure count for the non-blocking notice.
+     */
+    async function restoreFiles(session, content) {
+      const files = []
+      let failed = 0
+      for (const ref of content.images) {
+        try { files.push(await imageToFile(session, ref)) } catch { failed += 1 }
+      }
+      for (const ref of content.files) {
+        try { files.push(await fileToFile(ref)) } catch { failed += 1 }
+      }
+      return { files, failed }
+    }
+
     /** The session's selected model, read through the keyed projection hook. */
     function routeOf(projection) {
       const value = projection?.modelSelection ?? projection
@@ -366,42 +461,69 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Plain text of one user message row: its `text` content blocks joined.
-     * Images, files and unknown blocks are ignored — the composer cannot carry
-     * them back from a transcript projection.
+     * Parse one user message row's content blocks into retry content.
+     * Text blocks are joined; image/file blocks keep their durable attachment
+     * reference so retry can read the bytes back and rebuild a draft File.
+     * @returns `{ text, images, files }` in block order (`images`/`files` are
+     *   ordered among themselves, matching the message's attachment order).
      */
-    function userTextOf(node) {
+    function userContentOf(node) {
       const content = node?.data?.content
-      if (!Array.isArray(content)) return ''
+      const result = { text: '', images: [], files: [] }
+      if (!Array.isArray(content)) return result
       const parts = []
       for (const block of content) {
-        if (block?.type === 'text' && typeof block.text === 'string' && block.text !== '') parts.push(block.text)
+        if (block?.type === 'text' && typeof block.text === 'string' && block.text !== '') {
+          parts.push(block.text)
+          continue
+        }
+        if (block?.type === 'image' && typeof block.attachment?.attachmentId === 'string') {
+          const a = block.attachment
+          result.images.push({
+            attachmentId: a.attachmentId,
+            mediaType: typeof a.mediaType === 'string' ? a.mediaType : undefined,
+            name: typeof a.name === 'string' ? a.name : undefined,
+            bytes: Number.isFinite(a.bytes) ? a.bytes : undefined,
+            width: Number.isFinite(a.width) ? a.width : undefined,
+            height: Number.isFinite(a.height) ? a.height : undefined,
+          })
+          continue
+        }
+        if (block?.type === 'file' && typeof block.attachment?.attachmentId === 'string') {
+          const a = block.attachment
+          result.files.push({
+            attachmentId: a.attachmentId,
+            name: typeof a.name === 'string' ? a.name : undefined,
+            bytes: Number.isFinite(a.bytes) ? a.bytes : undefined,
+          })
+        }
       }
-      return parts.join('')
+      result.text = parts.join('')
+      return result
     }
 
     /**
-     * The LAST user-authored message of the loaded transcript.
-     *
-     * Order comes from `snapshot.order` (the publication order Chat renders),
-     * so this stays correct without relying on array identity. Steering rows
-     * count as user-authored: they are messages the user really sent.
+     * The LAST user-authored message of the loaded transcript that carries
+     * retryable content (text OR attachments). Order comes from
+     * `snapshot.order` (the publication order Chat renders), so this stays
+     * correct without relying on array identity. Steering rows count as
+     * user-authored: they are messages the user really sent.
      * @param store - `snapshot.nodes`, the identity-stable keyed reader.
      * @param order - `snapshot.order`, the published row keys in render order.
-     * @returns the joined text, or an empty string when none is loaded.
+     * @returns the parsed content, or undefined when no retryable message exists.
      */
-    function lastUserText(store, order) {
-      if (store === undefined || typeof store.get !== 'function') return ''
+    function lastUserContent(store, order) {
+      if (store === undefined || typeof store.get !== 'function') return undefined
       const keys = Array.isArray(order) ? order : []
       for (let index = keys.length - 1; index >= 0; index -= 1) {
         const key = keys[index]
         if (typeof key !== 'string') continue
         const node = store.get(key)
         if (node?.kind !== 'user' && node?.kind !== 'steering') continue
-        const text = userTextOf(node)
-        if (text.trim() !== '') return text
+        const content = userContentOf(node)
+        if (content.text.trim() !== '' || content.images.length > 0 || content.files.length > 0) return content
       }
-      return ''
+      return undefined
     }
 
     /**
@@ -689,7 +811,13 @@ window.__ModuleLoader__.load({
     /* ---------------- composer row ---------------- */
 
     function ComposerButtons(props) {
-      const { useInput, inputActions, useProjection, useChat, t: slotT, form } = props
+      const {
+        useInput, inputActions, useProjection, useChat, t: slotT, form,
+        conversation, sessions, sessionId: sessionIdProp, session: sessionSnapshot,
+      } = props
+      // `conversation.input.dock` owner props are InputZone `{ session, input }`;
+      // some hosts also pass a bare `sessionId`. Accept either.
+      const sessionId = sessionIdProp ?? sessionSnapshot?.sessionId
       const t = slotT || ((key) => (dictionaries.zh[key] ?? key))
 
       // Button switches from the plugin's own config form, delivered through
@@ -721,6 +849,7 @@ window.__ModuleLoader__.load({
         : undefined
 
       const [busy, setBusy] = useState(undefined)
+      const [restoreBusy, setRestoreBusy] = useState(false)
       const [undoable, setUndoable] = useState(undefined)
       const [errorText, setErrorText] = useState(undefined)
       const [restartOpen, setRestartOpen] = useState(false)
@@ -730,8 +859,17 @@ window.__ModuleLoader__.load({
       const pendingClick = useRef(undefined)
       const inFlight = useRef(undefined)
       const undoExpiry = useRef(undefined)
+      const alive = useRef(true)
+      const retrySession = useRef(sessionId)
+
+      useEffect(() => {
+        alive.current = true
+        retrySession.current = sessionId
+        return () => { alive.current = false }
+      }, [sessionId])
 
       useEffect(() => () => {
+        alive.current = false
         if (pendingClick.current !== undefined) clearTimeout(pendingClick.current)
         if (undoExpiry.current !== undefined) clearTimeout(undoExpiry.current)
         inFlight.current?.abort()
@@ -836,26 +974,86 @@ window.__ModuleLoader__.load({
       }, [draftIsEmpty, inputActions, phase, t])
 
       /**
-       * 【重试】Put the last user message back into the composer. Fill only —
-       * sending stays the user's decision.
+       * 【重试】Put the last user message — text AND attachments — back into
+       * the composer. Fill only; sending stays the user's decision. Attachment
+       * bytes are read back from durable refs and rebuilt as browser Files,
+       * then registered through the conversation draft-attachment pipeline.
        */
-      const doRetry = useCallback(() => {
-        if (inputActions === undefined) return
+      const doRetry = useCallback(async () => {
+        if (inputActions === undefined || restoreBusy) return
         if (!draftIsEmpty) {
           setErrorText(t('hintDraftNotEmpty'))
           return
         }
-        const text = lastUserText(chatStore, transcriptOrder)
-        if (text === '') {
+        const content = lastUserContent(chatStore, transcriptOrder)
+        if (content === undefined) {
           setErrorText(t('hintNoMessage'))
           return
         }
+        const attachmentCount = content.images.length + content.files.length
+        if (attachmentCount === 0) {
+          // Fast path: no async work, exactly the old behavior.
+          setErrorText(undefined)
+          inputActions.setDraft(content.text)
+          return
+        }
+
+        const expectedSession = retrySession.current
+        setRestoreBusy(true)
         setErrorText(undefined)
-        inputActions.setDraft(text)
-      }, [chatStore, draftIsEmpty, inputActions, t, transcriptOrder])
+        try {
+          // Resolve the session object for gateway-authorized image reads.
+          let session
+          try {
+            const binding = typeof sessions?.binding === 'function' ? sessions.binding(expectedSession) : undefined
+            session = binding?.session
+          } catch { /* session may have been released */ }
+
+          const { files, failed } = await restoreFiles(session, content)
+          // Discard stale results after a session switch or unmount.
+          if (!alive.current || retrySession.current !== expectedSession) return
+
+          let added = false
+          if (files.length > 0 && typeof conversation?.createDrafts === 'function'
+              && typeof inputActions.addAttachments === 'function') {
+            try {
+              // DSH computes `ordinary = session.subagent === null` and passes
+              // it as `uploadImages`: a subagent continuation sends images
+              // inline instead of staging a Host upload. Mirror that here.
+              let uploadImages = true
+              try {
+                const subagent = session?.getSnapshot?.().subagent
+                if (subagent !== undefined) uploadImages = subagent === null
+              } catch { /* keep the safe default */ }
+              const drafts = conversation.createDrafts(expectedSession, files, uploadImages)
+              const ids = (drafts ?? []).map(draft => draft.id).filter(id => typeof id === 'string')
+              if (ids.length > 0) added = inputActions.addAttachments(ids) === true
+            } catch (error) {
+              report({ stage: 'retry-create-drafts-failed', message: String(error?.message ?? error).slice(0, 200) })
+            }
+          }
+
+          // Text is always restored, even if every attachment failed.
+          inputActions.setDraft(content.text)
+          if (failed > 0 || (files.length > 0 && !added)) {
+            setErrorText(failed === attachmentCount
+              ? t('hintAttachmentsFailed')
+              : t('hintAttachmentsPartial'))
+          }
+        } catch (error) {
+          report({ stage: 'retry-failed', message: String(error?.message ?? error).slice(0, 200) })
+          // Last-resort: at least put the text back.
+          if (alive.current && retrySession.current === expectedSession) {
+            inputActions.setDraft(content.text)
+            setErrorText(t('hintAttachmentsFailed'))
+          }
+        } finally {
+          if (alive.current) setRestoreBusy(false)
+        }
+      }, [chatStore, conversation, draftIsEmpty, inputActions, restoreBusy, sessions, t, transcriptOrder])
 
       const hasRetryable = useMemo(
-        () => lastUserText(chatStore, transcriptOrder) !== '',
+        () => lastUserContent(chatStore, transcriptOrder) !== undefined,
         [chatStore, transcriptOrder],
       )
 
@@ -888,7 +1086,7 @@ window.__ModuleLoader__.load({
       const restartNote = buttons.restart?.note || ''
       const polishTip = t('hintLight') + (polishNote ? '\n' + polishNote : '')
       const goOnTip = t('goOnHint') + (goOnNote ? '\n' + goOnNote : '')
-      const retryTip = (hasRetryable ? t('retryHint') : t('hintNoMessage')) + (retryNote ? '\n' + retryNote : '')
+      const retryTip = (restoreBusy ? t('hintRetryBusy') : hasRetryable ? t('retryHint') : t('hintNoMessage')) + (retryNote ? '\n' + retryNote : '')
       const refreshTip = t('refreshHint') + (refreshNote ? '\n' + refreshNote : '')
       const restartTip = t('restartHint') + (restartNote ? '\n' + restartNote : '')
 
@@ -923,7 +1121,7 @@ window.__ModuleLoader__.load({
           className: 'composer-buttons-button',
           style: S.button,
           onClick: doRetry,
-          disabled: !hasRetryable || frozen,
+          disabled: !hasRetryable || frozen || restoreBusy,
           title: retryTip,
         }, '↺ ' + t('retry')) : null,
         refresh: buttons.refresh?.visible ? h('button', {
@@ -1001,7 +1199,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'configForms'],
+      inject: ['slots', 'locale', 'configForms', 'conversation', 'sessions'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, dictionaries), '@local/composer-buttons: dictionaries')
 
@@ -1009,7 +1207,17 @@ window.__ModuleLoader__.load({
         const form = (() => {
           try { return ctx.configForms.get(SETTINGS_NS) } catch { return undefined }
         })()
-        const withForm = (inject) => () => ({ t: ctx.locale.bind(NS), form, ...inject?.() })
+        // Services used by Retry to rebuild attachments. Optional: without
+        // them Retry still restores text (the 0.2.6 behavior).
+        const conversation = (() => {
+          try { return ctx.get('conversation') } catch { return undefined }
+        })()
+        const sessions = (() => {
+          try { return ctx.get('sessions') } catch { return undefined }
+        })()
+        const withForm = (inject) => () => ({
+          t: ctx.locale.bind(NS), form, conversation, sessions, ...inject?.(),
+        })
 
         ctx.effect(() => ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
           name: 'conversation.input.dock',

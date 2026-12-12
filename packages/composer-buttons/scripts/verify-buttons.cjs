@@ -25,9 +25,26 @@ const fakeWindow = {
   location: { reload() {} },
 }
 global.window = fakeWindow
+// Attachment-bytes fetch returns a deterministic base64 payload; other routes
+// keep the old no-op behavior.
+const FETCH_RESPONSES = new Map()
 global.fetch = async (url, init) => {
   reported.push({ url: String(url), body: init && init.body })
+  if (FETCH_RESPONSES.has(String(url))) return FETCH_RESPONSES.get(String(url))
   return { ok: true, status: 200, text: async () => '', json: async () => ({}) }
+}
+// Minimal browser globals used by the attachment-restore path.
+if (typeof global.atob !== 'function') {
+  global.atob = (b64) => Buffer.from(b64, 'base64').toString('binary')
+}
+if (typeof global.File === 'undefined') {
+  global.File = class File {
+    constructor(parts, name, opts) {
+      this.parts = parts
+      this.name = name
+      this.type = (opts && opts.type) || ''
+    }
+  }
 }
 
 /* ---- minimal React stub: enough for a re-rendering mount ---- *
@@ -143,9 +160,12 @@ if (typeof mod.apply !== 'function') throw new Error('factory returned no apply'
 
 /* ---- collect the component the dock registration owns ---- */
 let dockEntry
+// Services resolved by apply(ctx) via ctx.get(). Tests can override these.
+const SERVICES = { conversation: undefined, sessions: undefined }
 const ctx = {
   locale: { register: () => {}, bind: () => key => key },
   configForms: { get: () => undefined, whileServed: () => () => {} },
+  get: name => SERVICES[name],
   slots: {
     inject: (name, register) => { register(); return () => {} },
     register: (def, component) => {
@@ -166,6 +186,7 @@ const SettingsCard = (() => {
   let card
   const ctx2 = {
     locale: { register: () => {}, bind: () => key => key },
+    get: name => SERVICES[name],
     // whileServed must invoke its callback: the settings section registers
     // inside it, so a no-op stub would never expose the card.
     configForms: { get: () => undefined, whileServed: (_ns, callback) => callback() },
@@ -243,6 +264,9 @@ function render({ draft = '', phase = 'plain', nodes = {}, order = [], config })
   const props = {
     useInput, inputActions: actions, useProjection, useChat, t: key => key,
     form: config === undefined ? undefined : makeForm(config),
+    conversation: SERVICES.conversation,
+    sessions: SERVICES.sessions,
+    sessionId: 's-test',
   }
   return { tree: mount(() => ComposerButtons(props)), actions }
 }
@@ -251,6 +275,22 @@ const userNode = (text, messageId) => ({
   kind: 'user',
   data: { messageId, content: [{ type: 'text', text }] },
 })
+
+/** A user node carrying text plus image/file attachment blocks. */
+const userNodeWithAttachments = (text, messageId, attachments) => ({
+  kind: 'user',
+  data: {
+    messageId,
+    content: [
+      { type: 'text', text },
+      ...attachments.map(att => ({ type: att.type, attachment: att.ref })),
+    ],
+  },
+})
+const imageRef = (id, mediaType = 'image/png') => ({
+  attachmentId: id, mediaType, bytes: 4, width: 1, height: 1, name: id + '.png',
+})
+const fileRef = (id, name) => ({ attachmentId: id, bytes: 4, name })
 
 const results = []
 function check(name, condition, detail) {
@@ -332,6 +372,141 @@ function refusalChecks() {
     buttons(tree).find(b => labelOf(b).includes('retry')).props.onClick()
     check('retry refuses a non-empty draft', actions.written.length === 0, JSON.stringify(actions.written))
   }
+  void attachmentChecks().catch(error => {
+    check('attachment checks did not throw', false, String(error && error.message || error))
+    finish()
+  })
+}
+
+/* 6b. Retry restores attachments (images via session, files via Host route). */
+async function attachmentChecks() {
+  // Stub services: session.readAttachment returns base64 bytes; conversation
+  // createDrafts records the rebuilt Files; inputActions.addAttachments records ids.
+  const created = []
+  const added = []
+  SERVICES.sessions = {
+    binding: () => ({
+      session: {
+        readAttachment: async (ref) => ({
+          ok: true,
+          value: { attachment: ref, data: Buffer.from('IMG!').toString('base64') },
+        }),
+      },
+    }),
+  }
+  SERVICES.conversation = {
+    createDrafts: (sessionId, files, uploadImages) => {
+      created.push({ sessionId, files, uploadImages })
+      return files.map((file, i) => ({ id: 'draft-' + i, file }))
+    },
+  }
+  FETCH_RESPONSES.set('/composer-buttons/attachment-bytes', {
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ data: Buffer.from('FILE').toString('base64'), name: 'doc.txt', bytes: 4 }),
+  })
+
+  const node = userNodeWithAttachments('看图', 'm-att', [
+    { type: 'image', ref: imageRef('img1') },
+    { type: 'file', ref: fileRef('f1', 'doc.txt') },
+  ])
+
+  // Render directly with a fully stubbed actions object (addAttachments included).
+  const actions = {
+    written: [], submitted: 0, addedIds: undefined,
+    setDraft(text) { this.written.push(text) },
+    submit() { this.submitted += 1 },
+    addAttachments(ids) { this.addedIds = ids; return true },
+  }
+  const useInput = selector => selector({ draft: '', phase: 'plain', attachmentIds: [], queue: [] })
+  const useChat = selector => selector({ order: ['k1'], nodes: { get: k => (k === 'k1' ? node : undefined) } })
+  // The real slot passes owner props `InputZone { session, input }`, so derive
+  // the session id from `session.sessionId` (the bare form is also accepted).
+  const props = {
+    useInput, inputActions: actions, useProjection: () => undefined, useChat, t: key => key,
+    conversation: SERVICES.conversation, sessions: SERVICES.sessions,
+    session: { sessionId: 's-test' },
+  }
+  const tree = mount(() => ComposerButtons(props))
+  const retry = buttons(tree).find(b => labelOf(b).includes('retry'))
+  check('retry enabled for text+attachments', retry.props.disabled === false)
+  retry.props.onClick()
+  // Two awaits (session read + fetch) then state settle: a couple of ticks.
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+
+  check('retry restores text with attachments', actions.written[0] === '看图', JSON.stringify(actions.written))
+  check('retry rebuilds both attachments as Files', created.length === 1 && created[0].files.length === 2,
+    'created=' + created.length + ' files=' + (created[0] && created[0].files.length))
+  check('retry registers rebuilt ids', Array.isArray(actions.addedIds) && actions.addedIds.length === 2,
+    JSON.stringify(actions.addedIds))
+  check('retry with attachments never submits', actions.submitted === 0, 'submitted=' + actions.submitted)
+  const fileTypes = created[0] && created[0].files.map(f => f.type)
+  check('image uses its media type', fileTypes && fileTypes[0] === 'image/png', JSON.stringify(fileTypes))
+  check('file type inferred from name', fileTypes && fileTypes[1] === 'text/plain', JSON.stringify(fileTypes))
+
+  // Partial failure: file fetch fails, image still restored, text still filled.
+  created.length = 0
+  const actions2 = {
+    written: [], submitted: 0, addedIds: undefined,
+    setDraft(text) { this.written.push(text) }, submit() {}, addAttachments(ids) { this.addedIds = ids; return true },
+  }
+  FETCH_RESPONSES.set('/composer-buttons/attachment-bytes', { ok: false, status: 502, text: async () => '{}' })
+  const props2 = { ...props, inputActions: actions2 }
+  const tree2 = mount(() => ComposerButtons(props2))
+  buttons(tree2).find(b => labelOf(b).includes('retry')).props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  check('partial failure still fills text', actions2.written[0] === '看图', JSON.stringify(actions2.written))
+  check('partial failure keeps successful image', created.length === 1 && created[0].files.length === 1,
+    'files=' + (created[0] && created[0].files.length))
+
+  // addAttachments returning false (composer frozen) must be detected, not
+  // silently treated as success. Text-only fast path is unaffected; here the
+  // attachments restore succeeds but registration is refused.
+  created.length = 0
+  FETCH_RESPONSES.set('/composer-buttons/attachment-bytes', {
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ data: Buffer.from('FILE').toString('base64'), name: 'doc.txt', bytes: 4 }),
+  })
+  const actions3 = {
+    written: [], submitted: 0, addedIds: undefined,
+    setDraft(text) { this.written.push(text) }, submit() {},
+    addAttachments(ids) { this.addedIds = ids; return false },
+  }
+  const props3 = { ...props, inputActions: actions3 }
+  const tree3 = mount(() => ComposerButtons(props3))
+  buttons(tree3).find(b => labelOf(b).includes('retry')).props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  check('addAttachments false still fills text', actions3.written[0] === '看图', JSON.stringify(actions3.written))
+  check('addAttachments false still attempts registration', Array.isArray(actions3.addedIds) && actions3.addedIds.length === 2,
+    JSON.stringify(actions3.addedIds))
+
+  // All attachments fail → text fills + a clear failed notice.
+  created.length = 0
+  FETCH_RESPONSES.set('/composer-buttons/attachment-bytes', { ok: false, status: 502, text: async () => '{}' })
+  SERVICES.sessions = { binding: () => ({ session: { readAttachment: async () => ({ ok: false }) } }) }
+  const actions4 = {
+    written: [], submitted: 0, addedIds: undefined,
+    setDraft(text) { this.written.push(text) }, submit() {}, addAttachments(ids) { this.addedIds = ids; return true },
+  }
+  const props4 = { ...props, inputActions: actions4, sessions: SERVICES.sessions }
+  const tree4 = mount(() => ComposerButtons(props4))
+  buttons(tree4).find(b => labelOf(b).includes('retry')).props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  check('all-attachments-fail still fills text', actions4.written[0] === '看图', JSON.stringify(actions4.written))
+  check('all-attachments-fail registers no drafts', created.length === 0 && actions4.addedIds === undefined,
+    'created=' + created.length + ' added=' + JSON.stringify(actions4.addedIds))
+  // i18n completeness: the notice keys used by the failure paths exist in both locales.
+  const dictionaries = (() => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'client.js'), 'utf8')
+    return src
+  })()
+  check('failure notice keys defined in zh/en',
+    dictionaries.includes("hintAttachmentsFailed: '附件恢复失败") && dictionaries.includes("hintAttachmentsFailed: 'Attachment restore failed"),
+    'locale keys present')
+
   orderChecks()
 }
 

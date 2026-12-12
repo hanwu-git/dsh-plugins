@@ -1,5 +1,13 @@
 # 输入框按钮组 更新日志
 
+## 0.2.7 (2026-12-12) — 重试带回图片与附件
+- **【重试】现在同时恢复最后一次用户消息的文字 + 图片 + 文件**：读回持久附件的字节、在浏览器重建 `File`、经 `conversation.createDrafts` + `inputActions.addAttachments` 放回输入框，仍**只填入不自动发送**。无附件时走原快速路径，行为不变。
+- 图片走 `session.readAttachment(ref)`（网关授权读回）；普通文件新增 Host 路由 `POST /composer-buttons/attachment-bytes`，只接受不透明 `attachmentId` + 有效 `bytes`（不接受路径）、挂连接信任闸、单文件上限 50MB（base64 JSON 传输的内存代价，远低于 DSH 存储上限 200MB）、30s 超时，读字节用 `ctx.attachments.readFileStream` 流式读取并逐块校验上限。
+- 容错：单个附件失败跳过并计数、文字照常填入并给非阻断提示；全部失败时提示手动重新添加；恢复期间按钮禁用防重复点击；会话切换/卸载用 ref guard 丢弃过期异步结果。
+- `hasRetryable` 现在「有文字或有附件」即置为可用，纯附件消息也能重试；tooltip/设置说明同步更新（zh/en）。
+- 注入面新增 `conversation` / `sessions` 服务与 `@deepseek-ai/dsh-api-session-controller` 客户端依赖；服务不可用时图片无法恢复（文件仍走 Host 路由），始终保住文字。`uploadImages` 按会话是否 subagent 派生（subagent 图片走内联、不走上传）。
+- 验证：`scripts/verify-buttons.cjs` 扩到 **40 项**（新增 14 项附件恢复断言，含 addAttachments 返回 false、全失败、i18n 键）；新增 `scripts/verify-attachment-route.cjs` **14 项** Host 路由断言（信任闸真拦截且未读字节/GET 拒绝/非法引用/缺 bytes/超限声明与流式超限/读失败/正常返回）。
+
 ## 0.2.6 (2026-12-08) — 修复顺序调整后自动复原
 - **根因**：`order` 字段少了 `.volatile()`。DSH 的设置投影**只认 volatile 节点**（`dsh-settings/src/schema.ts` 的 `volatileForm()` 把 schema 过滤成只剩 volatile 字段），所以 `describe()` 从不返回 `order`，卡片每次渲染都读到 `undefined` 而回退默认顺序；`mutate()` 对非 volatile 路径直接抛 `Config field "order" is not volatile`。加 `.volatile()` 后，`volatileForm`/`projectForm`/`applyPathOp`/`isVolatilePath` 四道关卡全部放行。
 - **附带修掉两处会加重"复原"观感的问题**：

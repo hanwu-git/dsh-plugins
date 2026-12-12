@@ -9,7 +9,7 @@ can never share a line — merging is the only way).
 |---|---|---|
 | 润色提示词 | Single click: light polish. Double click: rewrite as a structured prompt. Uses the session's selected model. | None; Undo for 8 s after a change. |
 | ▶ 继续 | Fills `继续执行` into the composer and sends it immediately as a new message. | None. Refuses a non-empty draft. |
-| ↺ 重试 | Puts the session's **last user message** back into the composer. Fill only — never sends. | None. Disabled when the transcript has no user message; refuses a non-empty draft. |
+| ↺ 重试 | Puts the session's **last user message**, including images/files, back into the composer. Fill only — never sends. | None. Disabled when the transcript has no user message; refuses a non-empty draft. |
 | ⟳ 刷新 | `location.reload()` — instant page reload. | None. |
 | ⏻ 重启 | Fully restarts the DSH desktop app. | Yes — in-flight turns abort. |
 
@@ -28,9 +28,20 @@ standard `useChat` selector hook that ui-chat contributes
 (`ctx.uiSession.provide({ hooks: ['chat'], … })`). Retry selects two narrow
 values — `snapshot.nodes` (identity-stable keyed reader) and `snapshot.order` —
 so streamed tokens never re-render the button row, then walks `order` backwards
-for the last `user` / `steering` node and joins its `type: 'text'` content
-blocks. Images and files are not restored: the composer has no projection back
-to a transcript attachment.
+for the last `user` / `steering` node carrying text **or** attachments.
+
+For attachments it reads the durable references back: images via
+`session.readAttachment(ref)` (gateway-authorized), files via the Host route
+`POST /composer-buttons/attachment-bytes` (opaque `attachmentId` plus a valid
+`bytes`, behind the connection trust fence, 50 MB cap chosen for the base64/JSON
+round-trip, 30 s timeout). The bytes are rebuilt into browser `File` objects,
+registered with `conversation.createDrafts(...)` and
+`inputActions.addAttachments(ids)`, so the composer shows the restored image
+and file cards. Text is still filled with `setDraft`, and nothing is sent
+automatically. A failed attachment is skipped with a non-blocking notice; text
+is always restored. If the `conversation`/`sessions` services are unavailable,
+images cannot be restored (files still can, via the Host route); the button
+degrades to whatever attachments it can rebuild, never losing the text.
 
 ## Settings
 
@@ -81,6 +92,7 @@ helper** that outlives DSH:
 | `exePath` | `D:\Program Files\DHS\DeepSeek Harness.exe` | The executable the restart helper relaunches. |
 | `delayMs` | `3000` | Milliseconds between the kill and the relaunch (1000–30000). |
 | `order` | `['polish','goOn','retry','refresh','restart']` | Left-to-right button order; the settings card's ↑/↓ writes here. |
+| `(attachment route)` | `POST /composer-buttons/attachment-bytes` | Restores one durable file's bytes for Retry; opaque `attachmentId` only, 50 MB cap. |
 | `buttons.*.visible` | `true` | Per-button switch (settings card writes here). |
 | `buttons.*.note` | `''` | Per-button tooltip note (settings card writes here). |
 
