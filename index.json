@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.1",
-          "publishTimestamp": 1796782746,
+          "publishTimestamp": 1797058414,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "7ab6d0cbef70e30a6d77cf509ab864baabe9dc82",
+            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.5.0",
-          "publishTimestamp": 1796782746,
+          "publishTimestamp": 1797058414,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "7ab6d0cbef70e30a6d77cf509ab864baabe9dc82",
+            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1796782746,
+          "publishTimestamp": 1797058414,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "7ab6d0cbef70e30a6d77cf509ab864baabe9dc82",
+            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -131,16 +131,16 @@
         "directory": "packages/composer-buttons"
       },
       "dist-tags": {
-        "latest": "0.2.6"
+        "latest": "0.2.7"
       },
       "versions": [
         {
-          "version": "0.2.6",
-          "publishTimestamp": 1796782746,
+          "version": "0.2.7",
+          "publishTimestamp": 1797058414,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "7ab6d0cbef70e30a6d77cf509ab864baabe9dc82",
+            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.1",
-          "publishTimestamp": 1796782746,
+          "publishTimestamp": 1797058414,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "7ab6d0cbef70e30a6d77cf509ab864baabe9dc82",
+            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,12 +206,47 @@
       "versions": [
         {
           "version": "0.1.2",
-          "publishTimestamp": 1796782746,
+          "publishTimestamp": 1797058414,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "7ab6d0cbef70e30a6d77cf509ab864baabe9dc82",
+            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
             "path": "packages/tool-picker"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-0 <0.3.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@local/verify-new",
+      "title": {
+        "en": "Plugin verify-new",
+        "zh": "插件验新"
+      },
+      "description": {
+        "en": "Check whether the installed DSH plugins have newer versions, diff the version changes and changelog, decide whether to upgrade, and produce a Markdown verification report. Entry: the 验新 tab on the Settings → Plugins page; pick which plugins to check and the model channel for AI analysis.",
+        "zh": "检查当前已安装的 DSH 插件是否有新版本，对比版本差异与 CHANGELOG，给出是否建议升级的结论，并生成 Markdown 验新报告。入口在「设置 → 插件」页的「验新」标签页，支持自选参与检查的插件与 AI 分析所用的模型渠道。"
+      },
+      "icon": "icons/verify-new.svg",
+      "author": "hanwu-git",
+      "repository": {
+        "url": "https://github.com/hanwu-git/dsh-plugins",
+        "directory": "packages/verify-new"
+      },
+      "dist-tags": {
+        "latest": "0.3.0"
+      },
+      "versions": [
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1797058414,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/hanwu-git/dsh-plugins",
+            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "path": "packages/verify-new"
           },
           "engines": {
             "dsh": ">=0.2.2-0 <0.3.0"
