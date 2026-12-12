@@ -1,0 +1,7 @@
+- insert:
+    - id: verify-new
+      name: '@local/verify-new'
+      config:
+        cacheTtlMin: 60
+        requestDelayMs: 300
+        analyzeTimeoutMs: 120000

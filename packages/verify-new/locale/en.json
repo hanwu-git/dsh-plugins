@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Plugin verify-new",
+    "description": "Check whether the installed DSH plugins have newer versions, diff the version changes and changelog, decide whether to upgrade, and produce a Markdown verification report. Entry: the 验新 tab on the Settings → Plugins page; pick which plugins to check and the model channel for AI analysis.",
+    "detail": "docs/DETAIL.md"
+  }
+}

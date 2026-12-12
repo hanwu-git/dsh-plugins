@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "插件验新",
+    "description": "检查当前已安装的 DSH 插件是否有新版本，对比版本差异与 CHANGELOG，给出是否建议升级的结论，并生成 Markdown 验新报告。入口在「设置 → 插件」页的「验新」标签页，支持自选参与检查的插件与 AI 分析所用的模型渠道。",
+    "detail": "docs/DETAIL.md"
+  }
+}

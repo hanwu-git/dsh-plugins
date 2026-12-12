@@ -8,6 +8,12 @@ pnpm-debug.log*
 .dsh/
 *.dsh-local.*
 
+# 验新插件的报告产出（运行产物，每扫一次新增一份）
+reports/
+
+# 本地截图 / 素材（体积大，不入库）
+image/
+
 # 编辑器 / 系统
 .DS_Store
 Thumbs.db

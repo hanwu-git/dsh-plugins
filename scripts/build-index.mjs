@@ -42,6 +42,7 @@ const PLUGIN_DIRS = [
   'composer-buttons',
   'credit-hud',
   'tool-picker',
+  'verify-new',
 ]
 
 function gitHead() {
