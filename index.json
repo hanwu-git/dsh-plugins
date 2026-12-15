@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.1",
-          "publishTimestamp": 1797058414,
+          "publishTimestamp": 1797325651,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.5.0",
-          "publishTimestamp": 1797058414,
+          "publishTimestamp": 1797325651,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1797058414,
+          "publishTimestamp": 1797325651,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.2.7",
-          "publishTimestamp": 1797058414,
+          "publishTimestamp": 1797325651,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.1",
-          "publishTimestamp": 1797058414,
+          "publishTimestamp": 1797325651,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.1.2",
-          "publishTimestamp": 1797058414,
+          "publishTimestamp": 1797325651,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
             "path": "packages/tool-picker"
           },
           "engines": {
@@ -241,12 +241,47 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1797058414,
+          "publishTimestamp": 1797325651,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1bf534293719a502f28f579243c78ab98a2c224b",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
             "path": "packages/verify-new"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-0 <0.3.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@local/skill-manager",
+      "title": {
+        "en": "Skill Manager",
+        "zh": "技能管理"
+      },
+      "description": {
+        "en": "See every skill this DSH can invoke — name, category, purpose — in Settings, and delete the ones you installed.",
+        "zh": "在设置里查看当前 DSH 能调用的全部技能（名称、类别、功能说明），并删除自己安装的技能。"
+      },
+      "icon": "icons/skill-manager.svg",
+      "author": "hanwu-git",
+      "repository": {
+        "url": "https://github.com/hanwu-git/dsh-plugins",
+        "directory": "packages/skill-manager"
+      },
+      "dist-tags": {
+        "latest": "0.1.0"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797325651,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/hanwu-git/dsh-plugins",
+            "commit": "d33d9b502f40ba199474f78b0605feb686b757dc",
+            "path": "packages/skill-manager"
           },
           "engines": {
             "dsh": ">=0.2.2-0 <0.3.0"
