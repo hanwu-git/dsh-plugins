@@ -6,14 +6,15 @@
 
 ```
 .
-├── packages/          # 插件源码（每个目录一个 bundle，共 7 个）
+├── packages/          # 插件源码（每个目录一个 bundle，共 8 个）
 │   ├── loomy-connect/
 │   ├── unified-model-center/
 │   ├── memory-nodes/
 │   ├── composer-buttons/
 │   ├── credit-hud/
 │   ├── tool-picker/
-│   └── verify-new/          # 本机自用，不发布
+│   ├── verify-new/
+│   └── skill-manager/       # 技能管理：列出并删除已装技能
 ├── docs/              # 设计文档、资料汇总、原型、开发坑记、发布约定
 ├── icons/             # 市场索引引用的图标（每个已发布插件一个 svg）
 ├── scripts/           # build-index.mjs：生成并校验市场索引
@@ -25,7 +26,7 @@
 
 ## 插件清单
 
-7 个插件互相独立、可按需选装，但**组合使用体验最佳**——推荐全部安装。
+8 个插件互相独立、可按需选装，但**组合使用体验最佳**——推荐全部安装。
 
 | 插件 | 版本 | 发布 | 作用 |
 |---|---|---|---|
@@ -36,6 +37,7 @@
 | `@local/credit-hud` | 0.3.1 | 市场 | 左下角积分浮窗，汇总 Trae / WorkBuddy / Qoder / Loomy / Tabbit / 豆包工作 各平台余额 |
 | `dsh-tool-picker` | 0.1.2 | 市场 | 设置中勾选对话可用的工具；未勾选的不再提供给模型，插件本身照常安装 |
 | `@local/verify-new` | 0.3.0 | 市场 | 插件验新：扫描已装插件有无新版本、对比 CHANGELOG、AI 给出升级建议、一键更新到最新版并生成 Markdown 报告 |
+| `@local/skill-manager` | 0.1.0 | 市场 | 技能管理：设置里列出全部技能（名称/类别/说明），并删除自己安装的技能 |
 
 ## 插件验新（verify-new）
 
@@ -82,6 +84,54 @@
 | `cacheTtlMin` | 60 | 扫描结果缓存时长（分钟） |
 | `requestDelayMs` | 300 | 两次联网查询之间的礼貌延迟 |
 | `analyzeTimeoutMs` | 120000 | 单次 AI 分析超时 |
+
+## 技能管理（skill-manager）
+
+DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框敲 `/` 看到名字，看不到说明和来源，也没法删。更麻烦的是**技能名不合规时会被静默忽略**——文件在磁盘上却不生效，界面上毫无提示。
+
+这个插件把技能目录直接摆到 **设置 → 技能管理**。
+
+### 列表显示什么
+
+| 列 | 内容 |
+|---|---|
+| 技能 | kebab-case 技能名 + `SKILL.md` 绝对路径；非双向可调用时标注「仅模型可调用 / 仅手动调用」 |
+| 类别 | 用户安装 / 项目级 / 自定义目录 / 插件提供 / 内置 |
+| 功能说明 | frontmatter 的 `description`，有 `whenToUse` 时一并显示 |
+| 操作 | 「删除」按钮，或「不可删除」标记（悬停看原因） |
+
+顶部有搜索框（匹配名称与说明）、总数统计与刷新按钮。
+
+### 类别与可删性
+
+类别取的是**技能发现实际找到它的来源**，不是从名字猜的：
+
+| 类别 | 来源 | 能否删除 |
+|---|---|---|
+| 用户安装 | `~/.agents/skills`、`~/.dsh/skills` | ✅ |
+| 项目级 | 当前仓库的 `.agents/skills`、`.dsh/skills` | ❌ 属于仓库，请在仓库里改 |
+| 自定义目录 | `customSkillDirs` 配置的额外目录 | ❌ 到该目录处理 |
+| 插件提供 | 插件运行时注册的虚拟技能 | ❌ 卸载或禁用对应插件 |
+| 内置 | 随 DSH 发布的技能 | ❌ |
+
+### 删除的四道约束
+
+1. **只有用户目录可删**，其余来源在 Host 侧就判为只读，界面显示「不可删除」。
+2. **路径由 Host 从技能目录反查**，浏览器只传技能名，不信任浏览器传来的路径。
+3. **必须是用户根目录的直接子目录**，深层嵌套或 `..` 逃逸一律拒绝。
+4. **同源校验**，路由拒绝跨源请求。
+
+删除不可撤销，没有回收站。
+
+### 配置项
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `extraUserRoots` | `[]` | 额外的用户技能根目录；与文件系统技能提供方的 `customSkillDirs` 一致时，那些技能也可删 |
+
+### 一个实用副作用
+
+磁盘上有、列表里没有的技能 = **加载失败**。最常见原因是 `SKILL.md` 的 `name` 不是 kebab-case（DSH 要求 `^[a-z0-9]+(?:-[a-z0-9]+)*$`），此时技能会被静默丢弃。用这个页面一眼就能看出来。
 
 ## 安装步骤
 
@@ -152,6 +202,7 @@ profile 的 `link:` 依赖决定了改动哪里才生效。**改本仓库不等�
 | `verify-new-integration.cjs` | profile 枚举 + 各源最新版本查询（16 项，需联网） | `node tools/verify-new-integration.cjs` |
 | `verify-new-profilefix.cjs` | profile 路径解析（4 项） | `node tools/verify-new-profilefix.cjs` |
 | `verify-new-hostversion-test.cjs` | 宿主版本解析（5 项） | 需 `ELECTRON_RUN_AS_NODE=1` + `DSH_NODE_EXECUTABLE`（普通 Node 读不了 `app.asar`） |
+| `skill-manager-test.cjs` | 技能管理：列表分类、可删性判定、路径越界防护、删除与各类拒绝（28 项） | `node tools/skill-manager-test.cjs` |
 
 ## 文档
 

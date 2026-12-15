@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Skill Manager",
+    "description": "See every skill this DSH can invoke — name, category, purpose — in Settings, and delete the ones you installed.",
+    "detail": "docs/DETAIL.md"
+  }
+}

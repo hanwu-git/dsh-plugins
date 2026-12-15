@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <!-- Stacked skill cards -->
+  <rect x="7.2" y="5.4" width="15.6" height="11.2" rx="2.6" stroke="#009273" stroke-width="2.2"/>
+  <rect x="7.2" y="19.4" width="15.6" height="11.2" rx="2.6" stroke="#009273" stroke-width="2.2"/>
+  <!-- Row markers inside each card -->
+  <path d="M11 9.2h8" stroke="#009273" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M11 12.4h5.4" stroke="#009273" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M11 23.2h8" stroke="#009273" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M11 26.4h5.4" stroke="#009273" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Remove marker on the right -->
+  <path d="M28.6 12.4v11.2" stroke="#009273" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M25.6 9.4h6" stroke="#009273" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M26.9 9.4l.7-2.2h2.8l.7 2.2" stroke="#009273" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>

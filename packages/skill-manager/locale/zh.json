@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "技能管理",
+    "description": "在设置里查看当前 DSH 能调用的全部技能（名称、类别、功能说明），并删除自己安装的技能。",
+    "detail": "docs/DETAIL.md"
+  }
+}
