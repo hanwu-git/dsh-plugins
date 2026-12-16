@@ -1,5 +1,10 @@
 # 统一模型中心 更新日志
 
+## 1.6.0 (2026-12-16)
+- 新增「Qoder 国际」渠道（`id: qoderGlobal`，对应 DSH provider `qoder-global`），与「Qoder 国内」（`qoder`）分开显示、分别开关；两项分别请求 `/plugins/dsh-connect-qoder/usage` 与 `/models/refresh` 并带 `region=cn` / `region=global`，避免国际渠道沿用缺省的 cn 数据。
+- 渠道开关 id 与积分浮窗 channel 对齐：关闭「Qoder 国际」写入 `umc:disabled-providers:v1` 的 `qoderGlobal`，积分浮窗据此隐藏对应行；关闭「Qoder 国内」写入 `qoder`，两者互不干扰。
+- 两项 Qoder 渠道共用同一模型解析函数 `parseQoderModels`。
+
 ## 1.5.0 (2026-12-08)
 - 豆包渠道由 `dsh-connect-doubao` 切换为 `dsh-doubao-dock`（豆包工作）：渠道标签改「豆包工作」，模型读 `/plugins/dsh-doubao-dock/state`，映射上下文/推理档/生图/订阅专享角标。
 - 模型倍率恢复：doubao-dock 的 `/state` 不含倍率，Host 新增只读路由 `/plugins/unified-model-center/doubao-rates`，解析豆包工作客户端本地 `Preferences` 菜单缓存（`saman.local_storage_for_web['frontend-request-cache']` → `BriefListRequestCache` → `item_list[].tag_list`），按 `modelItemKey` 精确关联到模型行；Preferences 不可读时回落内置快照（截至 2026-12-08，标注"仅供参考"）。

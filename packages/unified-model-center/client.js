@@ -83,6 +83,15 @@ window.__ModuleLoader__.load({
     }
 
     /* ---------------- provider definitions / endpoints ---------------- */
+    // Qoder's usage/refresh routes return one row per model with the same
+    // shape for both regions; keep the projection in one place.
+    const parseQoderModels = j => (j.models || []).map(m => ({
+      id: m.key || m.id, name: m.name,
+      rate: m.creditMultiplier == null ? null : ('x' + Number(m.creditMultiplier).toFixed(2)),
+      ctx: m.contextWindow || null, image: !!m.supportsImages,
+      effort: m.supportsThinking ? (m.thinkingEfforts || []) : null,
+      badge: null,
+    }))
     const PROVIDERS = [
       {
         id: 'loomy', label: 'Loomy', providerId: 'loomy',
@@ -130,16 +139,21 @@ window.__ModuleLoader__.load({
         }),
       },
       {
-        id: 'qoder', label: 'Qoder', providerId: 'qoder',
-        path: '/plugins/dsh-connect-qoder/usage',
-        refreshPath: '/plugins/dsh-connect-qoder/models/refresh', refreshMethod: 'POST',
-        parse: j => (j.models || []).map(m => ({
-          id: m.key || m.id, name: m.name,
-          rate: m.creditMultiplier == null ? null : ('x' + Number(m.creditMultiplier).toFixed(2)),
-          ctx: m.contextWindow || null, image: !!m.supportsImages,
-          effort: m.supportsThinking ? (m.thinkingEfforts || []) : null,
-          badge: null,
-        })),
+        id: 'qoder', label: 'Qoder 国内', providerId: 'qoder',
+        path: '/plugins/dsh-connect-qoder/usage?region=cn',
+        refreshPath: '/plugins/dsh-connect-qoder/models/refresh?region=cn', refreshMethod: 'POST',
+        parse: parseQoderModels,
+      },
+      // Qoder registers one DSH provider per region (qoder / qoder-global) and
+      // its usage route defaults to `cn` when `region` is absent, so the global
+      // channel must pass region=global on every call. The id stays in step with
+      // credit-hud's channel id (qoderGlobal) so this switch hides the matching
+      // row in the credit panel.
+      {
+        id: 'qoderGlobal', label: 'Qoder 国际', providerId: 'qoder-global',
+        path: '/plugins/dsh-connect-qoder/usage?region=global',
+        refreshPath: '/plugins/dsh-connect-qoder/models/refresh?region=global', refreshMethod: 'POST',
+        parse: parseQoderModels,
       },
       // Tabbit's own model route already splits models by region. Each region
       // is a separate DSH provider, so keep two tabs with the exact ids the
