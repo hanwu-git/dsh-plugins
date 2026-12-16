@@ -42,6 +42,13 @@ window.__ModuleLoader__.load({
       sortDesc: '降序',
       shown: '显示 {shown} / {total}',
       noMatchHint: '换个关键词，或清除筛选条件。',
+      expand: '展开详情',
+      collapse: '收起详情',
+      genSummary: '生成中文概括',
+      summarizing: '正在生成…',
+      detailSummary: '中文概括',
+      detailOriginal: '原始说明',
+      detailBody: '技能正文（SKILL.md）',
       total: '共 {n} 个技能',
       deletableCount: '其中 {n} 个可删除',
       incomplete: '技能发现未完成，列表可能不全；稍后刷新重试。',
@@ -96,6 +103,13 @@ window.__ModuleLoader__.load({
       sortDesc: 'Descending',
       shown: 'Showing {shown} / {total}',
       noMatchHint: 'Try another keyword, or clear the filters.',
+      expand: 'Show details',
+      collapse: 'Hide details',
+      genSummary: 'Generate Chinese summary',
+      summarizing: 'Generating…',
+      detailSummary: 'Chinese summary',
+      detailOriginal: 'Original description',
+      detailBody: 'Skill body (SKILL.md)',
       total: '{n} skills',
       deletableCount: '{n} deletable',
       incomplete: 'Skill discovery did not finish; the list may be incomplete. Refresh to retry.',
@@ -160,18 +174,18 @@ window.__ModuleLoader__.load({
     const styles = {
       wrap: { padding: '4px 2px 24px', display: 'flex', flexDirection: 'column', gap: 14 },
       head: { display: 'flex', flexDirection: 'column', gap: 4 },
-      title: { margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--dsw-alias-text-primary)' },
-      subtitle: { margin: 0, fontSize: 13, color: 'var(--dsw-alias-text-secondary)', lineHeight: 1.6 },
+      title: { margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' },
+      subtitle: { margin: 0, fontSize: 13, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 },
       toolbar: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
       search: {
         flex: '1 1 220px', minWidth: 180, padding: '6px 10px', fontSize: 13,
-        color: 'var(--dsw-alias-text-primary)', background: 'var(--dsw-alias-bg-secondary)',
-        border: '1px solid var(--dsw-alias-border-secondary)', borderRadius: 6, outline: 'none',
+        color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-2)',
+        border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, outline: 'none',
       },
       btn: {
         padding: '6px 12px', fontSize: 13, cursor: 'pointer', borderRadius: 6,
-        color: 'var(--dsw-alias-text-primary)', background: 'var(--dsw-alias-bg-secondary)',
-        border: '1px solid var(--dsw-alias-border-secondary)',
+        color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-2)',
+        border: '1px solid var(--dsw-alias-border-l2)',
       },
       btnDanger: {
         padding: '4px 10px', fontSize: 12, cursor: 'pointer', borderRadius: 6,
@@ -180,24 +194,26 @@ window.__ModuleLoader__.load({
         border: '1px solid var(--dsw-alias-state-error-primary)',
       },
       btnDisabled: { opacity: 0.5, cursor: 'not-allowed' },
-      meta: { fontSize: 12, color: 'var(--dsw-alias-text-secondary)' },
+      meta: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
       select: {
         padding: '6px 8px', fontSize: 12.5, cursor: 'pointer', borderRadius: 6,
-        color: 'var(--dsw-alias-text-primary)', background: 'var(--dsw-alias-bg-secondary)',
-        border: '1px solid var(--dsw-alias-border-secondary)', outline: 'none',
+        color: 'var(--dsw-alias-label-primary, #f2f2f5)',
+        background: 'var(--dsw-alias-bg-layer-2, #202024)',
+        border: '1px solid var(--dsw-alias-border-l2, #3a3a40)', outline: 'none',
       },
       toggle: {
         display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px',
         fontSize: 12.5, cursor: 'pointer', borderRadius: 6,
-        color: 'var(--dsw-alias-text-primary)', background: 'var(--dsw-alias-bg-secondary)',
-        border: '1px solid var(--dsw-alias-border-secondary)', userSelect: 'none',
+        color: 'var(--dsw-alias-label-primary, #f2f2f5)',
+        background: 'var(--dsw-alias-bg-layer-2, #202024)',
+        border: '1px solid var(--dsw-alias-border-l2, #3a3a40)', userSelect: 'none',
       },
       toggleOn: {
         display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px',
         fontSize: 12.5, cursor: 'pointer', borderRadius: 6,
-        color: 'var(--dsw-alias-text-primary)',
-        background: 'var(--dsw-alias-bg-tertiary, var(--dsw-alias-bg-secondary))',
-        border: '1px solid var(--dsw-alias-brand-primary, var(--dsw-alias-border-secondary))',
+        color: 'var(--dsw-alias-label-primary, #f2f2f5)',
+        background: 'var(--dsw-alias-bg-layer-3, rgba(47,111,224,.18))',
+        border: '1px solid var(--dsw-alias-brand-primary, #2f6fe0)',
         userSelect: 'none',
       },
       thButton: {
@@ -209,39 +225,69 @@ window.__ModuleLoader__.load({
       table: { width: '100%', borderCollapse: 'collapse', fontSize: 13 },
       th: {
         textAlign: 'left', padding: '8px 10px', fontWeight: 600, fontSize: 12,
-        color: 'var(--dsw-alias-text-secondary)',
-        borderBottom: '1px solid var(--dsw-alias-border-secondary)',
+        color: 'var(--dsw-alias-label-secondary)',
+        borderBottom: '1px solid var(--dsw-alias-border-l2)',
         whiteSpace: 'nowrap',
       },
       td: {
         padding: '8px 10px', verticalAlign: 'top',
-        borderBottom: '1px solid var(--dsw-alias-border-secondary)',
-        color: 'var(--dsw-alias-text-primary)',
+        borderBottom: '1px solid var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-primary)',
       },
       name: { fontWeight: 600, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5 },
       tag: {
         display: 'inline-block', padding: '1px 7px', fontSize: 11, borderRadius: 999,
-        background: 'var(--dsw-alias-bg-secondary)',
-        border: '1px solid var(--dsw-alias-border-secondary)',
-        color: 'var(--dsw-alias-text-secondary)', whiteSpace: 'nowrap',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'nowrap',
       },
-      flag: { fontSize: 11, color: 'var(--dsw-alias-text-secondary)', marginLeft: 6 },
-      desc: { fontSize: 12.5, lineHeight: 1.55, color: 'var(--dsw-alias-text-primary)' },
+      flag: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', marginLeft: 6 },
+      desc: { fontSize: 12.5, lineHeight: 1.55, color: 'var(--dsw-alias-label-primary)' },
+      /* The Chinese one-liner: the row's headline, so it reads first. */
+      descZh: {
+        fontSize: 12.5, lineHeight: 1.55, color: 'var(--dsw-alias-label-primary)',
+        fontWeight: 500, marginBottom: 3,
+      },
+      /* The original description, shown smaller under the Chinese line. */
+      descOriginal: {
+        fontSize: 11.5, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)',
+        marginTop: 2,
+      },
+      /* The clickable "expand" affordance under the description. */
+      expandBtn: {
+        marginTop: 4, padding: 0, font: 'inherit', fontSize: 11.5, cursor: 'pointer',
+        color: 'var(--dsw-alias-brand-primary, #2f6fe0)', background: 'transparent',
+        border: 'none', textDecoration: 'underline',
+      },
+      detailBox: {
+        marginTop: 8, padding: '10px 12px', borderRadius: 8,
+        background: 'var(--dsw-alias-bg-layer-2, #202024)',
+        border: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+        maxHeight: 320, overflowY: 'auto',
+      },
+      detailLabel: {
+        fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)',
+        marginBottom: 4, display: 'block',
+      },
+      detailBody: {
+        fontSize: 12, lineHeight: 1.65, color: 'var(--dsw-alias-label-primary)',
+        whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0,
+      },
       path: {
         display: 'block', marginTop: 3, fontSize: 11,
-        color: 'var(--dsw-alias-text-secondary)',
+        color: 'var(--dsw-alias-label-secondary)',
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
         wordBreak: 'break-all',
       },
       notice: {
         padding: '8px 12px', fontSize: 12.5, borderRadius: 6,
-        background: 'var(--dsw-alias-bg-secondary)',
-        border: '1px solid var(--dsw-alias-border-secondary)',
-        color: 'var(--dsw-alias-text-secondary)', lineHeight: 1.6,
+        background: 'var(--dsw-alias-bg-layer-2)',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6,
       },
       noticeError: {
         padding: '8px 12px', fontSize: 12.5, borderRadius: 6,
-        background: 'var(--dsw-alias-bg-secondary)',
+        background: 'var(--dsw-alias-bg-layer-2)',
         border: '1px solid var(--dsw-alias-state-error-primary)',
         color: 'var(--dsw-alias-state-error-primary)', lineHeight: 1.6,
       },
@@ -253,12 +299,12 @@ window.__ModuleLoader__.load({
       dialog: {
         width: 'min(480px, calc(100vw - 32px))', padding: 18, borderRadius: 10,
         background: 'var(--dsw-alias-bg-primary)',
-        border: '1px solid var(--dsw-alias-border-secondary)',
+        border: '1px solid var(--dsw-alias-border-l2)',
         boxShadow: '0 12px 40px rgba(0,0,0,0.28)',
         display: 'flex', flexDirection: 'column', gap: 12,
       },
-      dialogTitle: { margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--dsw-alias-text-primary)' },
-      dialogBody: { fontSize: 13, lineHeight: 1.65, color: 'var(--dsw-alias-text-secondary)', wordBreak: 'break-word' },
+      dialogTitle: { margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' },
+      dialogBody: { fontSize: 13, lineHeight: 1.65, color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-word' },
       dialogRow: { display: 'flex', justifyContent: 'flex-end', gap: 8 },
     }
 
@@ -392,6 +438,15 @@ window.__ModuleLoader__.load({
       const [sortKey, setSortKey] = useState('category')
       const [sortDir, setSortDir] = useState('asc')
       const [pending, setPending] = useState(null)
+      // Which row's detail panel is open, and the detail/summary payloads that
+      // have been fetched so far. Both are keyed by skill name.
+      const [expanded, setExpanded] = useState('')
+      const [details, setDetails] = useState({})
+      const [detailBusy, setDetailBusy] = useState('')
+      // Chinese summaries generated in this session, keyed by skill name. The
+      // Host cache means a restart re-reads them without a model call.
+      const [summaries, setSummaries] = useState({})
+      const [summarizing, setSummarizing] = useState(false)
       const [busyName, setBusyName] = useState('')
       const [banner, setBanner] = useState(null)
 
@@ -411,7 +466,6 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => { load() }, [load])
-
       /* Filtering: text query + category + deletable-only. Sorting: column + direction. */
       const filtered = useMemo(
         () => selectRows(rows, { query, category: categoryFilter, onlyDeletable, sortKey, sortDir }),
@@ -437,6 +491,95 @@ window.__ModuleLoader__.load({
       )
 
       const filtering = isFiltering({ query, category: categoryFilter, onlyDeletable })
+
+      /** Open or close one row's detail panel, fetching the body on first open. */
+      const toggleDetail = useCallback(async (row) => {
+        if (expanded === row.name) {
+          setExpanded('')
+          return
+        }
+        setExpanded(row.name)
+        if (details[row.name] !== undefined) return
+        setDetailBusy(row.name)
+        try {
+          const data = await postJson(DETAIL_PATH, { name: row.name })
+          setDetails(current => ({ ...current, [row.name]: data }))
+        } catch (failure) {
+          setDetails(current => ({
+            ...current,
+            [row.name]: { ok: false, note: failure.message || String(failure) },
+          }))
+        } finally {
+          setDetailBusy('')
+        }
+      }, [expanded, details])
+
+      /**
+       * Fill in the Chinese summaries the list is missing.
+       *
+       * One batched request covers every row that still needs a summary, so
+       * opening the page costs a single model round-trip per skill at most, and
+       * only for English descriptions.
+       */
+      const fillSummaries = useCallback(async (targets) => {
+        const names = targets
+          .filter(row => row.needsSummary && summaries[row.name] === undefined && !row.summaryZh)
+          .map(row => row.name)
+        if (names.length === 0) return
+        setSummarizing(true)
+        try {
+          const data = await postJson(SUMMARIZE_PATH, { names })
+          const results = data && data.results ? data.results : {}
+          setSummaries(current => {
+            const next = { ...current }
+            for (const [name, value] of Object.entries(results)) {
+              if (value && value.ok && typeof value.summaryZh === 'string') next[name] = value.summaryZh
+              else next[name] = ''
+            }
+            return next
+          })
+        } catch {
+          // A failed summary must not break the list: mark these names as tried
+          // so the effect does not retry them forever, and leave the original
+          // description on screen.
+          setSummaries(current => {
+            const next = { ...current }
+            for (const name of names) next[name] = ''
+            return next
+          })
+        } finally {
+          setSummarizing(false)
+        }
+      }, [summaries])
+
+      /** The text the description column shows for one row. */
+      const summaryFor = useCallback((row) => {
+        const generated = summaries[row.name]
+        if (typeof generated === 'string' && generated !== '') return generated
+        if (typeof row.summaryZh === 'string' && row.summaryZh !== '') return row.summaryZh
+        return ''
+      }, [summaries])
+
+      /**
+       * Fill in every missing Chinese summary once the list has loaded.
+       *
+       * Runs after `summaryFor` exists, and re-runs only when the set of rows
+       * needing a summary actually changes — otherwise filling one batch would
+       * immediately schedule another. A row the Host reports as already Chinese
+       * is skipped there, so this never calls the model for it.
+       */
+      const pendingSummaries = useMemo(() => {
+        return rows
+          .filter(row => row.needsSummary && summaries[row.name] === undefined && !row.summaryZh)
+          .map(row => row.name)
+          .join('\u0000')
+      }, [rows, summaries])
+
+      useEffect(() => {
+        if (pendingSummaries === '' || summarizing) return
+        const names = pendingSummaries.split('\u0000').slice(0, 40)
+        fillSummaries(rows.filter(row => names.includes(row.name)))
+      }, [pendingSummaries, summarizing, rows, fillSummaries])
 
       const confirmDelete = useCallback(async () => {
         if (!pending) return
@@ -474,6 +617,7 @@ window.__ModuleLoader__.load({
           onChange: event => setQuery(event.target.value),
         }),
         h('select', {
+          className: 'sm-select',
           style: styles.select,
           value: categoryFilter,
           title: t('sortCategory'),
@@ -495,6 +639,7 @@ window.__ModuleLoader__.load({
         t('filterOnlyDeletable'),
         ),
         h('select', {
+          className: 'sm-select',
           style: styles.select,
           value: `${sortKey}:${sortDir}`,
           title: t('sortLabel'),
@@ -583,6 +728,84 @@ window.__ModuleLoader__.load({
           h('th', { style: styles.th }, t('colDesc')),
           sortableHead('deletable', t('colAction')),
         )
+        /**
+         * The description cell: Chinese one-liner, the original text under it,
+         * and an expandable panel with the full SKILL.md.
+         */
+        const describeCell = (row) => {
+          const zh = summaryFor(row)
+          const original = row.description || ''
+          const open = expanded === row.name
+          const detail = details[row.name]
+          // Show the original separately only when a Chinese line sits above it
+          // and the two are not the same text.
+          const showOriginal = zh !== '' && original !== '' && zh !== original
+          const parts = []
+
+          if (zh) {
+            parts.push(h('div', { key: 'zh', style: styles.descZh }, zh))
+          }
+          if (original && (!zh || showOriginal)) {
+            parts.push(h('div', { key: 'orig', style: zh ? styles.descOriginal : styles.desc },
+              original.length > 300 ? `${original.slice(0, 300)}…` : original))
+          }
+          if (!zh && !original) {
+            parts.push(h('div', { key: 'none', style: styles.desc }, t('noDesc')))
+          }
+          if (row.whenToUse) {
+            parts.push(h('div', { key: 'when', style: styles.descOriginal }, row.whenToUse))
+          }
+          // A row whose summary is still missing offers the button; a row that
+          // is already Chinese, or whose summary failed, does not nag.
+          if (!zh && row.needsSummary) {
+            parts.push(h('button', {
+              key: 'gen',
+              style: styles.expandBtn,
+              disabled: summarizing,
+              onClick: () => fillSummaries([row]),
+            }, summarizing ? t('summarizing') : t('genSummary')))
+          }
+
+          parts.push(h('button', {
+            key: 'toggle',
+            style: styles.expandBtn,
+            onClick: () => toggleDetail(row),
+          }, open ? t('collapse') : t('expand')))
+
+          if (open) {
+            if (detailBusy === row.name) {
+              parts.push(h('div', { key: 'busy', style: styles.detailBox }, t('loading')))
+            } else if (detail && detail.ok === false) {
+              parts.push(h('div', { key: 'err', style: styles.detailBox },
+                fmt('loadFailed', { message: detail.note || '' })))
+            } else if (detail) {
+              const blocks = []
+              if (detail.summaryZh) {
+                blocks.push(h('div', { key: 'zh', style: { marginBottom: 10 } },
+                  h('span', { style: styles.detailLabel }, t('detailSummary')),
+                  h('p', { style: styles.detailBody }, detail.summaryZh)))
+              }
+              if (detail.description && detail.description !== detail.summaryZh) {
+                blocks.push(h('div', { key: 'orig', style: { marginBottom: 10 } },
+                  h('span', { style: styles.detailLabel }, t('detailOriginal')),
+                  h('p', { style: styles.detailBody }, detail.description)))
+              }
+              if (detail.body) {
+                blocks.push(h('div', { key: 'body' },
+                  h('span', { style: styles.detailLabel }, t('detailBody')),
+                  h('p', { style: styles.detailBody }, detail.body)))
+              } else if (detail.note) {
+                blocks.push(h('p', { key: 'note', style: styles.detailBody }, detail.note))
+              }
+              if (detail.path) {
+                blocks.push(h('code', { key: 'path', style: { ...styles.path, marginTop: 8, display: 'block' } }, detail.path))
+              }
+              parts.push(h('div', { key: 'detail', style: styles.detailBox }, ...blocks))
+            }
+          }
+          return parts
+        }
+
         const bodyRows = filtered.map(row => {
           const flags = []
           if (!row.modelInvocable) flags.push(h('span', { key: 'm', style: styles.flag }, t('userOnly')))
@@ -601,12 +824,7 @@ window.__ModuleLoader__.load({
             ),
             h('td', { style: styles.td },
               h('span', { style: styles.tag }, t(CATEGORY_LABEL[row.category] || 'catUnknown'))),
-            h('td', { style: { ...styles.td, maxWidth: 460 } },
-              h('div', { style: styles.desc }, row.description || t('noDesc')),
-              row.whenToUse
-                ? h('div', { style: { ...styles.desc, color: 'var(--dsw-alias-text-secondary)', marginTop: 3 } }, row.whenToUse)
-                : null,
-            ),
+            h('td', { style: { ...styles.td, maxWidth: 460 } }, describeCell(row)),
             h('td', { style: { ...styles.td, textAlign: 'right', whiteSpace: 'nowrap' } }, action),
           )
         })
@@ -644,6 +862,37 @@ window.__ModuleLoader__.load({
         header, toolbar, ...banners, body, rootsNote, dialog)
     }
 
+    /**
+     * Inject the few rules that inline styles cannot express.
+     *
+     * `<option>` elements are rendered by the OS popup, not by the page, so they
+     * ignore the inline `style` on their `<select>`: without an explicit rule
+     * the popup keeps the browser default (white text on white in dark themes,
+     * unreadable). Setting `color-scheme` makes the native popup follow the
+     * theme, and the explicit background/colour rules cover engines that still
+     * paint the default.
+     */
+    let stylesInjected = false
+    function ensureStyles() {
+      if (stylesInjected) return
+      stylesInjected = true
+      try {
+        const el = document.createElement('style')
+        el.id = 'skill-manager-styles'
+        el.textContent = [
+          '.sm-select { color-scheme: light dark; }',
+          '.sm-select option { background: #1f1f23; color: #f2f2f5; }',
+          '.sm-select option:checked { background: #2f6fe0; color: #fff; }',
+          '.sm-select:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #2f6fe0); outline-offset: 1px; }',
+          '.sm-desc-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+          '.sm-detail { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }',
+        ].join('\n')
+        document.head.appendChild(el)
+      } catch {
+        // A missing head only means the fallback inline styles stay in charge.
+      }
+    }
+
     function apply(ctx) {
       try {
         ctx.locale.register(NS, { zh, en }, 'skill-manager: locale')
@@ -651,6 +900,7 @@ window.__ModuleLoader__.load({
       } catch {
         // locale unavailable: keep the built-in zh fallback
       }
+      ensureStyles()
       ctx.effect(() => {
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',

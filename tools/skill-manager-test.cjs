@@ -65,6 +65,8 @@ function writeSkill(root, dirName, skillName, description) {
     '---',
     '',
     `# ${skillName}`,
+    '',
+    `Body of ${skillName}: what it does and when to use it.`,
   ].join('\n'), 'utf8')
   return dir
 }
@@ -128,6 +130,16 @@ function makeCtx() {
     workingDirectory: {
       get(session) { return session && session.cwd ? session.cwd : undefined },
     },
+    // A model service that answers every summary with a fixed Chinese line, so
+    // the summarize route can be tested without a network or a real model.
+    llm: {
+      async listProviders() { return [{ id: 'test-provider', label: 'Test' }] },
+      async listModels() { return [{ id: 'test-model', name: 'Test Model' }] },
+      async *stream() {
+        yield { type: 'text-delta', text: '这是测试生成的中文概括。' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    },
     skills: {
       async snapshot(options = {}) {
         if (options.scope === undefined) {
@@ -161,7 +173,7 @@ async function main() {
   // Seed the filesystem fixtures.
   writeSkill(AGENTS_SKILLS, 'alpha-skill', 'alpha-skill', 'Alpha does the first thing.')
   writeSkill(AGENTS_SKILLS, 'beta-skill', 'beta-skill', 'Beta does the second thing.')
-  writeSkill(DSH_SKILLS, 'gamma-skill', 'gamma-skill', 'Gamma lives under .dsh.')
+  writeSkill(DSH_SKILLS, 'gamma-skill', 'gamma-skill', '把文档转换成 Markdown，保留加粗与高亮')
   writeSkill(PROJECT_SKILLS, 'delta-skill', 'delta-skill', 'Delta belongs to a repo.')
 
   process.env.USERPROFILE = ROOT
@@ -188,18 +200,24 @@ async function main() {
     /import \{ join, resolve, dirname, basename \} from 'node:path'/,
     'const join = __path.join; const resolve = __path.resolve; const dirname = __path.dirname; const basename = __path.basename',
   )
+  code = code.replace(
+    /import \{ readdir, rm, stat, readFile \} from 'node:fs\/promises'/,
+    'const readdir = __fs.readdir; const rm = __fs.rm; const stat = __fs.stat; const readFile = __fs.readFile',
+  )
   code = code.replace(/export const /g, 'const ')
   code = code.replace(/export function /g, 'function ')
   code = code.replace(/export default \{[^}]*\}/, '')
   // `const`/`function` declarations do not become properties of a vm context,
   // so hand the pieces the harness needs to the sandbox explicitly.
   code += '\n;__exports.LIST_PATH = LIST_PATH; __exports.REMOVE_PATH = REMOVE_PATH;'
+  code += '\n;__exports.DETAIL_PATH = DETAIL_PATH; __exports.SUMMARIZE_PATH = SUMMARIZE_PATH;'
   code += '\n;__exports.apply = apply; __exports.Config = Config;'
+  code += '\n;__exports.isMostlyChinese = isMostlyChinese; __exports.summaryKey = summaryKey;'
 
   const sandbox = {
     console, setTimeout, clearTimeout, Date, Math, JSON, Map, Set, Object, Array,
     String, Number, Boolean, RegExp, Error, Buffer, process, Promise, Symbol,
-    URL, URLSearchParams,
+    URL, URLSearchParams, AbortController, AbortSignal,
     __exports: {},
     __fs: require('node:fs/promises'),
     __readFileSync: readFileSync,
@@ -212,6 +230,10 @@ async function main() {
     Config: sandbox.__exports.Config,
     LIST_PATH: sandbox.__exports.LIST_PATH,
     REMOVE_PATH: sandbox.__exports.REMOVE_PATH,
+    DETAIL_PATH: sandbox.__exports.DETAIL_PATH,
+    SUMMARIZE_PATH: sandbox.__exports.SUMMARIZE_PATH,
+    isMostlyChinese: sandbox.__exports.isMostlyChinese,
+    summaryKey: sandbox.__exports.summaryKey,
   }
   ok(typeof mod.apply === 'function', 'loaded apply()')
   ok(typeof mod.LIST_PATH === 'string', 'LIST_PATH is a string')
@@ -222,6 +244,11 @@ async function main() {
   await test('registers both routes', () => {
     ok(typeof routes[mod.LIST_PATH] === 'function', 'list route')
     ok(typeof routes[mod.REMOVE_PATH] === 'function', 'remove route')
+  })
+
+  await test('registers the detail and summarize routes', () => {
+    ok(typeof routes[mod.DETAIL_PATH] === 'function', 'detail route')
+    ok(typeof routes[mod.SUMMARIZE_PATH] === 'function', 'summarize route')
   })
 
   /* ---- catalog shape ---- */
@@ -237,7 +264,7 @@ async function main() {
   scopedCatalog.set(agentOne, [
     { name: 'alpha-skill', description: 'Alpha does the first thing.', source: 'user-agents', provider: 'filesystem', path: join(AGENTS_SKILLS, 'alpha-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
     { name: 'beta-skill', description: '', source: 'user-agents', provider: 'filesystem', path: join(AGENTS_SKILLS, 'beta-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: false } },
-    { name: 'gamma-skill', description: 'Gamma lives under .dsh.', source: 'user-dsh', provider: 'filesystem', path: join(DSH_SKILLS, 'gamma-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
+    { name: 'gamma-skill', description: '把文档转换成 Markdown，保留加粗与高亮', source: 'user-dsh', provider: 'filesystem', path: join(DSH_SKILLS, 'gamma-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
     { name: 'delta-skill', description: 'Delta belongs to a repo.', source: 'project-agents', provider: 'filesystem', path: join(PROJECT_SKILLS, 'delta-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
   ])
   // A second agent shares the same user roots; its duplicate names must not
@@ -427,6 +454,110 @@ async function main() {
     const removed = await callRoute(mod.REMOVE_PATH, { body: JSON.stringify({ name: 'escape-skill' }) })
     equal(removed.status, 403)
     scopedCatalog.set(agentOne, saved)
+  })
+
+  /* ---- Chinese detection ---- */
+  await test('a Chinese description needs no summary', () => {
+    equal(mod.isMostlyChinese('把 Word 文档转成 Markdown，保留加粗与高亮'), true)
+    equal(mod.isMostlyChinese('这是一个技能'), true)
+  })
+
+  await test('an English description needs a summary', () => {
+    equal(mod.isMostlyChinese('Convert Word documents to Markdown'), false)
+    equal(mod.isMostlyChinese(''), false)
+    equal(mod.isMostlyChinese('   '), false)
+  })
+
+  await test('a Chinese term inside an English sentence does not count', () => {
+    // One or two CJK words must not make the whole line "already Chinese".
+    equal(mod.isMostlyChinese('Create or update an app in Tabbit Magic (妙用), including Node.js'), false)
+  })
+
+  await test('the summary key changes when the description changes', () => {
+    const a = mod.summaryKey('alpha-skill', 'First description')
+    const b = mod.summaryKey('alpha-skill', 'Second description')
+    const c = mod.summaryKey('beta-skill', 'First description')
+    ok(a !== b, 'different description gives a different key')
+    ok(a !== c, 'different name gives a different key')
+    equal(mod.summaryKey('alpha-skill', 'First description'), a)
+  })
+
+  /* ---- detail route ---- */
+  await test('detail returns the SKILL.md body', async () => {
+    const { status, json } = await callRoute(mod.DETAIL_PATH, { body: JSON.stringify({ name: 'beta-skill' }) })
+    equal(status, 200)
+    equal(json.ok, true)
+    equal(json.name, 'beta-skill')
+    ok(typeof json.body === 'string', 'body is a string')
+    ok(json.body.includes('Body of beta-skill'), 'body carries the file text')
+  })
+
+  await test('detail rejects a missing name', async () => {
+    const { status } = await callRoute(mod.DETAIL_PATH, { body: JSON.stringify({}) })
+    equal(status, 400)
+  })
+
+  await test('detail reports an unknown skill as not-found', async () => {
+    const { status } = await callRoute(mod.DETAIL_PATH, { body: JSON.stringify({ name: 'no-such-skill' }) })
+    equal(status, 404)
+  })
+
+  await test('detail handles a plugin skill with no file on disk', async () => {
+    const { status, json } = await callRoute(mod.DETAIL_PATH, { body: JSON.stringify({ name: 'virtual-skill' }) })
+    equal(status, 200)
+    equal(json.body, '')
+    ok(json.note.includes('没有磁盘'), 'note explains the absence')
+  })
+
+  await test('detail returns a path that the row reported', async () => {
+    const { json } = await callRoute(mod.DETAIL_PATH, { body: JSON.stringify({ name: 'beta-skill' }) })
+    equal(json.path, join(AGENTS_SKILLS, 'beta-skill', 'SKILL.md'))
+  })
+
+  /* ---- summarize route ---- */
+  await test('summarize produces a Chinese line through the model', async () => {
+    // alpha-skill carries an English description, so it is the row the model is
+    // asked about; beta-skill has none and is covered by its own case below.
+    const { status, json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ name: 'alpha-skill' }) })
+    equal(status, 200)
+    equal(json.ok, true)
+    equal(json.results['alpha-skill'].ok, true)
+    equal(json.results['alpha-skill'].summaryZh, '这是测试生成的中文概括。')
+  })
+
+  await test('summarize caches, so a second call skips the model', async () => {
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ name: 'alpha-skill' }) })
+    equal(json.results['alpha-skill'].cached, true)
+    equal(json.results['alpha-skill'].summaryZh, '这是测试生成的中文概括。')
+  })
+
+  await test('summarize reports a skill that has no description', async () => {
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ name: 'beta-skill' }) })
+    equal(json.results['beta-skill'].ok, false)
+    equal(json.results['beta-skill'].code, 'no-description')
+  })
+
+  await test('summarize accepts a batch of names', async () => {
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, {
+      body: JSON.stringify({ names: ['alpha-skill', 'beta-skill', 'no-such-skill'] }),
+    })
+    equal(json.results['alpha-skill'].ok, true)
+    // beta-skill has no description, so it is reported rather than summarized.
+    equal(json.results['beta-skill'].code, 'no-description')
+    equal(json.results['no-such-skill'].ok, false)
+    equal(json.results['no-such-skill'].code, 'not-found')
+  })
+
+  await test('summarize rejects an empty request', async () => {
+    const { status } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({}) })
+    equal(status, 400)
+  })
+
+  await test('summarize reports an already-Chinese description without a model call', async () => {
+    // gamma-skill is described in Chinese in the fixture, so it comes back as
+    // its own description and never reaches the model.
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ name: 'gamma-skill' }) })
+    equal(json.results['gamma-skill'].native, true)
   })
 
   /* ---- the real deletion ---- */

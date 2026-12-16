@@ -1,6 +1,6 @@
 {
   "name": "@local/skill-manager",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "List every skill this DSH can invoke — name, category and purpose — in Settings, and delete the ones you installed. Entry: Settings → 技能管理.",

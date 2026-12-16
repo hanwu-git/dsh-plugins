@@ -13,15 +13,17 @@
  * user-writable skill root: bundled, plugin-provided and custom-root entries
  * are reported as read-only instead of being silently removed.
  */
-import { readdir, rm, stat } from 'node:fs/promises'
+import { readdir, rm, stat, readFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join, resolve, dirname, basename } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 
 export const LIST_PATH = '/skill-manager/list'
 export const REMOVE_PATH = '/skill-manager/remove'
+export const DETAIL_PATH = '/skill-manager/detail'
+export const SUMMARIZE_PATH = '/skill-manager/summarize'
 
-export const inject = ['webServer', 'connection', 'skills', 'agents']
+export const inject = ['webServer', 'connection', 'skills', 'agents', 'llm']
 
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -43,6 +45,20 @@ export const Config = z.object({
    * default: a published plugin cannot know another machine's layout.
    */
   extraUserRoots: z.array(z.string()).default([]),
+  /**
+   * Whether to translate English skill descriptions into a short Chinese
+   * summary through the Host model service. Off means the page shows the
+   * original description only, which needs no model and costs nothing.
+   */
+  summarize: z.boolean().default(true),
+  /**
+   * Which model writes the summaries, as `<provider>/<model>`. Empty means the
+   * first model the Host LLM service reports, so the feature works without
+   * configuration on a machine that has any model connected.
+   */
+  summaryModel: z.string().default(''),
+  /** Timeout for one summary request, milliseconds. */
+  summaryTimeoutMs: z.number().default(120000).volatile(),
 })
 
 /* ------------------------------------------------------------------ *
@@ -276,6 +292,164 @@ async function collectCatalog(ctx) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Chinese summaries
+ * ------------------------------------------------------------------ */
+
+/**
+ * Read the whole `SKILL.md` body, stripped of its frontmatter.
+ *
+ * The list only needs the frontmatter `description`, but the detail view and
+ * the summarizer both want the body: that is where a skill explains when to
+ * use it and what it does step by step.
+ *
+ * @param skillPath - absolute path to `SKILL.md`.
+ * @param limit - maximum characters to return.
+ * @returns the body text, or an empty string when unreadable.
+ */
+async function readSkillBody(skillPath, limit = 4000) {
+  try {
+    const raw = await readFile(skillPath, 'utf8')
+    // Drop a leading YAML frontmatter block if there is one.
+    const body = raw.startsWith('---')
+      ? raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
+      : raw
+    return body.trim().slice(0, limit)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Whether a string already reads as Chinese, so it needs no translation.
+ *
+ * A description that is mostly CJK characters is already what the user wants;
+ * sending it to a model would only risk rewriting a good summary into a worse
+ * one. The threshold is deliberately low: one or two Chinese words inside an
+ * English sentence must not count.
+ *
+ * @param text - the description to test.
+ * @returns whether the text is predominantly Chinese.
+ */
+function isMostlyChinese(text) {
+  const value = String(text || '')
+  if (value.trim() === '') return false
+  const cjk = (value.match(/[\u4e00-\u9fff]/g) || []).length
+  const letters = (value.match(/[A-Za-z\u4e00-\u9fff]/g) || []).length
+  if (letters === 0) return false
+  return cjk / letters >= 0.3
+}
+
+/**
+ * The Chinese-summary cache, keyed by skill name and description.
+ *
+ * Keying on the description as well as the name means an upgraded skill whose
+ * description changed gets re-summarized instead of showing a stale blurb. The
+ * cache lives in memory only: it is a convenience, not data worth persisting,
+ * and a restart simply regenerates what the user opens.
+ */
+const summaryCache = new Map()
+
+/**
+ * The cache key for one skill's Chinese summary.
+ *
+ * Keyed on the name and the description text: an upgraded skill whose
+ * description changed gets a fresh summary instead of showing a stale blurb,
+ * and the list route can compute the same key without reading the body.
+ *
+ * @param name - skill name.
+ * @param description - the original description.
+ * @returns a stable key.
+ */
+function summaryKey(name, description) {
+  const seed = `${name}\u0000${description}`
+  let hash = 0
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0
+  }
+  return `${name}:${hash}`
+}
+
+/**
+ * Ask the Host model service for a short Chinese summary of one skill.
+ *
+ * @returns the summary text, or null when no model is available or the call
+ *          failed — the caller then falls back to the original description.
+ */
+async function summarizeSkill(ctx, config, row, body) {
+  const llm = ctx.llm
+  if (!llm || typeof llm.stream !== 'function') return null
+
+  // Pick the configured route, else the first provider/model the service lists.
+  let provider = ''
+  let model = ''
+  const configured = String(config.summaryModel || '').trim()
+  if (configured.includes('/')) {
+    const cut = configured.indexOf('/')
+    provider = configured.slice(0, cut)
+    model = configured.slice(cut + 1)
+  } else {
+    try {
+      const providers = await llm.listProviders()
+      for (const entry of providers || []) {
+        const pid = entry.id ?? entry.providerId ?? entry.name
+        if (!pid) continue
+        const models = await llm.listModels(pid)
+        const first = (models || [])[0]
+        if (!first?.id) continue
+        provider = pid
+        model = first.id
+        break
+      }
+    } catch {
+      return null
+    }
+  }
+  if (!provider || !model) return null
+
+  const system = [
+    '你是 DSH 技能目录的说明撰写助手。请全程用中文。',
+    '输入是一个技能的名称、原始说明（可能是英文）和 SKILL.md 正文节选。',
+    '任务：用一到两句话写一个中文概括，讲清这个技能做什么、什么时候该用。',
+    '要求：不超过 80 个汉字；不要重复技能名；不要罗列步骤；不要出现「该技能」这类空话。',
+    '只输出概括正文，不要 JSON、不要引号、不要前缀。',
+  ].join('\n')
+  const userContent = [
+    `技能名：${row.name}`,
+    `类别：${row.category}`,
+    `原始说明：${row.description || '（无）'}`,
+    body ? `正文节选：\n${body}` : '正文：（未读到）',
+  ].join('\n')
+
+  const controller = new AbortController()
+  // A caller may hand us a partial config (tests, or an older patch row), so the
+  // timeout falls back to the documented default instead of aborting at once.
+  const timeoutMs = Number(config?.summaryTimeoutMs) > 0 ? Number(config.summaryTimeoutMs) : 120000
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
+  let text = ''
+  try {
+    for await (const chunk of llm.stream({
+      provider,
+      model,
+      messages: [{ role: 'user', content: [{ type: 'text', text: userContent }] }],
+      system,
+      signal: controller.signal,
+    })) {
+      if (chunk.type === 'text-delta') text += chunk.text ?? chunk.delta ?? ''
+      else if (chunk.type === 'finish') {
+        const kind = chunk.reason?.kind
+        if (kind === 'error' || kind === 'aborted') return null
+      }
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+  const clean = text.trim().replace(/^["'「『]|["'」』]$/g, '').replace(/\s+/g, ' ')
+  return clean === '' ? null : clean.slice(0, 240)
+}
+
+/* ------------------------------------------------------------------ *
  * Plugin body
  * ------------------------------------------------------------------ */
 
@@ -320,9 +494,17 @@ export function apply(ctx, config) {
         const deletable = DELETABLE_SOURCES.has(summary.source) && isDeletablePath(dir, roots)
         let description = typeof summary.description === 'string' ? summary.description : ''
         if (!description && skillPath) description = await readFrontmatterDescription(skillPath)
+        // A Chinese description is already what the page wants; only English
+        // ones are worth a model round-trip, and only when the cache has it.
+        const needsSummary = config.summarize !== false && description !== '' && !isMostlyChinese(description)
+        const cached = needsSummary ? summaryCache.get(summaryKey(summary.name, description)) : undefined
         rows.push({
           name: summary.name,
           description,
+          // The short Chinese line the table shows; empty means "not generated
+          // yet" and the page falls back to `description`.
+          summaryZh: typeof cached === 'string' ? cached : '',
+          needsSummary,
           whenToUse: typeof summary.whenToUse === 'string' ? summary.whenToUse : '',
           category: categoryOf(summary),
           source: typeof summary.source === 'string' ? summary.source : 'unknown',
@@ -457,6 +639,169 @@ export function apply(ctx, config) {
       })
     },
   }), 'skill-manager: POST remove')
+
+  /* ---- detail: the full SKILL.md body for one skill ---- */
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: DETAIL_PATH,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      const text = await readBoundedBody(req)
+      if (text === null) {
+        sendJson(res, 413, { code: 'payload-too-large' })
+        return
+      }
+      let parsed
+      try {
+        parsed = JSON.parse(text || '{}')
+      } catch {
+        sendJson(res, 400, { code: 'bad-request', message: 'body must be JSON' })
+        return
+      }
+      const name = typeof parsed.name === 'string' ? parsed.name.trim() : ''
+      if (!name) {
+        sendJson(res, 400, { code: 'bad-request', message: 'name is required' })
+        return
+      }
+
+      // The catalog, not the browser, decides where a skill lives.
+      let summary
+      try {
+        const catalog = await collectCatalog(ctx)
+        summary = catalog.skills.find(entry => entry.name === name)
+      } catch (error) {
+        sendJson(res, 500, {
+          code: 'catalog-failed',
+          message: error instanceof Error ? error.message : String(error),
+        })
+        return
+      }
+      if (!summary) {
+        sendJson(res, 404, { code: 'not-found', message: `no skill named "${name}"` })
+        return
+      }
+      const skillPath = typeof summary.path === 'string' ? summary.path : ''
+      if (!skillPath) {
+        sendJson(res, 200, {
+          ok: true,
+          name,
+          path: '',
+          body: '',
+          note: '这个技能由插件注册，没有磁盘上的 SKILL.md',
+        })
+        return
+      }
+      const body = await readSkillBody(skillPath, 20000)
+      const description = typeof summary.description === 'string' ? summary.description : ''
+      const cached = summaryCache.get(summaryKey(name, description))
+      sendJson(res, 200, {
+        ok: true,
+        name,
+        path: skillPath,
+        description,
+        summaryZh: typeof cached === 'string' ? cached : '',
+        body,
+        note: body === '' ? 'SKILL.md 为空或无法读取' : '',
+      })
+    },
+  }), 'skill-manager: POST detail')
+
+  /* ---- summarize: generate the short Chinese line on demand ---- */
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: SUMMARIZE_PATH,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      if (config.summarize === false) {
+        sendJson(res, 200, { ok: false, code: 'disabled', message: '中文概括已在插件配置里关闭' })
+        return
+      }
+      const text = await readBoundedBody(req)
+      if (text === null) {
+        sendJson(res, 413, { code: 'payload-too-large' })
+        return
+      }
+      let parsed
+      try {
+        parsed = JSON.parse(text || '{}')
+      } catch {
+        sendJson(res, 400, { code: 'bad-request', message: 'body must be JSON' })
+        return
+      }
+      // Accept either one name or a batch, so the page can fill the whole table
+      // in a single round-trip instead of one request per row.
+      const names = Array.isArray(parsed.names)
+        ? parsed.names.filter(value => typeof value === 'string').slice(0, 40)
+        : typeof parsed.name === 'string' ? [parsed.name] : []
+      if (names.length === 0) {
+        sendJson(res, 400, { code: 'bad-request', message: 'name or names is required' })
+        return
+      }
+
+      let catalog
+      try {
+        catalog = await collectCatalog(ctx)
+      } catch (error) {
+        sendJson(res, 500, {
+          code: 'catalog-failed',
+          message: error instanceof Error ? error.message : String(error),
+        })
+        return
+      }
+
+      const results = {}
+      for (const name of names) {
+        const summary = catalog.skills.find(entry => entry.name === name)
+        if (!summary) {
+          results[name] = { ok: false, code: 'not-found' }
+          continue
+        }
+        const description = typeof summary.description === 'string' ? summary.description : ''
+        if (description === '') {
+          results[name] = { ok: false, code: 'no-description' }
+          continue
+        }
+        // Already Chinese, or already cached: no model call needed.
+        const key = summaryKey(name, description)
+        const cached = summaryCache.get(key)
+        if (typeof cached === 'string') {
+          results[name] = { ok: true, summaryZh: cached, cached: true }
+          continue
+        }
+        if (isMostlyChinese(description)) {
+          results[name] = { ok: true, summaryZh: description, cached: true, native: true }
+          continue
+        }
+        const skillPath = typeof summary.path === 'string' ? summary.path : ''
+        const body = skillPath ? await readSkillBody(skillPath, 3000) : ''
+        const row = {
+          name,
+          description,
+          category: categoryOf(summary),
+        }
+        const produced = await summarizeSkill(ctx, config, row, body)
+        if (produced === null) {
+          results[name] = { ok: false, code: 'model-unavailable' }
+          continue
+        }
+        summaryCache.set(key, produced)
+        results[name] = { ok: true, summaryZh: produced }
+      }
+      sendJson(res, 200, { ok: true, results })
+    },
+  }), 'skill-manager: POST summarize')
 }
 
 /**
