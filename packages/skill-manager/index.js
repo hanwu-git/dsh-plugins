@@ -22,8 +22,9 @@ export const LIST_PATH = '/skill-manager/list'
 export const REMOVE_PATH = '/skill-manager/remove'
 export const DETAIL_PATH = '/skill-manager/detail'
 export const SUMMARIZE_PATH = '/skill-manager/summarize'
+export const MODELS_PATH = '/skill-manager/models'
 
-export const inject = ['webServer', 'connection', 'skills', 'agents', 'llm']
+export const inject = ['webServer', 'connection', 'skills', 'agents', 'llm', 'agentDefaultModel']
 
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -59,6 +60,12 @@ export const Config = z.object({
   summaryModel: z.string().default(''),
   /** Timeout for one summary request, milliseconds. */
   summaryTimeoutMs: z.number().default(120000).volatile(),
+  /**
+   * Total time one batch may spend, milliseconds. The page asks for summaries in
+   * batches; capping the batch keeps the table from sitting on "generating" and
+   * lets the rest arrive on the next pass.
+   */
+  summaryBatchMs: z.number().default(45000).volatile(),
 })
 
 /* ------------------------------------------------------------------ *
@@ -296,6 +303,26 @@ async function collectCatalog(ctx) {
  * ------------------------------------------------------------------ */
 
 /**
+ * Await a promise, but give up after `ms`.
+ *
+ * A model route that is not logged in can leave a discovery call pending
+ * indefinitely. The picker must still render, so every such call is capped and
+ * the timeout is reported as a per-channel note rather than a hung request.
+ *
+ * @param promise - the operation to bound.
+ * @param ms - timeout in milliseconds.
+ * @returns the resolved value.
+ * @throws when the timeout wins.
+ */
+function withTimeout(promise, ms) {
+  let timer
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`超时（${ms}ms）`)), ms)
+  })
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer))
+}
+
+/**
  * Read the whole `SKILL.md` body, stripped of its frontmatter.
  *
  * The list only needs the frontmatter `description`, but the detail view and
@@ -370,41 +397,101 @@ function summaryKey(name, description) {
 }
 
 /**
- * Ask the Host model service for a short Chinese summary of one skill.
+ * Decide which provider/model writes the summaries.
  *
- * @returns the summary text, or null when no model is available or the call
- *          failed — the caller then falls back to the original description.
+ * Order of preference:
+ * 1. the route the page sent (a model the user picked),
+ * 2. `config.summaryModel`,
+ * 3. the user's own current model selection — the route the app is already
+ *    using, so it is far likelier to be authenticated than "the first provider
+ *    in the registry",
+ * 4. the first provider that reports at least one model.
+ *
+ * @returns `{ ok: true, provider, model, source }` or `{ ok: false, code, reason }`.
  */
-async function summarizeSkill(ctx, config, row, body) {
+async function resolveRoute(ctx, config, route) {
   const llm = ctx.llm
-  if (!llm || typeof llm.stream !== 'function') return null
+  if (!llm || typeof llm.stream !== 'function') {
+    return { ok: false, code: 'no-llm-service', reason: 'Host 没有提供 llm 服务（ctx.llm 不可用）' }
+  }
 
-  // Pick the configured route, else the first provider/model the service lists.
-  let provider = ''
-  let model = ''
-  const configured = String(config.summaryModel || '').trim()
+  const chosen = route && typeof route.provider === 'string' && typeof route.model === 'string'
+    ? route
+    : null
+  if (chosen && chosen.provider !== '' && chosen.model !== '') {
+    return { ok: true, provider: chosen.provider, model: chosen.model, source: 'page' }
+  }
+
+  const configured = String(config?.summaryModel || '').trim()
   if (configured.includes('/')) {
     const cut = configured.indexOf('/')
-    provider = configured.slice(0, cut)
-    model = configured.slice(cut + 1)
-  } else {
-    try {
-      const providers = await llm.listProviders()
-      for (const entry of providers || []) {
-        const pid = entry.id ?? entry.providerId ?? entry.name
-        if (!pid) continue
-        const models = await llm.listModels(pid)
-        const first = (models || [])[0]
-        if (!first?.id) continue
-        provider = pid
-        model = first.id
-        break
-      }
-    } catch {
-      return null
+    const provider = configured.slice(0, cut)
+    const model = configured.slice(cut + 1)
+    if (provider !== '' && model !== '') return { ok: true, provider, model, source: 'config' }
+  }
+
+  try {
+    const current = ctx.agentDefaultModel?.currentSelection?.()
+    if (current && typeof current.provider === 'string' && typeof current.model === 'string'
+      && current.provider !== '' && current.model !== '') {
+      return { ok: true, provider: current.provider, model: current.model, source: 'default-selection' }
+    }
+  } catch {
+    // The service is optional; fall through to the registry scan.
+  }
+
+  let providers
+  try {
+    providers = await llm.listProviders()
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'no-providers',
+      reason: `listProviders() 失败：${error instanceof Error ? error.message : String(error)}`,
     }
   }
-  if (!provider || !model) return null
+  if (!Array.isArray(providers) || providers.length === 0) {
+    return { ok: false, code: 'no-providers', reason: '当前没有任何可用的模型渠道，请先在模型中心连接一个' }
+  }
+  const skipped = []
+  for (const entry of providers) {
+    const pid = entry?.id ?? entry?.providerId ?? entry?.name
+    if (!pid) continue
+    let models
+    try {
+      models = await withTimeout(llm.listModels(pid), 8000)
+    } catch (error) {
+      skipped.push(`${pid}: ${error instanceof Error ? error.message : String(error)}`)
+      continue
+    }
+    const first = Array.isArray(models) ? models[0] : undefined
+    if (!first?.id) {
+      skipped.push(`${pid}: 没有模型`)
+      continue
+    }
+    return { ok: true, provider: pid, model: first.id, source: 'first-available' }
+  }
+  return {
+    ok: false,
+    code: 'no-model',
+    reason: `渠道都没有可用模型${skipped.length ? `（${skipped.slice(0, 4).join('；')}）` : ''}`,
+  }
+}
+
+/**
+ * Ask the Host model service for a short Chinese summary of one skill.
+ *
+ * @returns `{ ok: true, summary }` on success, or `{ ok: false, code, reason }`
+ *          describing exactly which step failed. The reason is surfaced to the
+ *          page so a misconfigured model route is diagnosable from the UI
+ *          instead of showing a generic "model unavailable".
+ */
+async function summarizeSkill(ctx, config, row, body, route) {
+  const llm = ctx.llm
+  const resolved = await resolveRoute(ctx, config, route)
+  if (!resolved.ok) return resolved
+  const provider = resolved.provider
+  const model = resolved.model
 
   const system = [
     '你是 DSH 技能目录的说明撰写助手。请全程用中文。',
@@ -424,8 +511,10 @@ async function summarizeSkill(ctx, config, row, body) {
   // A caller may hand us a partial config (tests, or an older patch row), so the
   // timeout falls back to the documented default instead of aborting at once.
   const timeoutMs = Number(config?.summaryTimeoutMs) > 0 ? Number(config.summaryTimeoutMs) : 120000
-  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; controller.abort(new Error('timeout')) }, timeoutMs)
   let text = ''
+  let failure = ''
   try {
     for await (const chunk of llm.stream({
       provider,
@@ -437,16 +526,27 @@ async function summarizeSkill(ctx, config, row, body) {
       if (chunk.type === 'text-delta') text += chunk.text ?? chunk.delta ?? ''
       else if (chunk.type === 'finish') {
         const kind = chunk.reason?.kind
-        if (kind === 'error' || kind === 'aborted') return null
+        if (kind === 'error' || kind === 'aborted') {
+          const detail = chunk.reason?.failure?.message || chunk.reason?.failure?.code || kind
+          failure = `模型流以 ${kind} 结束：${detail}`
+        }
       }
     }
-  } catch {
-    return null
+  } catch (error) {
+    failure = timedOut
+      ? `调用超时（${timeoutMs}ms）`
+      : `调用抛错：${error instanceof Error ? error.message : String(error)}`
   } finally {
     clearTimeout(timer)
   }
+  if (failure !== '') {
+    return { ok: false, code: timedOut ? 'timeout' : 'model-failed', reason: `${provider}/${model} — ${failure}` }
+  }
   const clean = text.trim().replace(/^["'「『]|["'」』]$/g, '').replace(/\s+/g, ' ')
-  return clean === '' ? null : clean.slice(0, 240)
+  if (clean === '') {
+    return { ok: false, code: 'empty-result', reason: `${provider}/${model} 返回了空文本` }
+  }
+  return { ok: true, summary: clean.slice(0, 240) }
 }
 
 /* ------------------------------------------------------------------ *
@@ -740,6 +840,16 @@ export function apply(ctx, config) {
         sendJson(res, 400, { code: 'bad-request', message: 'body must be JSON' })
         return
       }
+      // `dryRun` resolves the model route and reports it without calling the
+      // model. It answers "which model would write this, and is one available"
+      // in milliseconds, which is what a broken setup needs to see first. It
+      // needs no skill name, so it is handled before the name check.
+      if (parsed.dryRun === true) {
+        const probe = await resolveRoute(ctx, config, parsed.route)
+        sendJson(res, 200, probe)
+        return
+      }
+
       // Accept either one name or a batch, so the page can fill the whole table
       // in a single round-trip instead of one request per row.
       const names = Array.isArray(parsed.names)
@@ -762,7 +872,17 @@ export function apply(ctx, config) {
       }
 
       const results = {}
+      // A batch can name up to 40 skills. Running them all under one deadline
+      // keeps the page from sitting on "generating" for many minutes: whatever
+      // finished is returned, the rest are reported as deferred and retried on
+      // the next pass.
+      const budgetMs = Math.max(5000, Number(config?.summaryBatchMs) > 0 ? Number(config.summaryBatchMs) : 45000)
+      const deadline = Date.now() + budgetMs
       for (const name of names) {
+        if (Date.now() > deadline) {
+          results[name] = { ok: false, code: 'deferred', reason: '本轮时间预算用完，下次继续' }
+          continue
+        }
         const summary = catalog.skills.find(entry => entry.name === name)
         if (!summary) {
           results[name] = { ok: false, code: 'not-found' }
@@ -791,17 +911,70 @@ export function apply(ctx, config) {
           description,
           category: categoryOf(summary),
         }
-        const produced = await summarizeSkill(ctx, config, row, body)
-        if (produced === null) {
-          results[name] = { ok: false, code: 'model-unavailable' }
+        const produced = await summarizeSkill(ctx, config, row, body, parsed.route)
+        if (!produced.ok) {
+          // The reason travels to the page so a bad model route is diagnosable
+          // from the UI instead of a bare "unavailable".
+          results[name] = { ok: false, code: produced.code, reason: produced.reason }
           continue
         }
-        summaryCache.set(key, produced)
-        results[name] = { ok: true, summaryZh: produced }
+        summaryCache.set(key, produced.summary)
+        results[name] = { ok: true, summaryZh: produced.summary }
       }
       sendJson(res, 200, { ok: true, results })
     },
   }), 'skill-manager: POST summarize')
+
+  /* ---- models: the providers and models the page may choose from ---- */
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: MODELS_PATH,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      const llm = ctx.llm
+      if (!llm || typeof llm.listProviders !== 'function') {
+        sendJson(res, 200, { groups: [], note: 'Host 没有提供 llm 服务' })
+        return
+      }
+      let providers
+      try {
+        providers = await llm.listProviders()
+      } catch (error) {
+        sendJson(res, 200, {
+          groups: [],
+          note: `读取模型渠道失败：${error instanceof Error ? error.message : String(error)}`,
+        })
+        return
+      }
+      const groups = []
+      for (const entry of Array.isArray(providers) ? providers : []) {
+        const pid = entry?.id ?? entry?.providerId ?? entry?.name
+        if (!pid) continue
+        let models = []
+        let note = ''
+        try {
+          // A channel that is not logged in can leave listModels pending for a
+          // long time; a short cap keeps the picker responsive and reports the
+          // channel as unusable instead of hanging the whole request.
+          const listed = await withTimeout(llm.listModels(pid), 8000)
+          models = (Array.isArray(listed) ? listed : [])
+            .filter(model => model && typeof model.id === 'string')
+            .map(model => ({ id: model.id, name: model.name || model.id }))
+          if (models.length === 0) note = '没有可用模型'
+        } catch (error) {
+          note = error instanceof Error ? error.message : String(error)
+        }
+        groups.push({ id: pid, label: entry.label || entry.name || pid, models, note })
+      }
+      sendJson(res, 200, { groups })
+    },
+  }), 'skill-manager: POST models')
 }
 
 /**

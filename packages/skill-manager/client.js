@@ -19,6 +19,11 @@ window.__ModuleLoader__.load({
     const NS = 'skillManager'
     const LIST_PATH = '/skill-manager/list'
     const REMOVE_PATH = '/skill-manager/remove'
+    const DETAIL_PATH = '/skill-manager/detail'
+    const SUMMARIZE_PATH = '/skill-manager/summarize'
+    const MODELS_PATH = '/skill-manager/models'
+    /** Where the chosen summary model is remembered. */
+    const ROUTE_KEY = 'skill-manager:summary-route:v1'
 
     const zh = {
       nav: '技能管理',
@@ -49,6 +54,14 @@ window.__ModuleLoader__.load({
       detailSummary: '中文概括',
       detailOriginal: '原始说明',
       detailBody: '技能正文（SKILL.md）',
+      summaryFailed: '中文概括生成失败（{name}）：{message}',
+      modelLabel: '概括模型',
+      modelAuto: '自动选择',
+      modelNone: '未连接模型',
+      modelHint: '中文概括由这个模型生成',
+      diag: '检查模型',
+      diagOk: '模型可用：{provider} / {model}（来源：{source}）',
+      diagFail: '模型不可用：{message}',
       total: '共 {n} 个技能',
       deletableCount: '其中 {n} 个可删除',
       incomplete: '技能发现未完成，列表可能不全；稍后刷新重试。',
@@ -110,6 +123,14 @@ window.__ModuleLoader__.load({
       detailSummary: 'Chinese summary',
       detailOriginal: 'Original description',
       detailBody: 'Skill body (SKILL.md)',
+      summaryFailed: 'Chinese summary failed ({name}): {message}',
+      modelLabel: 'Summary model',
+      modelAuto: 'Automatic',
+      modelNone: 'No model connected',
+      modelHint: 'This model writes the Chinese summaries',
+      diag: 'Check model',
+      diagOk: 'Model ready: {provider} / {model} (source: {source})',
+      diagFail: 'Model unavailable: {message}',
       total: '{n} skills',
       deletableCount: '{n} deletable',
       incomplete: 'Skill discovery did not finish; the list may be incomplete. Refresh to retry.',
@@ -447,6 +468,19 @@ window.__ModuleLoader__.load({
       // Host cache means a restart re-reads them without a model call.
       const [summaries, setSummaries] = useState({})
       const [summarizing, setSummarizing] = useState(false)
+      // The model that writes summaries. Kept in localStorage so the choice
+      // survives a reload; empty means "let the Host pick".
+      const [route, setRoute] = useState(() => {
+        try {
+          const raw = window.localStorage.getItem(ROUTE_KEY)
+          const parsed = raw ? JSON.parse(raw) : null
+          if (parsed && typeof parsed.provider === 'string' && typeof parsed.model === 'string') return parsed
+        } catch { /* ignore a corrupt entry */ }
+        return { provider: '', model: '' }
+      })
+      const [modelGroups, setModelGroups] = useState([])
+      const [modelNote, setModelNote] = useState('')
+      const [diagnosing, setDiagnosing] = useState(false)
       const [busyName, setBusyName] = useState('')
       const [banner, setBanner] = useState(null)
 
@@ -466,6 +500,30 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => { load() }, [load])
+
+      /** Load the model catalog once, so the page can offer a route picker. */
+      useEffect(() => {
+        let cancelled = false
+        ;(async () => {
+          try {
+            const data = await postJson(MODELS_PATH, {})
+            if (cancelled) return
+            setModelGroups(Array.isArray(data.groups) ? data.groups : [])
+            setModelNote(typeof data.note === 'string' ? data.note : '')
+          } catch (failure) {
+            if (!cancelled) setModelNote(failure.message || String(failure))
+          }
+        })()
+        return () => { cancelled = true }
+      }, [])
+
+      /** Remember the chosen route so a reload keeps using the same model. */
+      const chooseRoute = useCallback((next) => {
+        setRoute(next)
+        try {
+          window.localStorage.setItem(ROUTE_KEY, JSON.stringify(next))
+        } catch { /* a blocked storage must not break the page */ }
+      }, [])
       /* Filtering: text query + category + deletable-only. Sorting: column + direction. */
       const filtered = useMemo(
         () => selectRows(rows, { query, category: categoryFilter, onlyDeletable, sortKey, sortDir }),
@@ -517,9 +575,9 @@ window.__ModuleLoader__.load({
       /**
        * Fill in the Chinese summaries the list is missing.
        *
-       * One batched request covers every row that still needs a summary, so
-       * opening the page costs a single model round-trip per skill at most, and
-       * only for English descriptions.
+       * Runs in small batches rather than one big request: a single batch of 40
+       * skills can take minutes and leaves the table stuck on "generating".
+       * Each batch updates the table as it lands, so rows fill in progressively.
        */
       const fillSummaries = useCallback(async (targets) => {
         const names = targets
@@ -527,30 +585,53 @@ window.__ModuleLoader__.load({
           .map(row => row.name)
         if (names.length === 0) return
         setSummarizing(true)
+        const BATCH = 4
         try {
-          const data = await postJson(SUMMARIZE_PATH, { names })
-          const results = data && data.results ? data.results : {}
-          setSummaries(current => {
-            const next = { ...current }
-            for (const [name, value] of Object.entries(results)) {
-              if (value && value.ok && typeof value.summaryZh === 'string') next[name] = value.summaryZh
-              else next[name] = ''
+          for (let i = 0; i < names.length; i += BATCH) {
+            const slice = names.slice(i, i + BATCH)
+            let results = {}
+            try {
+              const data = await postJson(SUMMARIZE_PATH, { names: slice, route })
+              results = data && data.results ? data.results : {}
+            } catch (failure) {
+              // One failed batch must not abandon the rest.
+              for (const name of slice) results[name] = { ok: false, code: 'request-failed', reason: String(failure && failure.message ? failure.message : failure) }
             }
-            return next
-          })
-        } catch {
-          // A failed summary must not break the list: mark these names as tried
-          // so the effect does not retry them forever, and leave the original
-          // description on screen.
-          setSummaries(current => {
-            const next = { ...current }
-            for (const name of names) next[name] = ''
-            return next
-          })
+            setSummaries(current => {
+              const next = { ...current }
+              for (const name of slice) {
+                const value = results[name]
+                next[name] = value && value.ok && typeof value.summaryZh === 'string' ? value.summaryZh : ''
+              }
+              return next
+            })
+            // Surface why a summary was not produced: a misconfigured model
+            // route must be visible, not silently swallowed.
+            const firstFailure = slice
+              .map(name => [name, results[name]])
+              .find(([, value]) => value && value.ok === false && value.code !== 'deferred')
+            if (firstFailure) {
+              const [failedName, value] = firstFailure
+              setBanner({
+                kind: 'error',
+                text: fmt('summaryFailed', {
+                  name: failedName,
+                  message: `${value.code || 'failed'}${value.reason ? ` — ${value.reason}` : ''}`,
+                }),
+              })
+              // A route-level failure would repeat for every remaining batch;
+              // stop here and let the user fix the model choice.
+              if (value.code === 'no-model' || value.code === 'no-providers'
+                || value.code === 'no-llm-service' || value.code === 'model-failed'
+                || value.code === 'timeout') {
+                break
+              }
+            }
+          }
         } finally {
           setSummarizing(false)
         }
-      }, [summaries])
+      }, [summaries, route])
 
       /** The text the description column shows for one row. */
       const summaryFor = useCallback((row) => {
@@ -575,11 +656,48 @@ window.__ModuleLoader__.load({
           .join('\u0000')
       }, [rows, summaries])
 
+      // Guard against re-entering while a pass is running: `fillSummaries` is
+      // rebuilt whenever `summaries` changes, and without this the effect would
+      // start a second pass on every batch that lands.
+      const summaryPassRef = useRef(false)
       useEffect(() => {
-        if (pendingSummaries === '' || summarizing) return
-        const names = pendingSummaries.split('\u0000').slice(0, 40)
-        fillSummaries(rows.filter(row => names.includes(row.name)))
+        if (pendingSummaries === '' || summarizing || summaryPassRef.current) return
+        summaryPassRef.current = true
+        const names = pendingSummaries.split('\u0000').slice(0, 12)
+        Promise.resolve(fillSummaries(rows.filter(row => names.includes(row.name))))
+          .finally(() => { summaryPassRef.current = false })
       }, [pendingSummaries, summarizing, rows, fillSummaries])
+
+      /** Ask the Host which model it would use, without calling the model. */
+      const diagnose = useCallback(async () => {
+        setDiagnosing(true)
+        try {
+          const data = await postJson(SUMMARIZE_PATH, { dryRun: true, route })
+          if (data && data.ok) {
+            const sourceLabel = {
+              page: '页面所选',
+              config: '插件配置',
+              'default-selection': '当前默认模型',
+              'first-available': '第一个可用渠道',
+            }[data.source] || data.source || ''
+            setBanner({
+              kind: 'ok',
+              text: fmt('diagOk', { provider: data.provider, model: data.model, source: sourceLabel }),
+            })
+          } else {
+            setBanner({
+              kind: 'error',
+              text: fmt('diagFail', {
+                message: `${(data && data.code) || 'unknown'}${data && data.reason ? ` — ${data.reason}` : ''}`,
+              }),
+            })
+          }
+        } catch (failure) {
+          setBanner({ kind: 'error', text: fmt('diagFail', { message: String(failure.message || failure) }) })
+        } finally {
+          setDiagnosing(false)
+        }
+      }, [route])
 
       const confirmDelete = useCallback(async () => {
         if (!pending) return
@@ -656,6 +774,39 @@ window.__ModuleLoader__.load({
         h('option', { value: 'deletable:desc' }, `${t('sortDeletable')}：${t('sortDeletableFirst')}`),
         h('option', { value: 'deletable:asc' }, `${t('sortDeletable')}：${t('sortReadOnlyFirst')}`),
         ),
+        // Which model writes the Chinese summaries. Listing it explicitly beats
+        // guessing "the first provider": a profile usually has several channels
+        // and only some are logged in.
+        h('select', {
+          className: 'sm-select',
+          style: styles.select,
+          value: route.provider && route.model ? `${route.provider}/${route.model}` : '',
+          title: t('modelHint'),
+          onChange: event => {
+            const value = event.target.value
+            if (value === '') {
+              chooseRoute({ provider: '', model: '' })
+              return
+            }
+            const cut = value.indexOf('/')
+            chooseRoute({ provider: value.slice(0, cut), model: value.slice(cut + 1) })
+          },
+        },
+        h('option', { value: '' }, t('modelAuto')),
+        ...modelGroups.flatMap(group => {
+          if (group.models.length === 0) return []
+          return group.models.map(model => h('option', {
+            key: `${group.id}/${model.id}`,
+            value: `${group.id}/${model.id}`,
+          }, `${group.label} · ${model.name}`))
+        }),
+        ),
+        h('button', {
+          style: styles.btn,
+          disabled: diagnosing,
+          title: t('modelHint'),
+          onClick: diagnosing ? undefined : diagnose,
+        }, diagnosing ? t('loading') : t('diag')),
         filtering
           ? h('button', {
             style: styles.btn,
