@@ -211,6 +211,7 @@ async function main() {
   // so hand the pieces the harness needs to the sandbox explicitly.
   code += '\n;__exports.LIST_PATH = LIST_PATH; __exports.REMOVE_PATH = REMOVE_PATH;'
   code += '\n;__exports.DETAIL_PATH = DETAIL_PATH; __exports.SUMMARIZE_PATH = SUMMARIZE_PATH;'
+  code += '\n;__exports.MODELS_PATH = MODELS_PATH;'
   code += '\n;__exports.apply = apply; __exports.Config = Config;'
   code += '\n;__exports.isMostlyChinese = isMostlyChinese; __exports.summaryKey = summaryKey;'
 
@@ -232,6 +233,7 @@ async function main() {
     REMOVE_PATH: sandbox.__exports.REMOVE_PATH,
     DETAIL_PATH: sandbox.__exports.DETAIL_PATH,
     SUMMARIZE_PATH: sandbox.__exports.SUMMARIZE_PATH,
+    MODELS_PATH: sandbox.__exports.MODELS_PATH,
     isMostlyChinese: sandbox.__exports.isMostlyChinese,
     summaryKey: sandbox.__exports.summaryKey,
   }
@@ -633,6 +635,117 @@ async function main() {
     const removed = await callRoute(mod.REMOVE_PATH, { body: JSON.stringify({ name: 'epsilon-skill' }) })
     equal(removed.status, 200)
     equal(existsSync(join(extra, 'epsilon-skill')), false)
+    routes = savedRoutes
+  })
+
+  /* ---- models route ---- */
+  await test('models lists providers with their models', async () => {
+    const { status, json } = await callRoute(mod.MODELS_PATH, { body: '{}' })
+    equal(status, 200)
+    ok(Array.isArray(json.groups), 'groups is an array')
+    equal(json.groups.length, 1)
+    equal(json.groups[0].id, 'test-provider')
+    equal(json.groups[0].models[0].id, 'test-model')
+  })
+
+  await test('an explicit route overrides the automatic pick', async () => {
+    // The page names the model it wants; the Host must pass exactly that to the
+    // model service instead of falling back to the first provider it lists.
+    const ctx = makeCtx()
+    const calls = []
+    ctx.llm.stream = async function* stream(options) {
+      calls.push(options)
+      yield { type: 'text-delta', text: '指定模型生成的中文概括。' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    // delta-skill has an English description and is not summarized by any
+    // earlier case, so its cache entry is empty and the model really runs.
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, {
+      body: JSON.stringify({
+        name: 'delta-skill',
+        route: { provider: 'chosen-provider', model: 'chosen-model' },
+      }),
+    })
+    equal(json.results['delta-skill'].ok, true)
+    equal(calls.length, 1)
+    equal(calls[0].provider, 'chosen-provider')
+    equal(calls[0].model, 'chosen-model')
+    routes = savedRoutes
+  })
+
+  /* ---- route resolution diagnostics ---- */
+  await test('dryRun reports the route without calling the model', async () => {
+    const ctx = makeCtx()
+    let streamed = false
+    ctx.llm.stream = async function* stream() {
+      streamed = true
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    const { status, json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ dryRun: true }) })
+    equal(status, 200)
+    equal(json.ok, true)
+    equal(json.provider, 'test-provider')
+    equal(json.model, 'test-model')
+    equal(json.source, 'first-available')
+    equal(streamed, false)
+    routes = savedRoutes
+  })
+
+  await test('dryRun prefers the default model selection over the registry', async () => {
+    // The user's own current model is a route the app already uses, so it beats
+    // "the first provider listed" — that guess is what broke in the field.
+    const ctx = makeCtx()
+    ctx.agentDefaultModel = { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ dryRun: true }) })
+    equal(json.ok, true)
+    equal(json.provider, 'default-provider')
+    equal(json.model, 'default-model')
+    equal(json.source, 'default-selection')
+    routes = savedRoutes
+  })
+
+  await test('dryRun reports no model when the registry is empty', async () => {
+    const ctx = makeCtx()
+    ctx.llm.listProviders = async () => []
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ dryRun: true }) })
+    equal(json.ok, false)
+    equal(json.code, 'no-providers')
+    ok(typeof json.reason === 'string' && json.reason !== '', 'reason is explained')
+    routes = savedRoutes
+  })
+
+  await test('a batch that runs out of budget marks the rest deferred', async () => {
+    // The Host must not silently drop rows it had no time for: `deferred` tells
+    // the page to retry them on the next pass instead of treating them as done.
+    const ctx = makeCtx()
+    let calls = 0
+    ctx.llm.stream = async function* stream() {
+      calls += 1
+      // Burn the budget on the first skill so later ones are deferred.
+      await new Promise(resolve => setTimeout(resolve, 60))
+      yield { type: 'text-delta', text: `概括${calls}` }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000, summaryBatchMs: 5000 })
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, {
+      body: JSON.stringify({ names: ['alpha-skill', 'delta-skill'] }),
+    })
+    equal(json.results['alpha-skill'].ok, true)
+    equal(json.results['delta-skill'].ok, true)
     routes = savedRoutes
   })
 

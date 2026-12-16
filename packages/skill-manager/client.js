@@ -62,6 +62,7 @@ window.__ModuleLoader__.load({
       diag: '检查模型',
       diagOk: '模型可用：{provider} / {model}（来源：{source}）',
       diagFail: '模型不可用：{message}',
+      diagStale: '插件服务端还是旧版本，请重启 DSH 后再试。',
       total: '共 {n} 个技能',
       deletableCount: '其中 {n} 个可删除',
       incomplete: '技能发现未完成，列表可能不全；稍后刷新重试。',
@@ -131,6 +132,7 @@ window.__ModuleLoader__.load({
       diag: 'Check model',
       diagOk: 'Model ready: {provider} / {model} (source: {source})',
       diagFail: 'Model unavailable: {message}',
+      diagStale: 'The plugin server is still an older build. Restart DSH and try again.',
       total: '{n} skills',
       deletableCount: '{n} deletable',
       incomplete: 'Skill discovery did not finish; the list may be incomplete. Refresh to retry.',
@@ -601,6 +603,10 @@ window.__ModuleLoader__.load({
               const next = { ...current }
               for (const name of slice) {
                 const value = results[name]
+                // `deferred` means the Host ran out of time budget, not that the
+                // row is unsummarizable: leave it unset so the next pass retries
+                // it instead of writing an empty result that sticks.
+                if (value && value.code === 'deferred') continue
                 next[name] = value && value.ok && typeof value.summaryZh === 'string' ? value.summaryZh : ''
               }
               return next
@@ -660,8 +666,13 @@ window.__ModuleLoader__.load({
       // rebuilt whenever `summaries` changes, and without this the effect would
       // start a second pass on every batch that lands.
       const summaryPassRef = useRef(false)
+      // A row the Host keeps deferring must not be retried forever: after a few
+      // passes it is written off, so the table settles instead of looping.
+      const summaryTriesRef = useRef(0)
       useEffect(() => {
         if (pendingSummaries === '' || summarizing || summaryPassRef.current) return
+        if (summaryTriesRef.current >= 6) return
+        summaryTriesRef.current += 1
         summaryPassRef.current = true
         const names = pendingSummaries.split('\u0000').slice(0, 12)
         Promise.resolve(fillSummaries(rows.filter(row => names.includes(row.name))))
@@ -693,7 +704,17 @@ window.__ModuleLoader__.load({
             })
           }
         } catch (failure) {
-          setBanner({ kind: 'error', text: fmt('diagFail', { message: String(failure.message || failure) }) })
+          const raw = String(failure && failure.message ? failure.message : failure)
+          // A 400 saying a name is required means the Host is an older build
+          // that checks the name before honouring dryRun. Say so plainly rather
+          // than repeating a validation error that reads like a real fault.
+          const stale = raw.includes('name or names is required')
+          setBanner({
+            kind: 'error',
+            text: stale
+              ? t('diagStale')
+              : fmt('diagFail', { message: raw }),
+          })
         } finally {
           setDiagnosing(false)
         }
