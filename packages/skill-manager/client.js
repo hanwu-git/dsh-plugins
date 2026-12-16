@@ -23,6 +23,7 @@ window.__ModuleLoader__.load({
     const SUMMARIZE_PATH = '/skill-manager/summarize'
     const MODELS_PATH = '/skill-manager/models'
     const README_PATH = '/skill-manager/readme'
+    const CACHE_PATH = '/skill-manager/cache'
     /** Where the chosen summary model is remembered. */
     const ROUTE_KEY = 'skill-manager:summary-route:v1'
 
@@ -67,6 +68,9 @@ window.__ModuleLoader__.load({
       help: '使用说明',
       helpTitle: '技能管理 · 使用说明',
       helpClose: '关闭',
+      cacheHint: '已翻译的中文概括会保存在本地，重启后不再重复翻译；点击清空可强制重新生成',
+      cacheClear: '清空译文缓存（{n}）',
+      cacheCleared: '译文缓存已清空，下次会重新翻译。',
       total: '共 {n} 个技能',
       deletableCount: '其中 {n} 个可删除',
       incomplete: '技能发现未完成，列表可能不全；稍后刷新重试。',
@@ -140,6 +144,9 @@ window.__ModuleLoader__.load({
       help: 'Help',
       helpTitle: 'Skill manager · Help',
       helpClose: 'Close',
+      cacheHint: 'Translated summaries are stored locally and are not re-translated after a restart. Clear to force regeneration.',
+      cacheClear: 'Clear summary cache ({n})',
+      cacheCleared: 'Summary cache cleared; the next pass will translate again.',
       total: '{n} skills',
       deletableCount: '{n} deletable',
       incomplete: 'Skill discovery did not finish; the list may be incomplete. Refresh to retry.',
@@ -206,6 +213,13 @@ window.__ModuleLoader__.load({
       head: { display: 'flex', flexDirection: 'column', gap: 4 },
       headRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
       /* The "?" affordance: small, circular, quiet until hovered. */
+      /* A button for a rare, secondary action: readable but visually quiet. */
+      btnQuiet: {
+        padding: '5px 10px', fontSize: 12, cursor: 'pointer', borderRadius: 6,
+        color: 'var(--dsw-alias-label-secondary, #a0a0a8)',
+        background: 'transparent',
+        border: '1px solid var(--dsw-alias-border-l1, #2c2c31)',
+      },
       helpBtn: {
         flex: '0 0 auto', width: 22, height: 22, lineHeight: '20px', padding: 0,
         fontSize: 13, fontWeight: 600, textAlign: 'center', cursor: 'pointer',
@@ -530,8 +544,32 @@ window.__ModuleLoader__.load({
       const [readme, setReadme] = useState('')
       const [readmeNote, setReadmeNote] = useState('')
       const [readmeBusy, setReadmeBusy] = useState(false)
+      /** How many summaries the Host has cached on disk. */
+      const [cacheCount, setCacheCount] = useState(-1)
       const [busyName, setBusyName] = useState('')
       const [banner, setBanner] = useState(null)
+
+      /** Read how many summaries are cached on disk. */
+      const refreshCacheCount = useCallback(async () => {
+        try {
+          const data = await postJson(CACHE_PATH, {})
+          setCacheCount(typeof data.count === 'number' ? data.count : -1)
+        } catch {
+          setCacheCount(-1)
+        }
+      }, [])
+
+      /** Drop every cached summary, so the next pass retranslates from scratch. */
+      const clearCache = useCallback(async () => {
+        try {
+          await postJson(CACHE_PATH, { action: 'clear' })
+          setCacheCount(0)
+          setSummaries({})
+          setBanner({ kind: 'ok', text: t('cacheCleared') })
+        } catch (failure) {
+          setBanner({ kind: 'error', text: String(failure && failure.message ? failure.message : failure) })
+        }
+      }, [])
 
       const load = useCallback(async () => {
         setLoading(true)
@@ -546,7 +584,9 @@ window.__ModuleLoader__.load({
         } finally {
           setLoading(false)
         }
-      }, [])
+        // The cache count drives whether the clear button is offered at all.
+        refreshCacheCount()
+      }, [refreshCacheCount])
 
       useEffect(() => { load() }, [load])
 
@@ -725,6 +765,7 @@ window.__ModuleLoader__.load({
         Promise.resolve(fillSummaries(rows.filter(row => names.includes(row.name))))
           .finally(() => { summaryPassRef.current = false })
       }, [pendingSummaries, summarizing, rows, fillSummaries])
+
 
       /** Open the help panel, fetching the README the first time. */
       const openHelp = useCallback(async () => {
@@ -915,6 +956,15 @@ window.__ModuleLoader__.load({
           onClick: loading ? undefined : load,
           disabled: loading,
         }, loading ? t('loading') : t('refresh')),
+        // Clearing the cache is a deliberate, rarely wanted action: keep it
+        // quiet, and only offer it once there is something to clear.
+        cacheCount > 0
+          ? h('button', {
+            style: styles.btnQuiet,
+            title: t('cacheHint'),
+            onClick: clearCache,
+          }, fmt('cacheClear', { n: cacheCount }))
+          : null,
       )
 
       /* banners */

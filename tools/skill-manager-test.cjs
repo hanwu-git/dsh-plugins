@@ -202,8 +202,9 @@ async function main() {
     'const join = __path.join; const resolve = __path.resolve; const dirname = __path.dirname; const basename = __path.basename',
   )
   code = code.replace(
-    /import \{ readdir, rm, stat, readFile \} from 'node:fs\/promises'/,
-    'const readdir = __fs.readdir; const rm = __fs.rm; const stat = __fs.stat; const readFile = __fs.readFile',
+    /import \{ readdir, rm, stat, readFile, mkdir, writeFile, rename \} from 'node:fs\/promises'/,
+    'const readdir = __fs.readdir; const rm = __fs.rm; const stat = __fs.stat; const readFile = __fs.readFile;'
+    + ' const mkdir = __fs.mkdir; const writeFile = __fs.writeFile; const rename = __fs.rename',
   )
   code = code.replace(
     /import \{ fileURLToPath \} from 'node:url'/,
@@ -224,6 +225,10 @@ async function main() {
   code += '\n;__exports.DETAIL_PATH = DETAIL_PATH; __exports.SUMMARIZE_PATH = SUMMARIZE_PATH;'
   code += '\n;__exports.MODELS_PATH = MODELS_PATH;'
   code += '\n;__exports.README_PATH = README_PATH;'
+  code += '\n;__exports.CACHE_PATH = CACHE_PATH;'
+  code += '\n;__exports.flushSummaryCacheForTest = flushSummaryCacheForTest;'
+  code += '\n;__exports.summaryKeyForTest = summaryKeyForTest;'
+  code += '\n;__exports.resetSummaryCacheForTest = resetSummaryCacheForTest;'
   code += '\n;__exports.apply = apply; __exports.Config = Config;'
   code += '\n;__exports.isMostlyChinese = isMostlyChinese; __exports.summaryKey = summaryKey;'
 
@@ -248,6 +253,10 @@ async function main() {
     SUMMARIZE_PATH: sandbox.__exports.SUMMARIZE_PATH,
     MODELS_PATH: sandbox.__exports.MODELS_PATH,
     README_PATH: sandbox.__exports.README_PATH,
+    CACHE_PATH: sandbox.__exports.CACHE_PATH,
+    flushSummaryCacheForTest: sandbox.__exports.flushSummaryCacheForTest,
+    summaryKeyForTest: sandbox.__exports.summaryKeyForTest,
+    resetSummaryCacheForTest: sandbox.__exports.resetSummaryCacheForTest,
     isMostlyChinese: sandbox.__exports.isMostlyChinese,
     summaryKey: sandbox.__exports.summaryKey,
   }
@@ -788,6 +797,153 @@ async function main() {
     equal(json.ok, true)
     routes = savedRoutes
     liveAgents = savedAgents
+  })
+
+  /* ---- persisted summary cache ---- */
+  await test('a summary is written to the profile cache file', async () => {
+    const profileDir = mkdtempSync(join(tmpdir(), 'sm-cache-'))
+    mod.resetSummaryCacheForTest(profileDir)
+    const ctx = makeCtx()
+    ctx.get = name => (name === 'profileContext' ? { dir: profileDir } : undefined)
+    ctx.llm.stream = async function* stream() {
+      yield { type: 'text-delta', text: '把想法理清楚再动手。' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ names: ['alpha-skill'] }) })
+    equal(json.results['alpha-skill'].ok, true)
+    // The write is debounced, so force the flush the plugin performs on exit.
+    await mod.flushSummaryCacheForTest()
+    const cacheFile = join(profileDir, 'skill-manager-summaries.json')
+    ok(existsSync(cacheFile), 'cache file written')
+    const parsed = JSON.parse(readFileSync(cacheFile, 'utf8'))
+    const values = Object.values(parsed.entries)
+    ok(values.includes('把想法理清楚再动手。'), 'summary persisted')
+    routes = savedRoutes
+  })
+
+  await test('a persisted summary is reused instead of translated again', async () => {
+    // The whole point: a restart must not pay for the same translation twice.
+    const profileDir = mkdtempSync(join(tmpdir(), 'sm-cache-'))
+    mod.resetSummaryCacheForTest(profileDir)
+    const key = mod.summaryKeyForTest('alpha-skill', 'Alpha does the first thing.')
+    writeFileSync(
+      join(profileDir, 'skill-manager-summaries.json'),
+      JSON.stringify({ version: 1, entries: { [key]: '上次已经翻好的中文。' } }),
+      'utf8',
+    )
+    const ctx = makeCtx()
+    ctx.get = name => (name === 'profileContext' ? { dir: profileDir } : undefined)
+    let called = 0
+    ctx.llm.stream = async function* stream() {
+      called += 1
+      yield { type: 'text-delta', text: '不该被调用' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ names: ['alpha-skill'] }) })
+    equal(json.results['alpha-skill'].ok, true)
+    equal(json.results['alpha-skill'].summaryZh, '上次已经翻好的中文。')
+    equal(json.results['alpha-skill'].cached, true)
+    equal(called, 0, 'the model was not called')
+    routes = savedRoutes
+  })
+
+  await test('a changed description is translated again', async () => {
+    // A cache keyed only on the name would show a stale blurb after an upgrade.
+    const profileDir = mkdtempSync(join(tmpdir(), 'sm-cache-'))
+    mod.resetSummaryCacheForTest(profileDir)
+    const staleKey = mod.summaryKeyForTest('alpha-skill', 'an old description that no longer applies')
+    writeFileSync(
+      join(profileDir, 'skill-manager-summaries.json'),
+      JSON.stringify({ version: 1, entries: { [staleKey]: '过期的中文。' } }),
+      'utf8',
+    )
+    const ctx = makeCtx()
+    ctx.get = name => (name === 'profileContext' ? { dir: profileDir } : undefined)
+    let called = 0
+    ctx.llm.stream = async function* stream() {
+      called += 1
+      yield { type: 'text-delta', text: '新的中文概括。' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    const { json } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ names: ['alpha-skill'] }) })
+    equal(json.results['alpha-skill'].summaryZh, '新的中文概括。')
+    equal(called, 1, 'the model was called once')
+    routes = savedRoutes
+  })
+
+  await test('a corrupt cache file is ignored, not fatal', async () => {
+    const profileDir = mkdtempSync(join(tmpdir(), 'sm-cache-'))
+    mod.resetSummaryCacheForTest(profileDir)
+    writeFileSync(join(profileDir, 'skill-manager-summaries.json'), '{ this is not json', 'utf8')
+    const ctx = makeCtx()
+    ctx.get = name => (name === 'profileContext' ? { dir: profileDir } : undefined)
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    const { status } = await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ names: ['alpha-skill'] }) })
+    equal(status, 200)
+    routes = savedRoutes
+  })
+
+  await test('the cache route reports its size and can clear itself', async () => {
+    const profileDir = mkdtempSync(join(tmpdir(), 'sm-cache-'))
+    mod.resetSummaryCacheForTest(profileDir)
+    const ctx = makeCtx()
+    ctx.get = name => (name === 'profileContext' ? { dir: profileDir } : undefined)
+    ctx.llm.stream = async function* stream() {
+      yield { type: 'text-delta', text: '一条概括。' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [], summaryTimeoutMs: 5000 })
+    await callRoute(mod.SUMMARIZE_PATH, { body: JSON.stringify({ names: ['alpha-skill'] }) })
+    const stats = await callRoute(mod.CACHE_PATH, { body: '{}' })
+    equal(stats.json.ok, true)
+    equal(stats.json.persistent, true)
+    ok(stats.json.count >= 1, 'at least one cached summary')
+    const cleared = await callRoute(mod.CACHE_PATH, { body: JSON.stringify({ action: 'clear' }) })
+    equal(cleared.json.count, 0)
+    const after = await callRoute(mod.CACHE_PATH, { body: '{}' })
+    equal(after.json.count, 0)
+    routes = savedRoutes
+  })
+
+  await test('the list route carries persisted summaries without a model call', async () => {
+    // Opening the page must not re-translate: the summaries are already on disk.
+    const profileDir = mkdtempSync(join(tmpdir(), 'sm-cache-'))
+    mod.resetSummaryCacheForTest(profileDir)
+    const key = mod.summaryKeyForTest('alpha-skill', 'Alpha does the first thing.')
+    writeFileSync(
+      join(profileDir, 'skill-manager-summaries.json'),
+      JSON.stringify({ version: 1, entries: { [key]: '磁盘上已有的中文。' } }),
+      'utf8',
+    )
+    const ctx = makeCtx()
+    ctx.get = name => (name === 'profileContext' ? { dir: profileDir } : undefined)
+    let called = 0
+    ctx.llm.stream = async function* stream() {
+      called += 1
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    const savedRoutes = routes
+    routes = {}
+    mod.apply(ctx, { extraUserRoots: [] })
+    const { json } = await callRoute(mod.LIST_PATH, { body: '{}' })
+    const alpha = json.rows.find(row => row.name === 'alpha-skill')
+    equal(alpha.summaryZh, '磁盘上已有的中文。')
+    equal(alpha.needsSummary, false, 'the row does not ask for a summary')
+    equal(called, 0, 'no model call on list')
+    routes = savedRoutes
   })
 
   /* ---- report ---- */

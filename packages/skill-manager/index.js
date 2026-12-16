@@ -13,7 +13,7 @@
  * user-writable skill root: bundled, plugin-provided and custom-root entries
  * are reported as read-only instead of being silently removed.
  */
-import { readdir, rm, stat, readFile } from 'node:fs/promises'
+import { readdir, rm, stat, readFile, mkdir, writeFile, rename } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join, resolve, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,6 +25,28 @@ export const DETAIL_PATH = '/skill-manager/detail'
 export const SUMMARIZE_PATH = '/skill-manager/summarize'
 export const MODELS_PATH = '/skill-manager/models'
 export const README_PATH = '/skill-manager/readme'
+export const CACHE_PATH = '/skill-manager/cache'
+
+/* ---- test hooks: the offline suite drives these directly ---- */
+export const flushSummaryCacheForTest = () => flushSummaryCache()
+export const summaryKeyForTest = (name, description) => summaryKey(name, description)
+/**
+ * Point the cache at a directory and forget what was loaded.
+ *
+ * The cache path is module state, resolved once per process, so a test that
+ * exercises several profiles must be able to reset it; production code never
+ * calls this.
+ */
+export function resetSummaryCacheForTest(dir) {
+  summaryCache.clear()
+  summaryCacheLoad = null
+  summaryCacheDirty = false
+  if (summaryCacheTimer !== null) {
+    clearTimeout(summaryCacheTimer)
+    summaryCacheTimer = null
+  }
+  summaryCachePath = dir === '' ? '' : join(dir, 'skill-manager-summaries.json')
+}
 
 export const inject = ['webServer', 'connection', 'skills', 'agents', 'llm', 'agentDefaultModel']
 
@@ -369,14 +391,129 @@ function isMostlyChinese(text) {
 }
 
 /**
- * The Chinese-summary cache, keyed by skill name and description.
+ * The Chinese-summary cache.
  *
- * Keying on the description as well as the name means an upgraded skill whose
- * description changed gets re-summarized instead of showing a stale blurb. The
- * cache lives in memory only: it is a convenience, not data worth persisting,
- * and a restart simply regenerates what the user opens.
+ * Keyed by skill name plus a hash of the description, so an upgraded skill whose
+ * description changed is re-summarized instead of showing a stale blurb — that
+ * is the whole point of the key. The map is a write-through view over a JSON
+ * file in the profile directory: a summary costs a model call, so it must
+ * survive a restart instead of being regenerated every launch.
  */
 const summaryCache = new Map()
+/** Where the cache is persisted; empty until `apply` resolves the profile. */
+let summaryCachePath = ''
+/** The in-flight or completed load, so callers can await it exactly once. */
+let summaryCacheLoad = null
+/** A pending write, so bursts of summaries become one file write. */
+let summaryCacheTimer = null
+let summaryCacheDirty = false
+
+/**
+ * Resolve the profile directory, which is where user-owned state belongs.
+ *
+ * A published plugin cannot carry one machine's absolute path, so this asks the
+ * Host. When the service is unavailable the cache stays in memory only, which
+ * is a graceful degradation rather than a failure.
+ *
+ * @param ctx - plugin context.
+ * @returns the directory, or an empty string.
+ */
+function resolveProfileDir(ctx) {
+  try {
+    const profile = ctx?.get?.('profileContext')
+    if (profile && typeof profile.dir === 'string' && profile.dir !== '') return profile.dir
+  } catch {
+    // The service is optional; fall back to memory-only caching.
+  }
+  return ''
+}
+
+/**
+ * Load the persisted cache once, and let every caller await that same load.
+ *
+ * Returning the in-flight promise matters: the list and summarize routes call
+ * this before deciding what needs a model call, so a request that arrives while
+ * the file is still being read must wait for it instead of seeing an empty cache
+ * and re-translating skills that a previous session already did.
+ *
+ * A corrupt or unreadable file is ignored on purpose: the cache is an
+ * optimization, so losing it costs one regeneration, never correctness.
+ *
+ * @returns a promise that settles when the cache is in memory.
+ */
+function loadSummaryCache() {
+  if (summaryCachePath === '') return Promise.resolve()
+  if (summaryCacheLoad !== null) return summaryCacheLoad
+  summaryCacheLoad = (async () => {
+    try {
+      const raw = await readFile(summaryCachePath, 'utf8')
+      const parsed = JSON.parse(raw)
+      const entries = parsed && typeof parsed.entries === 'object' ? parsed.entries : {}
+      for (const [key, value] of Object.entries(entries)) {
+        if (typeof value === 'string' && value !== '') summaryCache.set(key, value)
+      }
+    } catch {
+      // No file yet, or unreadable: start empty.
+    }
+  })()
+  return summaryCacheLoad
+}
+
+/** Write the cache to disk, coalescing bursts into one write. */
+function scheduleSummaryCacheWrite() {
+  if (summaryCachePath === '') return
+  summaryCacheDirty = true
+  if (summaryCacheTimer !== null) return
+  summaryCacheTimer = setTimeout(() => {
+    summaryCacheTimer = null
+    flushSummaryCache().catch(() => { /* a failed write only costs a regeneration */ })
+  }, 800)
+  // Do not hold the process open just to flush a cache.
+  if (typeof summaryCacheTimer.unref === 'function') summaryCacheTimer.unref()
+}
+
+/** Write the cache immediately. */
+async function flushSummaryCache() {
+  if (summaryCachePath === '' || !summaryCacheDirty) return
+  summaryCacheDirty = false
+  const entries = {}
+  for (const [key, value] of summaryCache) entries[key] = value
+  const body = JSON.stringify({ version: 1, entries }, null, 0)
+  try {
+    await mkdir(dirname(summaryCachePath), { recursive: true })
+    // Write beside the target and rename, so a crash mid-write cannot leave a
+    // truncated file that would lose the whole cache.
+    const temp = `${summaryCachePath}.tmp`
+    await writeFile(temp, body, 'utf8')
+    await rename(temp, summaryCachePath)
+  } catch {
+    summaryCacheDirty = true
+  }
+}
+
+/**
+ * Store one summary and persist it.
+ *
+ * @param key - cache key from {@link summaryKey}.
+ * @param value - the Chinese summary.
+ */
+function rememberSummary(key, value) {
+  summaryCache.set(key, value)
+  scheduleSummaryCacheWrite()
+}
+
+/** Drop cached summaries for skills that no longer exist. */
+function pruneSummaryCache(liveKeys) {
+  let removed = 0
+  for (const key of [...summaryCache.keys()]) {
+    if (!liveKeys.has(key)) {
+      summaryCache.delete(key)
+      removed += 1
+    }
+  }
+  if (removed > 0) scheduleSummaryCacheWrite()
+  return removed
+}
 
 /**
  * The cache key for one skill's Chinese summary.
@@ -558,6 +695,19 @@ async function summarizeSkill(ctx, config, row, body, route) {
 export function apply(ctx, config) {
   const roots = userRoots(ctx, config)
 
+  // Summaries cost a model call, so they are cached on disk in the profile
+  // directory and survive a restart. Only a new or changed skill is translated
+  // again; everything else is read back from the cache.
+  const profileDir = resolveProfileDir(ctx)
+  if (profileDir !== '') {
+    const target = join(profileDir, 'skill-manager-summaries.json')
+    if (target !== summaryCachePath) {
+      summaryCachePath = target
+      summaryCacheLoad = null
+    }
+  }
+  loadSummaryCache().catch(() => { /* start empty; the cache is only an optimization */ })
+
   /* ---- list: the live catalog ---- */
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
@@ -590,6 +740,9 @@ export function apply(ctx, config) {
       }
 
       const rows = []
+      // Load the persisted summaries first, so the list already carries the
+      // Chinese text an earlier session produced instead of asking for it again.
+      await loadSummaryCache()
       for (const summary of summaries) {
         const skillPath = typeof summary.path === 'string' ? summary.path : ''
         const dir = skillPath ? dirname(resolve(skillPath)) : ''
@@ -598,8 +751,12 @@ export function apply(ctx, config) {
         if (!description && skillPath) description = await readFrontmatterDescription(skillPath)
         // A Chinese description is already what the page wants; only English
         // ones are worth a model round-trip, and only when the cache has it.
-        const needsSummary = config.summarize !== false && description !== '' && !isMostlyChinese(description)
-        const cached = needsSummary ? summaryCache.get(summaryKey(summary.name, description)) : undefined
+        const englishOnly = config.summarize !== false && description !== '' && !isMostlyChinese(description)
+        const cached = englishOnly ? summaryCache.get(summaryKey(summary.name, description)) : undefined
+        // `needsSummary` drives the page's fill-in pass, so a row that already
+        // has a cached summary must not ask for one — otherwise every open of
+        // the page would queue a translation the cache could answer.
+        const needsSummary = englishOnly && typeof cached !== 'string'
         rows.push({
           name: summary.name,
           description,
@@ -874,6 +1031,10 @@ export function apply(ctx, config) {
       }
 
       const results = {}
+      // Make sure the persisted cache is in memory before deciding what needs a
+      // model call: otherwise a request that races the initial load would
+      // re-translate skills that were already done in an earlier session.
+      await loadSummaryCache()
       // A batch can name up to 40 skills. Running them all under one deadline
       // keeps the page from sitting on "generating" for many minutes: whatever
       // finished is returned, the rest are reported as deferred and retried on
@@ -920,7 +1081,9 @@ export function apply(ctx, config) {
           results[name] = { ok: false, code: produced.code, reason: produced.reason }
           continue
         }
-        summaryCache.set(key, produced.summary)
+        // Persist immediately: a summary that cost a model call must not be
+        // lost if the app closes before the debounced write fires.
+        rememberSummary(key, produced.summary)
         results[name] = { ok: true, summaryZh: produced.summary }
       }
       sendJson(res, 200, { ok: true, results })
@@ -977,6 +1140,50 @@ export function apply(ctx, config) {
       sendJson(res, 200, { groups })
     },
   }), 'skill-manager: POST models')
+
+  /* ---- cache: inspect and clear the persisted summaries ---- */
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: CACHE_PATH,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      const text = await readBoundedBody(req)
+      if (text === null) {
+        sendJson(res, 413, { code: 'payload-too-large' })
+        return
+      }
+      let parsed
+      try {
+        parsed = JSON.parse(text || '{}')
+      } catch {
+        sendJson(res, 400, { code: 'bad-request', message: 'body must be JSON' })
+        return
+      }
+      await loadSummaryCache()
+
+      if (parsed.action === 'clear') {
+        summaryCache.clear()
+        scheduleSummaryCacheWrite()
+        await flushSummaryCache()
+        sendJson(res, 200, { ok: true, count: 0, path: summaryCachePath })
+        return
+      }
+
+      // Default action: report what is cached and where it lives.
+      sendJson(res, 200, {
+        ok: true,
+        count: summaryCache.size,
+        path: summaryCachePath,
+        persistent: summaryCachePath !== '',
+      })
+    },
+  }), 'skill-manager: POST cache')
 
   /* ---- readme: the plugin's own documentation, for the "?" button ---- */
   ctx.effect(() => ctx.webServer.register({
