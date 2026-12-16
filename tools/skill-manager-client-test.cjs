@@ -40,15 +40,22 @@ function equal(actual, expected, message) {
  * Load the module
  * ------------------------------------------------------------------ */
 
-/** A minimal React stand-in: enough for the module body to define components. */
+/**
+ * A minimal React stand-in: enough for the module body to define components and
+ * for a render pass to run.
+ *
+ * `useMemo` must CALL its factory (returning the function itself would make the
+ * page blow up on `categoryOptions.map`), and `useState` returns a setter so a
+ * handler that fires during render does not throw.
+ */
 function fakeReact() {
   const identity = value => value
   return {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useCallback: identity,
     useEffect: () => {},
-    useMemo: identity,
-    useRef: () => ({ current: null }),
+    useMemo: factory => factory(),
+    useRef: initial => ({ current: initial === undefined ? null : initial }),
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
   }
 }
@@ -325,6 +332,56 @@ test('category rank puts the actionable groups first', () => {
   ok(CATEGORY_RANK.project < CATEGORY_RANK.plugin, 'project before plugin')
   ok(CATEGORY_RANK.plugin < CATEGORY_RANK.bundled, 'plugin before bundled')
   ok(CATEGORY_RANK.bundled < CATEGORY_RANK.unknown, 'bundled before unknown')
+})
+
+/**
+ * Every React hook the file calls must be destructured from `React`.
+ *
+ * The loader above never renders the component, so a hook that is used but not
+ * destructured would only fail in the real browser — with a blank panel and no
+ * clue in the console. This static check closes that gap: it reads the source
+ * and compares the hooks called against the names pulled off `React`.
+ */
+function auditHooks(source) {
+  const destructure = /const\s*\{([^}]+)\}\s*=\s*React/.exec(source)
+  const declared = new Set(
+    destructure
+      ? destructure[1].split(',').map(part => part.trim()).filter(Boolean)
+      : [],
+  )
+  // Hook names start with `use` followed by a capital letter.
+  const called = new Set()
+  const callPattern = /\b(use[A-Z][A-Za-z0-9]*)\s*\(/g
+  let match
+  while ((match = callPattern.exec(source)) !== null) called.add(match[1])
+  // `React.useX(...)` is fine without destructuring.
+  const qualified = new Set()
+  const qualifiedPattern = /\bReact\.(use[A-Z][A-Za-z0-9]*)\s*\(/g
+  while ((match = qualifiedPattern.exec(source)) !== null) qualified.add(match[1])
+  const missing = [...called].filter(name => !declared.has(name) && !qualified.has(name))
+  return { declared: [...declared], called: [...called], missing }
+}
+
+test('every hook the page calls is destructured from React', () => {
+  const audit = auditHooks(readFileSync(SRC, 'utf8'))
+  ok(audit.called.length > 0, 'the source calls at least one hook')
+  equal(audit.missing, [])
+})
+
+test('the hook audit catches a missing destructure', () => {
+  // Guard the guard: prove the check fails when a hook is used but not pulled
+  // off React, which is exactly the bug that blanked the panel.
+  const broken = "const React = require('react')\nconst { useState } = React\nuseRef(false)\n"
+  equal(auditHooks(broken).missing, ['useRef'])
+})
+
+test('the page renders without throwing', () => {
+  // A static load proves nothing about the component body: the missing `useRef`
+  // only failed when the function actually ran, and the panel went blank with no
+  // console clue. Rendering it here turns that class of bug into a test failure.
+  ok(typeof moduleValue.SkillManagerPage === 'function', 'the component is exported')
+  const tree = moduleValue.SkillManagerPage()
+  ok(tree !== null && tree !== undefined, 'render returned a tree')
 })
 
 /* ------------------------------------------------------------------ *

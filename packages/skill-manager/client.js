@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
   id: '@local/skill-manager',
   factory(require) {
     const React = require('react')
-    const { useCallback, useEffect, useMemo, useState } = React
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
     const h = React.createElement
 
     const NS = 'skillManager'
@@ -1065,7 +1065,19 @@ window.__ModuleLoader__.load({
     }
 
     // The pure view helpers ride along on the module value so the offline suite
-    // can exercise the exact code the page runs, not a copy of it.
-    return { apply, inject: ['slots', 'locale'], selectRows, presentCategories, isFiltering, compareRows, matchesQuery, CATEGORY_RANK }
+    // can exercise the exact code the page runs, not a copy of it. The component
+    // itself is exported too, so a smoke test can render it and catch a runtime
+    // error (a missing hook, an undefined helper) that a static load would miss.
+    return {
+      apply,
+      inject: ['slots', 'locale'],
+      SkillManagerPage,
+      selectRows,
+      presentCategories,
+      isFiltering,
+      compareRows,
+      matchesQuery,
+      CATEGORY_RANK,
+    }
   },
 })
