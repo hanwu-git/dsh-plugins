@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.1",
-          "publishTimestamp": 1797394341,
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.5.0",
-          "publishTimestamp": 1797394341,
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1797394341,
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.2.7",
-          "publishTimestamp": 1797394341,
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.1",
-          "publishTimestamp": 1797394341,
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.1.2",
-          "publishTimestamp": 1797394341,
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/tool-picker"
           },
           "engines": {
@@ -241,11 +241,11 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1797394341,
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/verify-new"
           },
           "engines": {
@@ -271,16 +271,16 @@
         "directory": "packages/skill-manager"
       },
       "dist-tags": {
-        "latest": "0.3.2"
+        "latest": "0.3.3"
       },
       "versions": [
         {
-          "version": "0.3.2",
-          "publishTimestamp": 1797394341,
+          "version": "0.3.3",
+          "publishTimestamp": 1797395146,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "74dfd2e4065fe41d44bb750778ebaa1820da8b34",
+            "commit": "326b686d2e47efa8f335bfb1d8f4c1e1f8127560",
             "path": "packages/skill-manager"
           },
           "engines": {
