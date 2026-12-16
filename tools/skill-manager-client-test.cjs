@@ -385,6 +385,80 @@ test('the page renders without throwing', () => {
 })
 
 /* ------------------------------------------------------------------ *
+ * Markdown rendering (the README panel)
+ * ------------------------------------------------------------------ */
+
+const { renderMarkdown } = moduleValue
+const h = (type, props, ...children) => ({ type, props, children })
+
+/** Flatten a rendered tree to its text, for assertions. */
+function textOf(node) {
+  if (node === null || node === undefined) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  return textOf(node.children)
+}
+
+test('markdown renders a heading as a heading element', () => {
+  const tree = renderMarkdown('## 功能', h)
+  equal(tree.length, 1)
+  equal(tree[0].type, 'h3')
+  equal(textOf(tree[0]), '功能')
+})
+
+test('markdown renders a table with header and body rows', () => {
+  const md = ['| 功能 | 说明 |', '|---|---|', '| 列表 | 看技能 |', '| 删除 | 删技能 |'].join('\n')
+  const tree = renderMarkdown(md, h)
+  const table = tree[0].children[0]
+  equal(table.type, 'table')
+  equal(table.children[0].children[0].type, 'tr', 'header row')
+  equal(table.children[1].children.length, 2, 'two body rows')
+})
+
+test('markdown renders a fenced code block', () => {
+  const md = ['```', 'pnpm add x', '```'].join('\n')
+  const tree = renderMarkdown(md, h)
+  equal(tree[0].type, 'pre')
+  ok(textOf(tree[0]).includes('pnpm add x'), 'code text preserved')
+})
+
+test('markdown renders bullet lists', () => {
+  const md = ['- 第一', '- 第二'].join('\n')
+  const tree = renderMarkdown(md, h)
+  equal(tree[0].type, 'ul')
+  equal(tree[0].children.length, 2)
+})
+
+test('markdown renders inline code and bold', () => {
+  const tree = renderMarkdown('用 `pnpm` 安装 **技能**', h)
+  const paragraph = tree[0]
+  const kinds = paragraph.children.filter(child => typeof child === 'object').map(child => child.type)
+  ok(kinds.includes('code'), 'inline code rendered')
+  ok(kinds.includes('strong'), 'bold rendered')
+})
+
+test('markdown renders a plain paragraph', () => {
+  const tree = renderMarkdown('就是一段话。', h)
+  equal(tree[0].type, 'p')
+  equal(textOf(tree[0]), '就是一段话。')
+})
+
+test('markdown handles empty input', () => {
+  equal(renderMarkdown('', h).length, 0)
+  equal(renderMarkdown(undefined, h).length, 0)
+})
+
+test('markdown renders the real README without throwing', () => {
+  // The shipped README is the actual input; a parser that chokes on it would
+  // leave the help panel empty.
+  const real = readFileSync(join(__dirname, '..', 'packages', 'skill-manager', 'README.md'), 'utf8')
+  const tree = renderMarkdown(real, h)
+  ok(tree.length > 10, 'produced many blocks')
+  const text = textOf(tree)
+  ok(text.includes('技能管理'), 'content survives rendering')
+})
+
+/* ------------------------------------------------------------------ *
  * Report
  * ------------------------------------------------------------------ */
 

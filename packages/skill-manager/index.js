@@ -16,6 +16,7 @@
 import { readdir, rm, stat, readFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join, resolve, dirname, basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import z from '@deepseek-ai/schemastery'
 
 export const LIST_PATH = '/skill-manager/list'
@@ -23,6 +24,7 @@ export const REMOVE_PATH = '/skill-manager/remove'
 export const DETAIL_PATH = '/skill-manager/detail'
 export const SUMMARIZE_PATH = '/skill-manager/summarize'
 export const MODELS_PATH = '/skill-manager/models'
+export const README_PATH = '/skill-manager/readme'
 
 export const inject = ['webServer', 'connection', 'skills', 'agents', 'llm', 'agentDefaultModel']
 
@@ -975,6 +977,33 @@ export function apply(ctx, config) {
       sendJson(res, 200, { groups })
     },
   }), 'skill-manager: POST models')
+
+  /* ---- readme: the plugin's own documentation, for the "?" button ---- */
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: README_PATH,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      // The README ships beside this module, so resolve it from the module URL
+      // rather than a machine-specific path: the same code runs from a profile
+      // symlink, a market install, and the source tree.
+      let markdown = ''
+      let note = ''
+      try {
+        const here = dirname(fileURLToPath(import.meta.url))
+        markdown = await readFile(join(here, 'README.md'), 'utf8')
+      } catch (error) {
+        note = `读取 README 失败：${error instanceof Error ? error.message : String(error)}`
+      }
+      sendJson(res, 200, { ok: markdown !== '', markdown, note })
+    },
+  }), 'skill-manager: POST readme')
 }
 
 /**

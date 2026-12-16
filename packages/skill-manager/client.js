@@ -22,6 +22,7 @@ window.__ModuleLoader__.load({
     const DETAIL_PATH = '/skill-manager/detail'
     const SUMMARIZE_PATH = '/skill-manager/summarize'
     const MODELS_PATH = '/skill-manager/models'
+    const README_PATH = '/skill-manager/readme'
     /** Where the chosen summary model is remembered. */
     const ROUTE_KEY = 'skill-manager:summary-route:v1'
 
@@ -63,6 +64,9 @@ window.__ModuleLoader__.load({
       diagOk: '模型可用：{provider} / {model}（来源：{source}）',
       diagFail: '模型不可用：{message}',
       diagStale: '插件服务端还是旧版本，请重启 DSH 后再试。',
+      help: '使用说明',
+      helpTitle: '技能管理 · 使用说明',
+      helpClose: '关闭',
       total: '共 {n} 个技能',
       deletableCount: '其中 {n} 个可删除',
       incomplete: '技能发现未完成，列表可能不全；稍后刷新重试。',
@@ -133,6 +137,9 @@ window.__ModuleLoader__.load({
       diagOk: 'Model ready: {provider} / {model} (source: {source})',
       diagFail: 'Model unavailable: {message}',
       diagStale: 'The plugin server is still an older build. Restart DSH and try again.',
+      help: 'Help',
+      helpTitle: 'Skill manager · Help',
+      helpClose: 'Close',
       total: '{n} skills',
       deletableCount: '{n} deletable',
       incomplete: 'Skill discovery did not finish; the list may be incomplete. Refresh to retry.',
@@ -197,6 +204,40 @@ window.__ModuleLoader__.load({
     const styles = {
       wrap: { padding: '4px 2px 24px', display: 'flex', flexDirection: 'column', gap: 14 },
       head: { display: 'flex', flexDirection: 'column', gap: 4 },
+      headRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+      /* The "?" affordance: small, circular, quiet until hovered. */
+      helpBtn: {
+        flex: '0 0 auto', width: 22, height: 22, lineHeight: '20px', padding: 0,
+        fontSize: 13, fontWeight: 600, textAlign: 'center', cursor: 'pointer',
+        borderRadius: '50%',
+        color: 'var(--dsw-alias-label-secondary, #a0a0a8)',
+        background: 'transparent',
+        border: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+      },
+      /* The README panel: a full overlay so long text has room to scroll. */
+      helpOverlay: {
+        position: 'fixed', inset: 0, zIndex: 60,
+        background: 'rgba(0,0,0,.45)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+      },
+      helpPanel: {
+        display: 'flex', flexDirection: 'column',
+        width: 'min(760px, 100%)', maxHeight: '80vh',
+        borderRadius: 12, overflow: 'hidden',
+        background: 'var(--dsw-alias-bg-layer-1, #1b1b1f)',
+        border: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+        boxShadow: '0 18px 48px rgba(0,0,0,.5)',
+      },
+      helpHead: {
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+        padding: '12px 16px',
+        borderBottom: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+      },
+      helpBody: {
+        padding: '4px 16px 16px', overflowY: 'auto',
+        fontSize: 12.5, lineHeight: 1.7,
+        color: 'var(--dsw-alias-label-primary, #f2f2f5)',
+      },
       title: { margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' },
       subtitle: { margin: 0, fontSize: 13, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 },
       toolbar: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
@@ -483,6 +524,12 @@ window.__ModuleLoader__.load({
       const [modelGroups, setModelGroups] = useState([])
       const [modelNote, setModelNote] = useState('')
       const [diagnosing, setDiagnosing] = useState(false)
+      // The README panel behind the "?" button. Fetched on first open and kept,
+      // so reopening is instant.
+      const [helpOpen, setHelpOpen] = useState(false)
+      const [readme, setReadme] = useState('')
+      const [readmeNote, setReadmeNote] = useState('')
+      const [readmeBusy, setReadmeBusy] = useState(false)
       const [busyName, setBusyName] = useState('')
       const [banner, setBanner] = useState(null)
 
@@ -679,6 +726,22 @@ window.__ModuleLoader__.load({
           .finally(() => { summaryPassRef.current = false })
       }, [pendingSummaries, summarizing, rows, fillSummaries])
 
+      /** Open the help panel, fetching the README the first time. */
+      const openHelp = useCallback(async () => {
+        setHelpOpen(true)
+        if (readme !== '' || readmeBusy) return
+        setReadmeBusy(true)
+        try {
+          const data = await postJson(README_PATH, {})
+          setReadme(typeof data.markdown === 'string' ? data.markdown : '')
+          setReadmeNote(typeof data.note === 'string' ? data.note : '')
+        } catch (failure) {
+          setReadmeNote(String(failure && failure.message ? failure.message : failure))
+        } finally {
+          setReadmeBusy(false)
+        }
+      }, [readme, readmeBusy])
+
       /** Ask the Host which model it would use, without calling the model. */
       const diagnose = useCallback(async () => {
         setDiagnosing(true)
@@ -741,8 +804,17 @@ window.__ModuleLoader__.load({
       }, [pending, load])
 
       /* header */
+      /* header — the "?" sits at the far right of the title row */
       const header = h('div', { style: styles.head },
-        h('h2', { style: styles.title }, t('title')),
+        h('div', { style: styles.headRow },
+          h('h2', { style: styles.title }, t('title')),
+          h('button', {
+            style: styles.helpBtn,
+            title: t('help'),
+            'aria-label': t('help'),
+            onClick: openHelp,
+          }, '?'),
+        ),
         h('p', { style: styles.subtitle }, t('subtitle')),
       )
 
@@ -1030,8 +1102,29 @@ window.__ModuleLoader__.load({
         )
         : null
 
+      /* help panel — the README behind the "?" button */
+      const helpPanel = helpOpen
+        ? h('div', {
+          style: styles.helpOverlay,
+          onClick: event => { if (event.target === event.currentTarget) setHelpOpen(false) },
+        },
+        h('div', { style: styles.helpPanel },
+          h('div', { style: styles.helpHead },
+            h('h3', { style: styles.dialogTitle }, t('helpTitle')),
+            h('button', { style: styles.btn, onClick: () => setHelpOpen(false) }, t('helpClose')),
+          ),
+          h('div', { style: styles.helpBody },
+            readmeBusy
+              ? h('p', { style: styles.dialogBody }, t('loading'))
+              : readme !== ''
+                ? renderMarkdown(readme, h)
+                : h('p', { style: styles.dialogBody }, readmeNote || t('empty')),
+          ),
+        ))
+        : null
+
       return h('div', { style: styles.wrap },
-        header, toolbar, ...banners, body, rootsNote, dialog)
+        header, toolbar, ...banners, body, rootsNote, dialog, helpPanel)
     }
 
     /**
@@ -1065,6 +1158,152 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Render the small Markdown subset the README uses.
+     *
+     * The plugin ships no Markdown library, and the README only needs headings,
+     * bullet lists, tables, fenced code and inline `code` / **bold** — so this
+     * covers exactly that rather than pulling in a parser. Anything it does not
+     * recognise is shown as plain text, which is the safe failure mode.
+     *
+     * @param markdown - the README source.
+     * @returns an array of React elements.
+     */
+    function renderMarkdown(markdown, h) {
+      const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n')
+      const out = []
+      let i = 0
+      let key = 0
+      const nextKey = () => `md-${key++}`
+
+      /** Inline formatting: `code`, **bold**. Returns nodes, never a nested array. */
+      const inline = (text) => {
+        const parts = []
+        const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g
+        let last = 0
+        let match
+        let partKey = 0
+        while ((match = pattern.exec(text)) !== null) {
+          if (match.index > last) parts.push(text.slice(last, match.index))
+          const token = match[0]
+          if (token.startsWith('`')) {
+            parts.push(h('code', {
+              key: `c${partKey++}`,
+              style: {
+                padding: '1px 5px', borderRadius: 4, fontSize: '0.92em',
+                background: 'var(--dsw-alias-bg-layer-2, #202024)',
+                border: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+              },
+            }, token.slice(1, -1)))
+          } else {
+            parts.push(h('strong', { key: `b${partKey++}` }, token.slice(2, -2)))
+          }
+          last = match.index + token.length
+        }
+        if (last < text.length) parts.push(text.slice(last))
+        return parts.length === 0 ? [text] : parts
+      }
+
+      while (i < lines.length) {
+        const line = lines[i]
+
+        // Fenced code block
+        if (/^```/.test(line)) {
+          const body = []
+          i += 1
+          while (i < lines.length && !/^```/.test(lines[i])) { body.push(lines[i]); i += 1 }
+          i += 1
+          out.push(h('pre', {
+            key: nextKey(),
+            style: {
+              margin: '8px 0', padding: '10px 12px', borderRadius: 8, overflowX: 'auto',
+              fontSize: 12, lineHeight: 1.55,
+              background: 'var(--dsw-alias-bg-layer-2, #202024)',
+              border: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+            },
+          }, h('code', null, body.join('\n'))))
+          continue
+        }
+
+        // Table: a header row followed by a separator row
+        if (/\|/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1])) {
+          const splitRow = row => row.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(cell => cell.trim())
+          const head = splitRow(line)
+          i += 2
+          const bodyRows = []
+          while (i < lines.length && /\|/.test(lines[i]) && lines[i].trim() !== '') {
+            bodyRows.push(splitRow(lines[i]))
+            i += 1
+          }
+          out.push(h('div', { key: nextKey(), style: { overflowX: 'auto', margin: '8px 0' } },
+            h('table', {
+              style: { width: '100%', borderCollapse: 'collapse', fontSize: 12 },
+            },
+            h('thead', null, h('tr', null, ...head.map((cell, index) => h('th', {
+              key: `h${index}`,
+              style: {
+                textAlign: 'left', padding: '5px 8px', fontWeight: 600,
+                color: 'var(--dsw-alias-label-secondary, #a0a0a8)',
+                borderBottom: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+              },
+            }, ...inline(cell))))),
+            h('tbody', null, ...bodyRows.map((cells, rowIndex) => h('tr', { key: `r${rowIndex}` },
+              ...cells.map((cell, cellIndex) => h('td', {
+                key: `c${cellIndex}`,
+                style: {
+                  padding: '5px 8px', verticalAlign: 'top',
+                  borderBottom: '1px solid var(--dsw-alias-border-l2, #3a3a40)',
+                },
+              }, ...inline(cell)))))),
+            )))
+          continue
+        }
+
+        // Heading
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+        if (heading) {
+          const level = heading[1].length
+          const sizes = { 1: 17, 2: 15, 3: 13.5, 4: 13, 5: 12.5, 6: 12.5 }
+          out.push(h(`h${Math.min(level + 1, 6)}`, {
+            key: nextKey(),
+            style: {
+              margin: level === 1 ? '10px 0 6px' : '16px 0 6px',
+              fontSize: sizes[level] || 12.5,
+              fontWeight: 600,
+              color: 'var(--dsw-alias-label-primary, #f2f2f5)',
+            },
+          }, ...inline(heading[2])))
+          i += 1
+          continue
+        }
+
+        // Bullet / numbered list
+        if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+          const items = []
+          while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
+            items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, ''))
+            i += 1
+          }
+          out.push(h('ul', {
+            key: nextKey(),
+            style: { margin: '6px 0', paddingLeft: 20 },
+          }, ...items.map((item, index) => h('li', { key: `li${index}`, style: { margin: '2px 0' } }, ...inline(item)))))
+          continue
+        }
+
+        // Blank line
+        if (line.trim() === '') { i += 1; continue }
+
+        // Paragraph
+        out.push(h('p', {
+          key: nextKey(),
+          style: { margin: '6px 0' },
+        }, ...inline(line)))
+        i += 1
+      }
+      return out
+    }
+
     function apply(ctx) {
       try {
         ctx.locale.register(NS, { zh, en }, 'skill-manager: locale')
@@ -1093,6 +1332,7 @@ window.__ModuleLoader__.load({
       apply,
       inject: ['slots', 'locale'],
       SkillManagerPage,
+      renderMarkdown,
       selectRows,
       presentCategories,
       isFiltering,

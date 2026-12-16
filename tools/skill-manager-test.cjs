@@ -11,6 +11,7 @@
 const assert = require('node:assert/strict')
 const { mkdirSync, writeFileSync, existsSync, rmSync, mkdtempSync, readFileSync } = require('node:fs')
 const { join, resolve: realResolve, dirname: realDirname, basename: realBasename } = require('node:path')
+const { pathToFileURL, fileURLToPath } = require('node:url')
 const { tmpdir } = require('node:os')
 const vm = require('node:vm')
 
@@ -204,6 +205,16 @@ async function main() {
     /import \{ readdir, rm, stat, readFile \} from 'node:fs\/promises'/,
     'const readdir = __fs.readdir; const rm = __fs.rm; const stat = __fs.stat; const readFile = __fs.readFile',
   )
+  code = code.replace(
+    /import \{ fileURLToPath \} from 'node:url'/,
+    'const fileURLToPath = __url.fileURLToPath',
+  )
+  // `import.meta.url` does not exist in a vm script; point it at the package
+  // directory so the readme route can resolve README.md like it does at runtime.
+  code = code.replace(
+    /import\.meta\.url/g,
+    JSON.stringify(pathToFileURL(join(__dirname, '..', 'packages', 'skill-manager', 'index.js')).href),
+  )
   code = code.replace(/export const /g, 'const ')
   code = code.replace(/export function /g, 'function ')
   code = code.replace(/export default \{[^}]*\}/, '')
@@ -212,6 +223,7 @@ async function main() {
   code += '\n;__exports.LIST_PATH = LIST_PATH; __exports.REMOVE_PATH = REMOVE_PATH;'
   code += '\n;__exports.DETAIL_PATH = DETAIL_PATH; __exports.SUMMARIZE_PATH = SUMMARIZE_PATH;'
   code += '\n;__exports.MODELS_PATH = MODELS_PATH;'
+  code += '\n;__exports.README_PATH = README_PATH;'
   code += '\n;__exports.apply = apply; __exports.Config = Config;'
   code += '\n;__exports.isMostlyChinese = isMostlyChinese; __exports.summaryKey = summaryKey;'
 
@@ -223,6 +235,7 @@ async function main() {
     __fs: require('node:fs/promises'),
     __readFileSync: readFileSync,
     __path: { join, resolve: realResolve, dirname: realDirname, basename: realBasename },
+    __url: { fileURLToPath },
   }
   vm.createContext(sandbox)
   vm.runInContext(code, sandbox)
@@ -234,6 +247,7 @@ async function main() {
     DETAIL_PATH: sandbox.__exports.DETAIL_PATH,
     SUMMARIZE_PATH: sandbox.__exports.SUMMARIZE_PATH,
     MODELS_PATH: sandbox.__exports.MODELS_PATH,
+    README_PATH: sandbox.__exports.README_PATH,
     isMostlyChinese: sandbox.__exports.isMostlyChinese,
     summaryKey: sandbox.__exports.summaryKey,
   }
@@ -747,6 +761,33 @@ async function main() {
     equal(json.results['alpha-skill'].ok, true)
     equal(json.results['delta-skill'].ok, true)
     routes = savedRoutes
+  })
+
+  /* ---- readme route ---- */
+  await test('readme returns the shipped README markdown', async () => {
+    const { status, json } = await callRoute(mod.README_PATH, { body: '{}' })
+    equal(status, 200)
+    equal(json.ok, true)
+    ok(typeof json.markdown === 'string', 'markdown is a string')
+    ok(json.markdown.includes('技能管理'), 'markdown carries the document')
+    ok(json.markdown.includes('## 功能'), 'markdown has the feature section')
+  })
+
+  await test('readme is readable even when the catalog is broken', async () => {
+    // The help panel must work on a page whose catalog failed to load: it reads
+    // a file, not the skill registry.
+    const broken = makeCtx()
+    broken.skills.snapshot = async () => { throw new Error('discovery exploded') }
+    const savedRoutes = routes
+    const savedAgents = liveAgents
+    routes = {}
+    liveAgents = []
+    mod.apply(broken, { extraUserRoots: [] })
+    const { status, json } = await callRoute(mod.README_PATH, { body: '{}' })
+    equal(status, 200)
+    equal(json.ok, true)
+    routes = savedRoutes
+    liveAgents = savedAgents
   })
 
   /* ---- report ---- */
