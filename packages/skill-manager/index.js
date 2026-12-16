@@ -21,7 +21,7 @@ import z from '@deepseek-ai/schemastery'
 export const LIST_PATH = '/skill-manager/list'
 export const REMOVE_PATH = '/skill-manager/remove'
 
-export const inject = ['webServer', 'connection', 'skills']
+export const inject = ['webServer', 'connection', 'skills', 'agents']
 
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -212,6 +212,70 @@ async function readFrontmatterDescription(skillPath) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Catalog aggregation
+ * ------------------------------------------------------------------ */
+
+/**
+ * Collect the skill catalog as every live agent sees it.
+ *
+ * `ctx.skills.snapshot({})` reads the global layer alone, which holds only
+ * plugin-registered and bundled skills. User skills (`~/.agents/skills`,
+ * `~/.dsh/skills`) and project skills are registered by the agent preset's
+ * standing composition, so they live in a per-agent scope layer and appear
+ * only when the lookup names that scope. The agent itself is the scope key.
+ *
+ * One entry per skill name is returned. When several agents resolve the same
+ * name, the first agent that reported it wins — every agent in one profile
+ * shares the same user roots, so the entries are identical in practice.
+ *
+ * @returns the merged summaries plus whether every read completed.
+ */
+async function collectCatalog(ctx) {
+  const merged = new Map()
+  let complete = true
+
+  // The global layer first: it is the only layer an unscoped read reaches, and
+  // it is what a fresh install shows before any agent exists.
+  try {
+    const global = await ctx.skills.snapshot({})
+    complete = global.complete !== false
+    for (const summary of global.skills) merged.set(summary.name, summary)
+  } catch {
+    complete = false
+  }
+
+  let agents = []
+  try {
+    agents = typeof ctx.agents?.list === 'function' ? ctx.agents.list() : []
+  } catch {
+    agents = []
+  }
+
+  for (const agent of agents) {
+    // The agent is its own scope key; `cwd` makes project roots resolve the
+    // way this agent's tool calls see them.
+    let cwd
+    try {
+      cwd = ctx.workingDirectory?.get?.(agent.session)
+    } catch {
+      cwd = undefined
+    }
+    const options = cwd ? { scope: agent, cwd } : { scope: agent }
+    try {
+      const snapshot = await ctx.skills.snapshot(options)
+      if (snapshot.complete === false) complete = false
+      for (const summary of snapshot.skills) {
+        if (!merged.has(summary.name)) merged.set(summary.name, summary)
+      }
+    } catch {
+      complete = false
+    }
+  }
+
+  return { skills: [...merged.values()], complete }
+}
+
+/* ------------------------------------------------------------------ *
  * Plugin body
  * ------------------------------------------------------------------ */
 
@@ -238,9 +302,9 @@ export function apply(ctx, config) {
       let summaries = []
       let complete = true
       try {
-        const snapshot = await ctx.skills.snapshot({})
-        summaries = snapshot.skills
-        complete = snapshot.complete !== false
+        const catalog = await collectCatalog(ctx)
+        summaries = catalog.skills
+        complete = catalog.complete
       } catch (error) {
         sendJson(res, 500, {
           code: 'catalog-failed',
@@ -322,11 +386,12 @@ export function apply(ctx, config) {
 
       // Re-read the catalog and look the skill up by name. Trusting a path sent
       // by the browser would let any page delete any directory; the catalog is
-      // the only authority for where a skill actually lives.
+      // the only authority for where a skill actually lives. The lookup spans
+      // every agent scope for the same reason the list does.
       let summary
       try {
-        const snapshot = await ctx.skills.snapshot({})
-        summary = snapshot.skills.find(entry => entry.name === name)
+        const catalog = await collectCatalog(ctx)
+        summary = catalog.skills.find(entry => entry.name === name)
       } catch (error) {
         sendJson(res, 500, {
           code: 'catalog-failed',

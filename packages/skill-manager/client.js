@@ -29,6 +29,19 @@ window.__ModuleLoader__.load({
       retry: '重试',
       refresh: '刷新',
       search: '搜索技能名或说明…',
+      filterAll: '全部类别',
+      filterOnlyDeletable: '只看可删除',
+      clearFilters: '清除筛选',
+      sortLabel: '排序',
+      sortCategory: '按类别',
+      sortName: '按名称',
+      sortDeletable: '按可删除',
+      sortDeletableFirst: '可删除优先',
+      sortReadOnlyFirst: '不可删除优先',
+      sortAsc: '升序',
+      sortDesc: '降序',
+      shown: '显示 {shown} / {total}',
+      noMatchHint: '换个关键词，或清除筛选条件。',
       total: '共 {n} 个技能',
       deletableCount: '其中 {n} 个可删除',
       incomplete: '技能发现未完成，列表可能不全；稍后刷新重试。',
@@ -70,6 +83,19 @@ window.__ModuleLoader__.load({
       retry: 'Retry',
       refresh: 'Refresh',
       search: 'Search name or description…',
+      filterAll: 'All categories',
+      filterOnlyDeletable: 'Deletable only',
+      clearFilters: 'Clear filters',
+      sortLabel: 'Sort',
+      sortCategory: 'Category',
+      sortName: 'Name',
+      sortDeletable: 'Deletable',
+      sortDeletableFirst: 'deletable first',
+      sortReadOnlyFirst: 'read-only first',
+      sortAsc: 'Ascending',
+      sortDesc: 'Descending',
+      shown: 'Showing {shown} / {total}',
+      noMatchHint: 'Try another keyword, or clear the filters.',
       total: '{n} skills',
       deletableCount: '{n} deletable',
       incomplete: 'Skill discovery did not finish; the list may be incomplete. Refresh to retry.',
@@ -121,6 +147,16 @@ window.__ModuleLoader__.load({
       unknown: 'catUnknown',
     }
 
+    /** Display order for categories: the ones a user acts on first come first. */
+    const CATEGORY_RANK = {
+      user: 0,
+      project: 1,
+      custom: 2,
+      plugin: 3,
+      bundled: 4,
+      unknown: 5,
+    }
+
     const styles = {
       wrap: { padding: '4px 2px 24px', display: 'flex', flexDirection: 'column', gap: 14 },
       head: { display: 'flex', flexDirection: 'column', gap: 4 },
@@ -145,6 +181,31 @@ window.__ModuleLoader__.load({
       },
       btnDisabled: { opacity: 0.5, cursor: 'not-allowed' },
       meta: { fontSize: 12, color: 'var(--dsw-alias-text-secondary)' },
+      select: {
+        padding: '6px 8px', fontSize: 12.5, cursor: 'pointer', borderRadius: 6,
+        color: 'var(--dsw-alias-text-primary)', background: 'var(--dsw-alias-bg-secondary)',
+        border: '1px solid var(--dsw-alias-border-secondary)', outline: 'none',
+      },
+      toggle: {
+        display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px',
+        fontSize: 12.5, cursor: 'pointer', borderRadius: 6,
+        color: 'var(--dsw-alias-text-primary)', background: 'var(--dsw-alias-bg-secondary)',
+        border: '1px solid var(--dsw-alias-border-secondary)', userSelect: 'none',
+      },
+      toggleOn: {
+        display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px',
+        fontSize: 12.5, cursor: 'pointer', borderRadius: 6,
+        color: 'var(--dsw-alias-text-primary)',
+        background: 'var(--dsw-alias-bg-tertiary, var(--dsw-alias-bg-secondary))',
+        border: '1px solid var(--dsw-alias-brand-primary, var(--dsw-alias-border-secondary))',
+        userSelect: 'none',
+      },
+      thButton: {
+        display: 'inline-flex', alignItems: 'center', gap: 4,
+        padding: 0, margin: 0, font: 'inherit', cursor: 'pointer',
+        color: 'inherit', background: 'transparent', border: 'none',
+      },
+      sortMark: { fontSize: 10, opacity: 0.75 },
       table: { width: '100%', borderCollapse: 'collapse', fontSize: 13 },
       th: {
         textAlign: 'left', padding: '8px 10px', fontWeight: 600, fontSize: 12,
@@ -222,6 +283,103 @@ window.__ModuleLoader__.load({
       return payload
     }
 
+    /**
+     * Whether a row matches the text query (name, description, whenToUse).
+     * @param row - one catalog row.
+     * @param query - raw query text; blank matches everything.
+     * @returns whether the row matches.
+     */
+    function matchesQuery(row, query) {
+      const needle = String(query || '').trim().toLowerCase()
+      if (!needle) return true
+      const name = String(row && row.name ? row.name : '').toLowerCase()
+      const description = String(row && row.description ? row.description : '').toLowerCase()
+      const whenToUse = String(row && row.whenToUse ? row.whenToUse : '').toLowerCase()
+      return name.includes(needle) || description.includes(needle) || whenToUse.includes(needle)
+    }
+
+    /**
+     * Compare two rows for a sort key.
+     *
+     * The direction applies to the *group* only: rows inside one group always
+     * keep their ascending name order, otherwise a descending sort would read
+     * as random noise inside each category. `deletable` is written so that
+     * ascending means "read-only first", which is why the caller flips the
+     * group delta instead of the whole comparison.
+     *
+     * @param a - left row.
+     * @param b - right row.
+     * @param sortKey - 'category' | 'name' | 'deletable'.
+     * @param direction - 1 for ascending, -1 for descending.
+     * @returns a negative, zero, or positive number.
+     */
+    function compareRows(a, b, sortKey, direction) {
+      const dir = direction === -1 ? -1 : 1
+      const nameA = String(a && a.name ? a.name : '')
+      const nameB = String(b && b.name ? b.name : '')
+      if (sortKey === 'category') {
+        const delta = (CATEGORY_RANK[a && a.category] ?? 99) - (CATEGORY_RANK[b && b.category] ?? 99)
+        return delta !== 0 ? delta * dir : nameA.localeCompare(nameB)
+      }
+      if (sortKey === 'deletable') {
+        // Ascending = read-only first, so a deletable row sorts after.
+        const delta = Number(Boolean(a && a.deletable)) - Number(Boolean(b && b.deletable))
+        return delta !== 0 ? delta * dir : nameA.localeCompare(nameB)
+      }
+      return nameA.localeCompare(nameB) * dir
+    }
+
+    /**
+     * Apply filter and sort state to the catalog rows.
+     *
+     * @param rows - the full catalog.
+     * @param view - { query, category, onlyDeletable, sortKey, sortDir }.
+     * @returns a new array; the input is never mutated.
+     */
+    function selectRows(rows, view) {
+      const state = view || {}
+      const category = state.category === undefined ? 'all' : state.category
+      const sortKey = state.sortKey || 'category'
+      const direction = state.sortDir === 'desc' ? -1 : 1
+      const matched = (Array.isArray(rows) ? rows : []).filter(row => {
+        if (category !== 'all' && (!row || row.category !== category)) return false
+        if (state.onlyDeletable && !(row && row.deletable)) return false
+        return matchesQuery(row, state.query)
+      })
+      return matched.sort((a, b) => compareRows(a, b, sortKey, direction))
+    }
+
+    /**
+     * The categories actually present in the catalog, in display order.
+     *
+     * A row whose category is not one of the known keys is reported under
+     * `unknown`, matching how the row itself is labelled.
+     *
+     * @param rows - the full catalog.
+     * @returns the present category keys.
+     */
+    function presentCategories(rows) {
+      const known = new Set(Object.keys(CATEGORY_RANK))
+      const seen = new Set()
+      for (const row of Array.isArray(rows) ? rows : []) {
+        const key = row && row.category
+        seen.add(known.has(key) ? key : 'unknown')
+      }
+      return Object.keys(CATEGORY_RANK).filter(key => seen.has(key))
+    }
+
+    /**
+     * Whether any filter narrows the list. Sorting alone does not count.
+     * @param view - filter state.
+     * @returns whether a filter is active.
+     */
+    function isFiltering(view) {
+      const state = view || {}
+      return String(state.query || '').trim() !== '' ||
+        (state.category !== undefined && state.category !== 'all') ||
+        Boolean(state.onlyDeletable)
+    }
+
     function SkillManagerPage() {
       const [rows, setRows] = useState([])
       const [roots, setRoots] = useState([])
@@ -229,6 +387,10 @@ window.__ModuleLoader__.load({
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [query, setQuery] = useState('')
+      const [categoryFilter, setCategoryFilter] = useState('all')
+      const [onlyDeletable, setOnlyDeletable] = useState(false)
+      const [sortKey, setSortKey] = useState('category')
+      const [sortDir, setSortDir] = useState('asc')
       const [pending, setPending] = useState(null)
       const [busyName, setBusyName] = useState('')
       const [banner, setBanner] = useState(null)
@@ -250,16 +412,31 @@ window.__ModuleLoader__.load({
 
       useEffect(() => { load() }, [load])
 
-      const filtered = useMemo(() => {
-        const needle = query.trim().toLowerCase()
-        if (!needle) return rows
-        return rows.filter(row =>
-          row.name.toLowerCase().includes(needle) ||
-          (row.description || '').toLowerCase().includes(needle) ||
-          (row.whenToUse || '').toLowerCase().includes(needle))
-      }, [rows, query])
+      /* Filtering: text query + category + deletable-only. Sorting: column + direction. */
+      const filtered = useMemo(
+        () => selectRows(rows, { query, category: categoryFilter, onlyDeletable, sortKey, sortDir }),
+        [rows, query, categoryFilter, onlyDeletable, sortKey, sortDir],
+      )
+
+      /** Toggle direction when the same column is clicked; otherwise start ascending. */
+      const toggleSort = useCallback((key) => {
+        if (sortKey === key) {
+          setSortDir(sortDir === 'asc' ? 'desc' : 'asc')
+        } else {
+          setSortKey(key)
+          setSortDir('asc')
+        }
+      }, [sortKey, sortDir])
 
       const deletableCount = useMemo(() => rows.filter(row => row.deletable).length, [rows])
+
+      /** Categories present in the current data, so the filter never offers an empty option. */
+      const categoryOptions = useMemo(
+        () => presentCategories(rows).map(key => ({ key, label: t(CATEGORY_LABEL[key] || 'catUnknown') })),
+        [rows],
+      )
+
+      const filtering = isFiltering({ query, category: categoryFilter, onlyDeletable })
 
       const confirmDelete = useCallback(async () => {
         if (!pending) return
@@ -287,7 +464,7 @@ window.__ModuleLoader__.load({
         h('p', { style: styles.subtitle }, t('subtitle')),
       )
 
-      /* toolbar */
+      /* toolbar: search, category filter, deletable-only, sort, refresh */
       const toolbar = h('div', { style: styles.toolbar },
         h('input', {
           style: styles.search,
@@ -296,8 +473,54 @@ window.__ModuleLoader__.load({
           placeholder: t('search'),
           onChange: event => setQuery(event.target.value),
         }),
+        h('select', {
+          style: styles.select,
+          value: categoryFilter,
+          title: t('sortCategory'),
+          onChange: event => setCategoryFilter(event.target.value),
+        },
+        h('option', { value: 'all' }, t('filterAll')),
+        ...categoryOptions.map(option => h('option', { key: option.key, value: option.key }, option.label)),
+        ),
+        h('label', {
+          style: onlyDeletable ? styles.toggleOn : styles.toggle,
+          title: t('filterOnlyDeletable'),
+        },
+        h('input', {
+          type: 'checkbox',
+          checked: onlyDeletable,
+          onChange: event => setOnlyDeletable(event.target.checked),
+          style: { margin: 0, cursor: 'pointer' },
+        }),
+        t('filterOnlyDeletable'),
+        ),
+        h('select', {
+          style: styles.select,
+          value: `${sortKey}:${sortDir}`,
+          title: t('sortLabel'),
+          onChange: event => {
+            const [key, direction] = event.target.value.split(':')
+            setSortKey(key)
+            setSortDir(direction)
+          },
+        },
+        h('option', { value: 'category:asc' }, `${t('sortCategory')} ↑`),
+        h('option', { value: 'category:desc' }, `${t('sortCategory')} ↓`),
+        h('option', { value: 'name:asc' }, `${t('sortName')} A→Z`),
+        h('option', { value: 'name:desc' }, `${t('sortName')} Z→A`),
+        h('option', { value: 'deletable:desc' }, `${t('sortDeletable')}：${t('sortDeletableFirst')}`),
+        h('option', { value: 'deletable:asc' }, `${t('sortDeletable')}：${t('sortReadOnlyFirst')}`),
+        ),
+        filtering
+          ? h('button', {
+            style: styles.btn,
+            onClick: () => { setQuery(''); setCategoryFilter('all'); setOnlyDeletable(false) },
+          }, t('clearFilters'))
+          : null,
         h('span', { style: styles.meta },
-          `${fmt('total', { n: rows.length })} · ${fmt('deletableCount', { n: deletableCount })}`),
+          filtering
+            ? fmt('shown', { shown: filtered.length, total: rows.length })
+            : `${fmt('total', { n: rows.length })} · ${fmt('deletableCount', { n: deletableCount })}`),
         h('button', {
           style: { ...styles.btn, ...(loading ? styles.btnDisabled : {}) },
           onClick: loading ? undefined : load,
@@ -337,13 +560,28 @@ window.__ModuleLoader__.load({
       if (loading && rows.length === 0) {
         body = h('div', { style: styles.notice }, t('loading'))
       } else if (filtered.length === 0) {
-        body = h('div', { style: styles.notice }, rows.length === 0 ? t('emptyAll') : t('empty'))
+        body = h('div', { style: styles.notice },
+          rows.length === 0 ? t('emptyAll') : `${t('empty')} ${t('noMatchHint')}`)
       } else {
+        /** A clickable header that sorts by its column and shows the current direction. */
+        const sortableHead = (key, label) => h('th', { style: styles.th },
+          h('button', {
+            type: 'button',
+            style: styles.thButton,
+            onClick: () => toggleSort(key),
+            title: t('sortLabel'),
+          },
+          label,
+          sortKey === key
+            ? h('span', { style: styles.sortMark }, sortDir === 'asc' ? '▲' : '▼')
+            : null,
+          ),
+        )
         const headRow = h('tr', null,
-          h('th', { style: styles.th }, t('colName')),
-          h('th', { style: styles.th }, t('colCategory')),
+          sortableHead('name', t('colName')),
+          sortableHead('category', t('colCategory')),
           h('th', { style: styles.th }, t('colDesc')),
-          h('th', { style: { ...styles.th, textAlign: 'right' } }, t('colAction')),
+          sortableHead('deletable', t('colAction')),
         )
         const bodyRows = filtered.map(row => {
           const flags = []
@@ -425,6 +663,8 @@ window.__ModuleLoader__.load({
       }, 'skill-manager: settings.section')
     }
 
-    return { apply, inject: ['slots', 'locale'] }
+    // The pure view helpers ride along on the module value so the offline suite
+    // can exercise the exact code the page runs, not a copy of it.
+    return { apply, inject: ['slots', 'locale'], selectRows, presentCategories, isFiltering, compareRows, matchesQuery, CATEGORY_RANK }
   },
 })

@@ -105,6 +105,12 @@ function fakeHttp({ method = 'POST', body = '{}', origin, host = '127.0.0.1:1234
 
 let routes = {}
 let catalog = []
+// Per-scope catalogs: the registry reads the global layer when `scope` is
+// omitted and the agent's own layer when it is named. The harness mirrors that
+// so a regression to an unscoped read fails here.
+let globalCatalog = []
+let scopedCatalog = new Map()
+let liveAgents = []
 
 function makeCtx() {
   return {
@@ -116,9 +122,21 @@ function makeCtx() {
         return () => { delete routes[route.path] }
       },
     },
+    agents: {
+      list() { return liveAgents },
+    },
+    workingDirectory: {
+      get(session) { return session && session.cwd ? session.cwd : undefined },
+    },
     skills: {
-      async snapshot() {
-        return { skills: catalog, complete: true }
+      async snapshot(options = {}) {
+        if (options.scope === undefined) {
+          return { skills: globalCatalog, complete: true }
+        }
+        const rows = scopedCatalog.get(options.scope)
+        return rows === undefined
+          ? { skills: [], complete: true }
+          : { skills: rows, complete: true }
       },
     },
   }
@@ -207,19 +225,48 @@ async function main() {
   })
 
   /* ---- catalog shape ---- */
-  catalog = [
+  // The global layer holds only what a plugin or the bundle registers; user and
+  // project skills arrive through an agent's own scope layer. Splitting the
+  // fixture this way is what makes an unscoped read fail the assertions below.
+  globalCatalog = [
+    { name: 'office', description: 'Built-in office skill.', source: 'bundled', provider: 'bundled', path: 'C:\\dsh\\skills\\office\\SKILL.md', invocation: { modelInvocable: true, userInvocable: true } },
+    { name: 'virtual-skill', description: 'Registered by a plugin.', source: 'plugin-recommendations', provider: 'actionCards', invocation: { modelInvocable: true, userInvocable: true } },
+  ]
+  const agentOne = { session: { cwd: join(ROOT, 'project') } }
+  const agentTwo = { session: { cwd: join(ROOT, 'project') } }
+  scopedCatalog.set(agentOne, [
     { name: 'alpha-skill', description: 'Alpha does the first thing.', source: 'user-agents', provider: 'filesystem', path: join(AGENTS_SKILLS, 'alpha-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
     { name: 'beta-skill', description: '', source: 'user-agents', provider: 'filesystem', path: join(AGENTS_SKILLS, 'beta-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: false } },
     { name: 'gamma-skill', description: 'Gamma lives under .dsh.', source: 'user-dsh', provider: 'filesystem', path: join(DSH_SKILLS, 'gamma-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
     { name: 'delta-skill', description: 'Delta belongs to a repo.', source: 'project-agents', provider: 'filesystem', path: join(PROJECT_SKILLS, 'delta-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
-    { name: 'office', description: 'Built-in office skill.', source: 'bundled', provider: 'bundled', path: 'C:\\dsh\\skills\\office\\SKILL.md', invocation: { modelInvocable: true, userInvocable: true } },
-    { name: 'virtual-skill', description: 'Registered by a plugin.', source: 'plugin-recommendations', provider: 'actionCards', invocation: { modelInvocable: true, userInvocable: true } },
-  ]
+  ])
+  // A second agent shares the same user roots; its duplicate names must not
+  // double the list.
+  scopedCatalog.set(agentTwo, [
+    { name: 'alpha-skill', description: 'Alpha does the first thing.', source: 'user-agents', provider: 'filesystem', path: join(AGENTS_SKILLS, 'alpha-skill', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } },
+  ])
+  liveAgents = [agentOne, agentTwo]
+  catalog = [...globalCatalog, ...scopedCatalog.get(agentOne)]
 
-  await test('list returns every catalog entry', async () => {
+  await test('list returns every catalog entry across scopes', async () => {
     const { status, json } = await callRoute(mod.LIST_PATH)
     equal(status, 200)
     equal(json.rows.length, 6)
+  })
+
+  await test('user skills from the agent scope are included', async () => {
+    const { json } = await callRoute(mod.LIST_PATH)
+    const names = json.rows.map(row => row.name)
+    ok(names.includes('alpha-skill'), 'alpha from agent scope')
+    ok(names.includes('beta-skill'), 'beta from agent scope')
+    ok(names.includes('gamma-skill'), 'gamma from agent scope')
+    ok(names.includes('delta-skill'), 'delta from agent scope')
+  })
+
+  await test('duplicate names across agents appear once', async () => {
+    const { json } = await callRoute(mod.LIST_PATH)
+    const names = json.rows.map(row => row.name)
+    equal(names.filter(n => n === 'alpha-skill').length, 1)
   })
 
   await test('list classifies sources into categories', async () => {
@@ -362,24 +409,24 @@ async function main() {
     const nested = join(AGENTS_SKILLS, 'group', 'deep-skill')
     mkdirSync(nested, { recursive: true })
     writeFileSync(join(nested, 'SKILL.md'), '---\nname: deep-skill\ndescription: Nested.\n---\n', 'utf8')
-    const saved = catalog
-    catalog = [{ name: 'deep-skill', description: 'Nested.', source: 'user-agents', provider: 'filesystem', path: join(nested, 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } }]
+    const saved = scopedCatalog.get(agentOne)
+    scopedCatalog.set(agentOne, [{ name: 'deep-skill', description: 'Nested.', source: 'user-agents', provider: 'filesystem', path: join(nested, 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } }])
     const listed = await callRoute(mod.LIST_PATH)
-    equal(listed.json.rows[0].deletable, false)
+    equal(listed.json.rows.find(row => row.name === 'deep-skill').deletable, false)
     const removed = await callRoute(mod.REMOVE_PATH, { body: JSON.stringify({ name: 'deep-skill' }) })
     equal(removed.status, 403)
     ok(existsSync(nested), 'nested directory survives')
-    catalog = saved
+    scopedCatalog.set(agentOne, saved)
   })
 
   await test('a path escaping through .. is not deletable', async () => {
-    const saved = catalog
-    catalog = [{ name: 'escape-skill', description: 'Escape.', source: 'user-agents', provider: 'filesystem', path: join(AGENTS_SKILLS, '..', '..', 'outside', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } }]
+    const saved = scopedCatalog.get(agentOne)
+    scopedCatalog.set(agentOne, [{ name: 'escape-skill', description: 'Escape.', source: 'user-agents', provider: 'filesystem', path: join(AGENTS_SKILLS, '..', '..', 'outside', 'SKILL.md'), invocation: { modelInvocable: true, userInvocable: true } }])
     const listed = await callRoute(mod.LIST_PATH)
-    equal(listed.json.rows[0].deletable, false)
+    equal(listed.json.rows.find(row => row.name === 'escape-skill').deletable, false)
     const removed = await callRoute(mod.REMOVE_PATH, { body: JSON.stringify({ name: 'escape-skill' }) })
     equal(removed.status, 403)
-    catalog = saved
+    scopedCatalog.set(agentOne, saved)
   })
 
   /* ---- the real deletion ---- */
@@ -407,28 +454,36 @@ async function main() {
     equal(existsSync(dir), false)
   })
 
-  await test('the catalog failing surfaces as a 500', async () => {
+  await test('a failing catalog degrades to an incomplete list, not a crash', async () => {
+    // A scope that cannot be read must not take the whole page down: the page
+    // still lists what resolved and flags itself incomplete.
     const broken = makeCtx()
     broken.skills.snapshot = async () => { throw new Error('discovery exploded') }
     const savedRoutes = routes
+    const savedAgents = liveAgents
     routes = {}
+    liveAgents = []
     mod.apply(broken, { extraUserRoots: [] })
     const { status, json } = await callRoute(mod.LIST_PATH)
-    equal(status, 500)
-    equal(json.code, 'catalog-failed')
-    ok(json.message.includes('discovery exploded'), 'message is forwarded')
+    equal(status, 200)
+    equal(json.complete, false)
+    equal(json.rows.length, 0)
     routes = savedRoutes
+    liveAgents = savedAgents
   })
 
   await test('an incomplete catalog is reported as such', async () => {
     const partial = makeCtx()
     partial.skills.snapshot = async () => ({ skills: [], complete: false })
     const savedRoutes = routes
+    const savedAgents = liveAgents
     routes = {}
+    liveAgents = []
     mod.apply(partial, { extraUserRoots: [] })
     const { json } = await callRoute(mod.LIST_PATH)
     equal(json.complete, false)
     routes = savedRoutes
+    liveAgents = savedAgents
   })
 
   await test('extraUserRoots makes another root deletable', async () => {

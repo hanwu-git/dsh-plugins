@@ -37,7 +37,7 @@
 | `@local/credit-hud` | 0.3.1 | 市场 | 左下角积分浮窗，汇总 Trae / WorkBuddy / Qoder / Loomy / Tabbit / 豆包工作 各平台余额 |
 | `dsh-tool-picker` | 0.1.2 | 市场 | 设置中勾选对话可用的工具；未勾选的不再提供给模型，插件本身照常安装 |
 | `@local/verify-new` | 0.3.0 | 市场 | 插件验新：扫描已装插件有无新版本、对比 CHANGELOG、AI 给出升级建议、一键更新到最新版并生成 Markdown 报告 |
-| `@local/skill-manager` | 0.1.0 | 市场 | 技能管理：设置里列出全部技能（名称/类别/说明），并删除自己安装的技能 |
+| `@local/skill-manager` | 0.2.0 | 市场 | 技能管理：设置里列出全部技能（名称/类别/说明），支持搜索、类别筛选、排序，并删除自己安装的技能 |
 
 ## 插件验新（verify-new）
 
@@ -100,7 +100,9 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 | 功能说明 | frontmatter 的 `description`，有 `whenToUse` 时一并显示 |
 | 操作 | 「删除」按钮，或「不可删除」标记（悬停看原因） |
 
-顶部有搜索框（匹配名称与说明）、总数统计与刷新按钮。
+顶部有搜索框（匹配名称与说明）、**类别筛选**（只列数据里真实存在的类别）、**「只看可删除」开关**、**按类别/名称/可删除排序**（可点表头或下拉，支持升降序）、清除筛选与刷新。
+
+按类别排序时，降序只反转类别组，组内名称始终保持升序。
 
 ### 类别与可删性
 
@@ -202,7 +204,8 @@ profile 的 `link:` 依赖决定了改动哪里才生效。**改本仓库不等�
 | `verify-new-integration.cjs` | profile 枚举 + 各源最新版本查询（16 项，需联网） | `node tools/verify-new-integration.cjs` |
 | `verify-new-profilefix.cjs` | profile 路径解析（4 项） | `node tools/verify-new-profilefix.cjs` |
 | `verify-new-hostversion-test.cjs` | 宿主版本解析（5 项） | 需 `ELECTRON_RUN_AS_NODE=1` + `DSH_NODE_EXECUTABLE`（普通 Node 读不了 `app.asar`） |
-| `skill-manager-test.cjs` | 技能管理：列表分类、可删性判定、路径越界防护、删除与各类拒绝（28 项） | `node tools/skill-manager-test.cjs` |
+| `skill-manager-test.cjs` | 技能管理 Host：列表分类、可删性判定、路径越界防护、删除与各类拒绝（30 项） | `node tools/skill-manager-test.cjs` |
+| `skill-manager-client-test.cjs` | 技能管理 UI：查询匹配、类别/可删筛选、三种排序与升降序、组合筛选（36 项） | `node tools/skill-manager-client-test.cjs` |
 
 ## 文档
 
