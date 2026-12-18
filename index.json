@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.1",
-          "publishTimestamp": 1797402851,
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8b5c3d132be57864b186b70724d6c06f65a17da3",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.6.0",
-          "publishTimestamp": 1797402851,
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8b5c3d132be57864b186b70724d6c06f65a17da3",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1797402851,
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8b5c3d132be57864b186b70724d6c06f65a17da3",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -131,16 +131,16 @@
         "directory": "packages/composer-buttons"
       },
       "dist-tags": {
-        "latest": "0.2.7"
+        "latest": "0.2.8"
       },
       "versions": [
         {
-          "version": "0.2.7",
-          "publishTimestamp": 1797402851,
+          "version": "0.2.8",
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8b5c3d132be57864b186b70724d6c06f65a17da3",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.1",
-          "publishTimestamp": 1797402851,
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8b5c3d132be57864b186b70724d6c06f65a17da3",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1797402851,
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8b5c3d132be57864b186b70724d6c06f65a17da3",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/verify-new"
           },
           "engines": {
@@ -241,11 +241,11 @@
       "versions": [
         {
           "version": "0.4.1",
-          "publishTimestamp": 1797402851,
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8b5c3d132be57864b186b70724d6c06f65a17da3",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/skill-manager"
           },
           "engines": {
@@ -261,8 +261,8 @@
         "zh": "会话累计文档"
       },
       "description": {
-        "en": "At the end of each completed turn, shows a session-wide list of files delivered with present and files changed in this session. Deduplicated by path, sorted by modification time, with file cards, a View all link, default-app open, sidebar preview fallback, and the shared file context menu. Official delivery cards stay untouched.",
-        "zh": "在每个已完成回合末尾显示本次会话累计文档：present 交付文件与会话内改动文件合并去重，按修改时间倒序，文件卡片呈现，支持「查看所有产物」展开、系统默认应用打开、侧栏预览回退与共享文件右键菜单；官方交付卡片完整保留。"
+        "en": "Shows a list of files delivered with present in the current session at the end of each turn, sorted by modification time.",
+        "zh": "在每轮回复末尾显示本次会话通过 present 交付的文件清单，按修改时间倒序排列。"
       },
       "icon": "icons/session-docs.svg",
       "author": "hanwu-git",
@@ -276,11 +276,11 @@
       "versions": [
         {
           "version": "0.2.1",
-          "publishTimestamp": 1797635070,
+          "publishTimestamp": 1797607381,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9fd924a3deb59878e87194cbd38a374fed29e8ed",
+            "commit": "6f696dfabc704fe2d3a6a0234f1b20676c3e7ebe",
             "path": "packages/session-docs"
           },
           "engines": {

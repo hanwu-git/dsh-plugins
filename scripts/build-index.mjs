@@ -43,6 +43,7 @@ const PLUGIN_DIRS = [
   'credit-hud',
   'verify-new',
   'skill-manager',
+  'session-docs',
 ]
 
 function gitHead() {
