@@ -222,26 +222,35 @@ window.__ModuleLoader__.load({
       const metaStyle = { fontSize: 11, opacity: 0.75 }
       const wrapStyle = { marginTop: 8 }
       const titleStyle = { fontWeight: 600, fontSize: 13, marginBottom: 6 }
+      // Exactly two cards per row (the user's requested layout).
+      const gridStyle = {
+        display: 'grid',
+        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        gap: 6,
+        marginBottom: 6,
+      }
       const fileCardStyle = {
-        display: 'flex', alignItems: 'center', gap: 10,
+        display: 'flex', alignItems: 'center', gap: 6, minWidth: 0,
         border: '1px solid var(--dsw-alias-border-secondary, rgba(136,136,136,0.4))',
-        borderRadius: 8, padding: '8px 10px', marginBottom: 6,
+        borderRadius: 8, padding: '6px 8px',
         background: 'var(--dsw-alias-bg-secondary, transparent)',
       }
       const iconStyle = {
-        width: 32, height: 32, flex: '0 0 32px', borderRadius: 6,
+        width: 26, height: 26, flex: '0 0 26px', borderRadius: 5,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         background: 'var(--dsw-alias-bg-tertiary, rgba(136,136,136,0.15))',
-        fontSize: 16,
+        fontSize: 14,
       }
       const infoStyle = { flex: 1, minWidth: 0, cursor: 'pointer' }
       const nameStyle = {
-        fontSize: 13, fontWeight: 500, color: 'var(--dsw-alias-fg-primary, inherit)',
+        fontSize: 12, fontWeight: 500, color: 'var(--dsw-alias-fg-primary, inherit)',
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }
+      const metaOneLine = { ...metaStyle, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
       const actionBtn = {
         cursor: 'pointer', fontSize: 12, border: 'none', background: 'transparent',
-        color: 'var(--dsw-alias-fg-secondary, inherit)', padding: '4px 6px', borderRadius: 4,
+        color: 'var(--dsw-alias-fg-secondary, inherit)', padding: '3px 4px', borderRadius: 4,
+        flex: '0 0 auto',
       }
       const moreBtn = { ...actionBtn, fontSize: 14 }
 
@@ -256,7 +265,7 @@ window.__ModuleLoader__.load({
         return '📄'
       }
 
-      const COLLAPSED = 3
+      const COLLAPSED = 4
       const shown = expanded ? items : items.slice(0, COLLAPSED)
 
       return h('div', { style: wrapStyle, 'data-session-docs': '1' },
@@ -264,7 +273,7 @@ window.__ModuleLoader__.load({
         phase === 'error' ? h('div', { style: metaStyle }, t.loadFailed) : null,
         phase === 'loading' ? h('div', { style: metaStyle }, '…') : null,
         notice ? h('div', { style: { ...metaStyle, color: 'var(--dsw-alias-fg-warning, #e8751a)' } }, notice) : null,
-        ...shown.map((item) => {
+        h('div', { style: gridStyle }, ...shown.map((item) => {
           const key = (item.lastPresentedSeq !== undefined
             ? item.lastPresentedSeq + ':' + item.lastPresentedIndex
             : 'path:' + item.path)
@@ -289,7 +298,7 @@ window.__ModuleLoader__.load({
               onClick: () => preview(item.path),
             },
               h('div', { style: nameStyle }, item.displayName),
-              h('div', { style: metaStyle },
+              h('div', { style: metaOneLine, title: item.description || '' },
                 (item.description || t.noDesc) + sourceTag
                 + (sizeText ? ' · ' + sizeText : '')
                 + (item.mtimeMs !== null ? ' · ' + formatTime(item.mtimeMs) : ''))),
@@ -316,7 +325,7 @@ window.__ModuleLoader__.load({
               },
             }, '⋯'),
           )
-        }),
+        })),
         items.length > COLLAPSED
           ? h('button', {
               style: { ...actionBtn, marginTop: 2 },

@@ -1,6 +1,6 @@
 {
   "name": "@local/session-docs",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Adds a session-wide delivered-files list at the end of each completed turn, beside the official delivery cards. Files come from successful present declarations, sorted by modification time.",

@@ -13,8 +13,9 @@ the official delivery cards.
   deliberate extension of the original plan's present-only rule.
 - Each item renders as a file card — document-type glyph, filename, size
   (e.g. `8.1 MB`) and modification time — with an inline preview button and a
-  primary open button. The first three cards are shown; a **View all
-  deliverables (N)** link expands the rest.
+  primary open button. Cards are laid out **two per row** (v0.2.1); the first
+  four cards are shown, and a **View all deliverables (N)** link expands the
+  rest.
 - Right-clicking a card opens the shared DSH file context menu (the same one
   official delivery cards use), and the **⋯** button opens that menu on left
   click. Both use the `{ kind: 'file', value: { sessionId, path } }` target.
