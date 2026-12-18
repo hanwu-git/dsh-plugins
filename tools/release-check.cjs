@@ -67,7 +67,9 @@ for (const [label, p] of [['zh', zhPath], ['en', enPath]]) {
 // 4. runtime declarations
 check('engines.node present', typeof pkg.engines?.node === 'string', String(pkg.engines?.node))
 check('engines.dsh present', typeof pkg.engines?.dsh === 'string', String(pkg.engines?.dsh))
-check('engines.dsh is a valid range', /^[<>=^~*\d\s.\-]+$/.test(pkg.engines?.dsh || ''), String(pkg.engines?.dsh))
+// Prerelease ranges such as ^0.3.0-rc.4 contain letters (rc/alpha/beta),
+// so allow ASCII letters in addition to the numeric/operator characters.
+check('engines.dsh is a valid range', /^[<>=^~*\d\s.\-a-zA-Z]+$/.test(pkg.engines?.dsh || ''), String(pkg.engines?.dsh))
 check('exports "." resolves to index.js', pkg.exports?.['.'] === './index.js', String(pkg.exports?.['.']))
 check('exports "./client" resolves', pkg.exports?.['./client'] === './client.js', String(pkg.exports?.['./client']))
 check('exports icon', typeof pkg.exports?.['./icon'] === 'string', String(pkg.exports?.['./icon']))

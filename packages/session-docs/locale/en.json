@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session delivered files",
+    "description": "Shows a list of files delivered with present in the current session at the end of each turn, sorted by modification time.",
+    "detail": "docs/DETAIL.md"
+  }
+}

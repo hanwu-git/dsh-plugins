@@ -1,0 +1,79 @@
+# @local/session-docs
+
+Profile-level plugin for DeepSeek Harness 0.3.0-rc.4+. At the end of each
+completed turn it adds a **session cumulative delivered-files** list beside
+the official delivery cards.
+
+## What it does
+
+- Lists files declared with the `present` tool in the current session plus
+  files recorded as changed by `workspace/changes` in the same session. Each
+  row is marked `Delivered`, `Changed`, or `Delivered · Changed`. User
+  attachments are not listed. This is the user-approved scope (v0.2.0), a
+  deliberate extension of the original plan's present-only rule.
+- Each item renders as a file card — document-type glyph, filename, size
+  (e.g. `8.1 MB`) and modification time — with an inline preview button and a
+  primary open button. The first three cards are shown; a **View all
+  deliverables (N)** link expands the rest.
+- Right-clicking a card opens the shared DSH file context menu (the same one
+  official delivery cards use), and the **⋯** button opens that menu on left
+  click. Both use the `{ kind: 'file', value: { sessionId, path } }` target.
+- Deduplicates by normalized path (latest declaration wins) and sorts by file
+  modification time (`mtime`) descending, with present-event time as a
+  fallback for missing files.
+- Primary click opens the file with the operating system default application
+  through the official `api/present.open` protocol. When the desktop host is
+  unavailable (422 / metadata says unavailable), it falls back to the slot's
+  sidebar preview and shows a message.
+- Renders only on the last completed turn (latest-only), so scrolling back
+  does not produce a growing stack of cumulative lists.
+- The official per-turn delivery cards are untouched and still shown.
+
+## Data flow
+
+1. A host-only `ctx.sessionProjections` unit folds `deliverables/presented`
+   events into a deduplicated file map. The fold is synchronous and pure; DSH
+   persists and checkpoints the state. No session log is parsed by this plugin.
+2. `POST /session-docs/list` (authenticated, accepts only `sessionId`) stats
+   each recorded file with `fs.stat`, classifies status, sorts by mtime, and
+   returns a serializable response. No arbitrary path is accepted.
+3. The client tail entry queries the route on mount / session change / new
+   closing seq, discards stale responses by request token, and opens files
+   through the official relative routes.
+
+## Files
+
+- `index.js` — Host: projection registration + read-only list route.
+- `client.js` — Client: turn-tail component, default-open and preview fallback.
+- `src/host/records.js` — presentation fold, dedup, path normalization (pure).
+- `src/host/list.js` — stat classification and deterministic ordering (pure).
+
+## Tests
+
+```
+node tools/session-docs-logic-test.cjs    # 40 cases: fold/dedup/stat/size/sort/change-merge/buildList
+node tools/session-docs-client-test.cjs   # 14 cases: routes/URL/latest/size/fmt/slot/locale
+```
+
+## Install
+
+Install this directory through **Plugins → Add plugin** (local directory), then
+confirm the `@local/session-docs` row is active in the Plugins page. Client
+changes reach open pages through Client HMR; a full restart plus `Ctrl+Shift+R`
+is only needed if the row does not activate.
+
+## Rollback
+
+Disable or remove the bundle in the Plugins page and restart. No DSH
+installation files are modified; no session log or other persistent state is
+written by this plugin.
+
+## Known limitations
+
+- `.md` files may have no OS default application on some Windows machines; the
+  primary click will fall back to preview if the default-open call returns 422.
+- External file edits are reflected on the next refresh (next completed turn),
+  not live.
+- When the running DSH version is not 0.3.0-rc.4+, re-check the
+  `conversation.chat.turnTail` slot props, the `deliverables/presented` event
+  shape, and the `api/present.*` routes before relying on it.

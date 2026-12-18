@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话累计文档",
+    "description": "在每轮回复末尾显示本次会话通过 present 交付的文件清单，按修改时间倒序排列。",
+    "detail": "docs/DETAIL.md"
+  }
+}
