@@ -1,5 +1,14 @@
 # 输入框按钮组 更新日志
 
+## 0.2.8 (2026-12-18) — 统一图标 + 每按钮独立模型路由
+- **统一视觉**：五个主按钮、撤销、重置顺序全部改为统一描边 SVG 图标（14px、1.8 线宽、`currentColor`），删除字符前缀（`▶ ↺ ⟳ ⏻ ↺`）；中文标签统一两字（润色/继续/重试/刷新/重启/撤销）。
+- **每按钮独立模型路由（方案 A）**：schema 五个按钮统一增加 `provider` / `model` 字段（默认空、volatile）。设置卡里 `MODEL_BUTTONS` 集合内的按钮（现为润色）行内渲染「渠道 + 模型」两列下拉：目录来自 Host 新路由 `POST /composer-buttons/models`（`ctx.llm.listProviders/listModels`，8s deadline，单渠道失败保留空组）；换渠道自动清模型；已存值不在目录提示「不在可用列表」；只选一个渠道/模型为**中间态灰提示**（红色仅留给已存值失效）。
+- **修复：按钮设置写入被 Host 整批拒绝**（「选完渠道就弹回」根因）：DSH `settings.write` 校验每个 mutate op 路径必须是 volatile 节点，容器路径 `['buttons']` 不满足 → 旧整值写入必拒（诊断日志 15:18 连续 4 条 `settings-write-refused`）。`write()` 改为**逐叶子路径原子提交**（一次 mutate 携带全部 `['buttons', id, visible|note|provider|model]` op，仍是单事务），并补 `settings-write-result`（含 op 数）诊断埋点。
+- **润色按钮路由决策**（客户端 `resolvePolishChoice` + Host `resolvePolishRoute` 读 `config.buttons.polish`）：双空跟随当前会话；双齐走独立路由（不含推理档位）；只填一个本地拒发 + Host 409 `polish-route-invalid`；悬停提示显示当前路由摘要。
+- 新按钮泛化规则：调用大模型的新按钮只需在客户端 `MODEL_BUTTONS` 集合加 id，schema 字段与行内选择器自动生效。
+- 词典新增 zh/en 各 14 条（路由区文案、目录加载/失败/空态）；`ensureStyles` 支持已注入样式标签的内容更新。
+- 验证：`verify-buttons.cjs` 40/40、`verify-attachment-route.cjs` 14/14、`diagnose-order.cjs` 7/7、`verify-config.cjs` 4/4（断言更新为 15 个空串默认值）、`release-check.cjs` 31/31；两份源码 `node --check` 通过。设置写入/模型目录/独立路由润色已在运行实例人工验收。
+
 ## 0.2.7 (2026-12-12) — 重试带回图片与附件
 - **【重试】现在同时恢复最后一次用户消息的文字 + 图片 + 文件**：读回持久附件的字节、在浏览器重建 `File`、经 `conversation.createDrafts` + `inputActions.addAttachments` 放回输入框，仍**只填入不自动发送**。无附件时走原快速路径，行为不变。
 - 图片走 `session.readAttachment(ref)`（网关授权读回）；普通文件新增 Host 路由 `POST /composer-buttons/attachment-bytes`，只接受不透明 `attachmentId` + 有效 `bytes`（不接受路径）、挂连接信任闸、单文件上限 50MB（base64 JSON 传输的内存代价，远低于 DSH 存储上限 200MB）、30s 超时，读字节用 `ctx.attachments.readFileStream` 流式读取并逐块校验上限。

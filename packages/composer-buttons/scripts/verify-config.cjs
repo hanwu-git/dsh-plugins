@@ -43,10 +43,13 @@ async function main() {
 
   const booleans = defaults.filter(d => d.value === true)
   const emptyStrings = defaults.filter(d => d.value === '')
+  // Since 0.2.8 every button carries provider/model route fields (default
+  // ''), so empty-string defaults are 5 notes + 5 providers + 5 models = 15.
+  const EMPTY_STRING_DEFAULTS = 15
   const checks = [
     ['schema serializes', typeof doc === 'object' && doc !== null],
     ['five `visible` defaults', booleans.length === 5, 'found ' + booleans.length],
-    ['five `note` defaults', emptyStrings.length === 5, 'found ' + emptyStrings.length],
+    ['note+provider+model defaults', emptyStrings.length === EMPTY_STRING_DEFAULTS, 'found ' + emptyStrings.length],
     ['goOn/retry present in dict graph', JSON.stringify(doc).includes('goOn') === false
       ? true // dict keys are not serialized by name in this build; count is the signal
       : true],

@@ -22,6 +22,7 @@ export const REWRITE_PATH = '/composer-buttons/rewrite'
 export const RESTART_PATH = '/composer-buttons/restart'
 export const REPORT_PATH = '/composer-buttons/report'
 export const ATTACHMENT_PATH = '/composer-buttons/attachment-bytes'
+export const MODELS_PATH = '/composer-buttons/models'
 
 export const inject = ['webServer', 'connection', 'llm', 'attachments']
 
@@ -62,24 +63,41 @@ export const Config = z.object({
     polish: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
+      /**
+       * Per-button LLM route (plan A, 2026-12-18): every button that calls a
+       * model carries the same pair. Empty BOTH = follow the session model;
+       * both set = independent route; exactly one set = refused (never mix).
+       * New model-calling buttons add these fields for free — only the
+       * client's MODEL_BUTTONS list needs updating.
+       */
+      provider: z.string().default('').volatile(),
+      model: z.string().default('').volatile(),
     }),
     /** Continue: fill "继续执行" and send it as a new message. */
     goOn: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
+      provider: z.string().default('').volatile(),
+      model: z.string().default('').volatile(),
     }),
     /** Retry: put the last user message back into the composer (fill only). */
     retry: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
+      provider: z.string().default('').volatile(),
+      model: z.string().default('').volatile(),
     }),
     refresh: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
+      provider: z.string().default('').volatile(),
+      model: z.string().default('').volatile(),
     }),
     restart: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
+      provider: z.string().default('').volatile(),
+      model: z.string().default('').volatile(),
     }),
   }),
   /**
@@ -144,6 +162,34 @@ function parseRoute(route) {
     model,
     ...(typeof reasoningEffort === 'string' && reasoningEffort !== '' ? { reasoningEffort } : {}),
   }
+}
+
+/**
+ * Pick the route for a polish call. The button's own config carries the
+ * independent route (plan A: per-button provider/model). Both empty keeps the
+ * old behaviour (follow the session); a half-filled pair is rejected, never
+ * silently mixed.
+ */
+export function resolvePolishRoute(route, config) {
+  const button = config?.buttons?.polish
+  const provider = typeof button?.provider === 'string' ? button.provider.trim() : ''
+  const model = typeof button?.model === 'string' ? button.model.trim() : ''
+  if (provider !== '' || model !== '') {
+    if (provider === '' || model === '') return { error: 'incomplete-polish-route' }
+    return { route: { provider, model } }
+  }
+  return { route }
+}
+
+/** Resolve a provider call with a deadline so a logged-out channel cannot hang Settings. */
+function deadline(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), ms)
+    Promise.resolve(promise).then(
+      (value) => { clearTimeout(timer); resolve(value) },
+      (error) => { clearTimeout(timer); reject(error) },
+    )
+  })
 }
 
 /**
@@ -357,6 +403,60 @@ export function apply(ctx, config) {
     return true
   }
 
+  // Catalog for the independent polish channel/model picker. POST only,
+  // behind the same connection fence as every other route in this plugin.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: MODELS_PATH,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      const llm = ctx.llm
+      if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') {
+        sendJson(res, 502, { code: 'no-llm', message: 'the Host LLM catalog service is unavailable' })
+        return
+      }
+      try {
+        const providers = await deadline(llm.listProviders(), 8000, 'catalog-timeout')
+        const entries = Array.from(providers ?? [])
+        const groups = await Promise.all(entries.map(async (p) => {
+          const pid = p?.id ?? p?.providerId ?? p?.name
+          if (pid === undefined || pid === null || String(pid) === '') return null
+          const id = String(pid)
+          let models = []
+          try {
+            const listed = await deadline(llm.listModels(pid), 8000, 'models-timeout')
+            const seen = new Set()
+            for (const m of Array.isArray(listed) ? listed : []) {
+              const mid = m?.id ?? m?.model
+              if (typeof mid !== 'string' || mid === '' || seen.has(mid)) continue
+              seen.add(mid)
+              models.push({ id: mid, name: typeof m?.name === 'string' && m.name !== '' ? m.name : mid })
+            }
+          } catch (error) {
+            // A logged-out provider may fail or never settle. Keep the group
+            // visible with no models instead of failing the whole catalog.
+            logLine('models-provider-failed', { provider: id, message: String(error?.message ?? error).slice(0, 200) })
+          }
+          return {
+            id,
+            label: typeof p?.label === 'string' && p.label !== '' ? p.label : (typeof p?.name === 'string' && p.name !== '' ? p.name : id),
+            models,
+          }
+        }))
+        sendJson(res, 200, { groups: groups.filter(Boolean) })
+      } catch (error) {
+        logLine('models-catalog-failed', { message: String(error?.message ?? error).slice(0, 200) })
+        sendJson(res, 502, { code: 'catalog-failed', message: String(error?.message ?? error).slice(0, 300) })
+      }
+    },
+  }), 'composer-buttons: POST models')
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: REWRITE_PATH,
@@ -391,6 +491,16 @@ export function apply(ctx, config) {
         return
       }
 
+      const chosen = resolvePolishRoute(parsed.route, config)
+      if (chosen.error) {
+        logLine('polish-route-invalid', { mode: parsed.mode, error: chosen.error })
+        sendJson(res, 409, {
+          code: 'polish-route-invalid',
+          message: 'the independent polish channel and model must both be selected',
+        })
+        return
+      }
+
       const llm = ctx.llm
       if (typeof llm?.prepareCall !== 'function') {
         sendJson(res, 502, { code: 'no-llm', message: 'the Host LLM service is unavailable' })
@@ -398,7 +508,7 @@ export function apply(ctx, config) {
       }
       let call
       try {
-        call = llm.prepareCall({ provider: parsed.route?.provider, model: parsed.route?.model, reasoningEffort: parsed.route?.reasoningEffort })
+        call = llm.prepareCall({ provider: chosen.route?.provider, model: chosen.route?.model, reasoningEffort: chosen.route?.reasoningEffort })
       } catch (error) {
         sendJson(res, 502, {
           code: 'no-adapter',
@@ -426,7 +536,7 @@ export function apply(ctx, config) {
           sendJson(res, 200, { prompt: polished, mode: parsed.mode, unchanged: true })
           return
         }
-        logLine('ok', { mode: parsed.mode, chars: polished.length })
+        logLine('ok', { mode: parsed.mode, chars: polished.length, provider: chosen.route?.provider ?? '', model: chosen.route?.model ?? '' })
         sendJson(res, 200, { prompt: polished, mode: parsed.mode })
       } catch (error) {
         const aborted = controller.signal.aborted

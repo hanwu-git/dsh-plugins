@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
     // equal the id in cordis.patch.yml — NOT an invented name.
     const SETTINGS_NS = 'composer-buttons-host'
     const REWRITE_PATH = '/composer-buttons/rewrite'
+    const MODELS_PATH = '/composer-buttons/models'
     const RESTART_PATH = '/composer-buttons/restart'
     const REPORT_PATH = '/composer-buttons/report'
     const ATTACHMENT_PATH = '/composer-buttons/attachment-bytes'
@@ -43,7 +44,7 @@ window.__ModuleLoader__.load({
 
     const dictionaries = {
       zh: {
-        light: '润色提示词',
+        light: '润色',
         busyLight: '润色中…',
         busyRewrite: '重写中…',
         undo: '撤销',
@@ -67,19 +68,35 @@ window.__ModuleLoader__.load({
         errorNoChange: '模型没有给出改动',
         errorFailed: '润色失败，输入框内容未改动',
         errorTimeout: '模型超时，输入框内容未改动',
+        errorRouteInvalid: '润色渠道和模型需同时选择，请先到设置中完成配置',
+        errorNoSessionRoute: '当前会话未选择模型，请到设置中为润色指定渠道和模型',
         restartError: '重启请求失败',
         cancelNote: '已取消',
         nav: '输入框按钮',
         cardTitle: '输入框按钮组',
         cardIntro: '控制输入框下方按钮的显示与说明。关闭的按钮不渲染；说明会追加到按钮悬停提示里。',
-        btnPolish: '润色提示词',
-        btnPolishDesc: '单击轻修语病与歧义；双击重写为结构化提示词。润色使用当前会话选中的模型。',
+        btnPolish: '润色',
+        btnPolishDesc: '单击轻修语病与歧义；双击重写为结构化提示词。可在下方单独指定润色渠道和模型；未指定时跟随当前会话。',
         btnGoOn: '继续',
         btnGoOnDesc: '在输入框填入「继续执行」并立即发送，作为一条新消息追加到当前对话（不会重跑上一轮，也不回滚上下文）。输入框已有内容时不覆盖，只提示。',
         btnRetry: '重试',
         btnRetryDesc: '把本会话最后一次发送的用户消息连同图片/附件放回输入框，仅填入不自动发送，确认后再手动发送。输入框已有内容时不覆盖，只提示。',
         btnRefreshDesc: '立即重载 DSH 页面，效果等同浏览器 F5；会话历史不丢。',
         btnRestartDesc: '完全重启 DSH 桌面应用：关闭进程树并自动重新拉起。进行中的回复会中断，会话历史不丢。',
+        polishProviderLabel: '润色渠道',
+        polishModelLabel: '润色模型',
+        polishFollowSession: '跟随当前会话',
+        polishModelPlaceholder: '请选择模型',
+        polishNotAvailable: '不在可用列表',
+        polishCatalogLoading: '正在加载可用渠道和模型…',
+        polishCatalogFailed: '加载可用渠道和模型失败',
+        polishCatalogRetry: '重试',
+        polishCatalogEmpty: '没有可用的渠道，请检查渠道登录状态后重试。',
+        polishProviderEmpty: '该渠道暂无可用模型，请更换渠道或检查登录状态。',
+        polishProviderStale: '已保存的润色渠道不在当前可用列表中，请重新选择。',
+        polishModelStale: '已保存的润色模型不在该渠道的可用列表中，请重新选择。',
+        polishRouteIncomplete: '润色渠道和模型需同时选择；完成前“润色”按钮不可用。',
+        polishPickModelNext: '已选渠道，请继续选择模型；两者都选好后生效。',
         noteLabel: '自定义说明（追加到悬停提示，可留空）',
         notePlaceholder: '例如：下班前记得重启',
         orderHint: '用 ↑ ↓ 调整按钮顺序：卡片里的先后就是输入框下方按钮的左右次序。',
@@ -90,7 +107,7 @@ window.__ModuleLoader__.load({
         saved: '已保存', saveFailed: '保存失败：',
       },
       en: {
-        light: 'Polish prompt',
+        light: 'Polish',
         busyLight: 'Polishing…',
         busyRewrite: 'Rewriting…',
         undo: 'Undo',
@@ -114,19 +131,35 @@ window.__ModuleLoader__.load({
         errorNoChange: 'The model returned no change',
         errorFailed: 'Polish failed; the draft is unchanged',
         errorTimeout: 'The model timed out; the draft is unchanged',
+        errorRouteInvalid: 'Choose both a polish channel and a model in settings before polishing',
+        errorNoSessionRoute: 'No session model is selected; choose a polish channel and model in settings',
         restartError: 'Restart request failed',
         cancelNote: 'Cancelled',
         nav: 'Composer buttons',
         cardTitle: 'Composer button group',
         cardIntro: 'Control which composer buttons show and what they say. Hidden buttons are not rendered; notes extend the button tooltip.',
-        btnPolish: 'Prompt polish',
-        btnPolishDesc: "Click to fix wording and ambiguity; double-click to rewrite as a structured prompt. Uses the session's selected model.",
+        btnPolish: 'Polish',
+        btnPolishDesc: 'Click to fix wording and ambiguity; double-click to rewrite as a structured prompt. Choose a separate polish channel and model below; when both are empty it follows the current session.',
         btnGoOn: 'Continue',
         btnGoOnDesc: 'Fill the composer with "继续执行" and send it immediately as a new message appended to the conversation (it does not rerun the previous turn or roll back context). A non-empty draft is never overwritten; the button only reports that.',
         btnRetry: 'Retry',
         btnRetryDesc: "Put this session's last user message together with its images/files back into the composer. Fill only — never sends; you send it yourself. A non-empty draft is never overwritten.",
         btnRefreshDesc: 'Reload the DSH page immediately, like browser F5; history survives.',
         btnRestartDesc: 'Fully restart the DSH desktop app: kill the process tree and relaunch. Running replies abort; history survives.',
+        polishProviderLabel: 'Polish channel',
+        polishModelLabel: 'Polish model',
+        polishFollowSession: 'Follow current session',
+        polishModelPlaceholder: 'Select a model',
+        polishNotAvailable: 'not in available list',
+        polishCatalogLoading: 'Loading available channels and models…',
+        polishCatalogFailed: 'Failed to load available channels and models',
+        polishCatalogRetry: 'Retry',
+        polishCatalogEmpty: 'No channels are available. Check channel sign-in status and retry.',
+        polishProviderEmpty: 'This channel has no available models. Choose another channel or check its sign-in status.',
+        polishProviderStale: 'The saved polish channel is not in the available list; choose again.',
+        polishModelStale: 'The saved polish model is not available on this channel; choose again.',
+        polishRouteIncomplete: 'Choose both a polish channel and model. The Polish button stays unavailable until both are selected.',
+        polishPickModelNext: 'Channel selected — now pick a model to activate the route.',
         noteLabel: 'Custom note (appended to the tooltip; may be empty)',
         notePlaceholder: 'e.g. restart before leaving work',
         orderHint: 'Use ↑ ↓ to reorder: the card order is the left-to-right order of the buttons under the composer.',
@@ -136,6 +169,60 @@ window.__ModuleLoader__.load({
         saveRefused: 'Save was refused; the previous value was restored (see diagnostics)',
         saved: 'Saved', saveFailed: 'Save failed: ',
       },
+    }
+
+    /**
+     * Unified composer-button visual rule: every button renders a real outline
+     * SVG icon next to its label; Chinese labels stay at two characters
+     * (“润色 / 继续 / 重试 / 刷新 / 重启 / 撤销”). New buttons must add an entry
+     * here and render through buttonContent() instead of glyph prefixes.
+     */
+    const BUTTON_ICONS = {
+      polish: [
+        ['path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z' }],
+        ['path', { d: 'M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z' }],
+      ],
+      goOn: [
+        ['path', { d: 'M5 12h14' }],
+        ['path', { d: 'M13 6l6 6-6 6' }],
+      ],
+      retry: [
+        ['path', { d: 'M20 12a8 8 0 1 1-2.6-5.9' }],
+        ['path', { d: 'M20 4v4h-4' }],
+      ],
+      refresh: [
+        ['path', { d: 'M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8' }],
+        ['path', { d: 'M3 3v5h5' }],
+        ['path', { d: 'M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16' }],
+        ['path', { d: 'M16 16h5v5' }],
+      ],
+      restart: [
+        ['path', { d: 'M12 3v9' }],
+        ['path', { d: 'M7.5 6.5a8 8 0 1 0 9 0' }],
+      ],
+      undo: [
+        ['path', { d: 'M9 7L4 12l5 5' }],
+        ['path', { d: 'M4 12h9a6 6 0 0 1 6 6v1' }],
+      ],
+      reset: [
+        ['path', { d: 'M4 12a8 8 0 1 0 2.6-5.9' }],
+        ['path', { d: 'M4 4v4h4' }],
+      ],
+    }
+
+    function buttonIcon(id, size = 14) {
+      const shapes = BUTTON_ICONS[id]
+      if (shapes === undefined) return null
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false',
+        style: { flex: 'none', display: 'block' },
+      }, shapes.map(([tag, attrs], index) => h(tag, { key: index, ...attrs })))
+    }
+
+    function buttonContent(id, label) {
+      return h(React.Fragment, null, buttonIcon(id), h('span', null, label))
     }
 
     /** Inline styles; every colour is a host theme token so both themes work. */
@@ -222,18 +309,44 @@ window.__ModuleLoader__.load({
       // Switch visuals are inline styles now (theme-independent); these legacy
       // class rules remain only for focus visibility.
       '.cb-switch input:focus-visible { outline:2px solid var(--dsw-focus-ring-color); outline-offset:2px; }',
+      '.cb-route { display:flex; flex-direction:column; gap:8px; padding:10px 12px;',
+      '  border:.5px solid var(--dsw-alias-border-l2); border-radius:10px;',
+      '  background:var(--dsw-alias-bg-layer-3, rgba(128,128,128,.06)); }',
+      '.cb-route-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }',
+      '.cb-route-title { font-size:13px; font-weight:600; color:var(--dsw-alias-label-primary); }',
+      '.cb-route-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }',
+      '@media (max-width: 480px) { .cb-route-grid { grid-template-columns:1fr; } }',
+      '.cb-route-field { display:flex; flex-direction:column; gap:4px; min-width:0; }',
+      '.cb-route-label { font-size:11px; line-height:16px; color:var(--dsw-alias-label-secondary); }',
+      '.cb-card-select { width:100%; min-height:28px; padding:4px 8px; font:inherit; font-size:11.5px; line-height:18px;',
+      '  border:.5px solid var(--dsw-alias-border-l3, #4a4a55); border-radius:8px;',
+      '  background:var(--dsw-alias-bg-layer-2, #202024); color:var(--dsw-alias-label-primary); box-sizing:border-box; }',
+      '.cb-card-select option { background:var(--dsw-alias-bg-layer-2, #202024); color:var(--dsw-alias-label-primary); }',
+      '.cb-card-select:focus-visible { outline:2px solid var(--dsw-focus-ring-color); outline-offset:1px; }',
+      '.cb-card-select:disabled { opacity:.55; cursor:default; }',
+      '.cb-route-warning { font-size:11.5px; line-height:1.6; color:var(--dsw-alias-state-error-primary); overflow-wrap:anywhere; }',
+      '.cb-route-status { font-size:11px; line-height:16px; color:var(--dsw-alias-label-secondary); overflow-wrap:anywhere; }',
+      '.cb-route-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }',
     ].join('\n')
 
     /** The per-button config the Host row carries; visible by default. */
     function defaultButtons() {
       return {
-        polish: { visible: true, note: '' },
-        goOn: { visible: true, note: '' },
-        retry: { visible: true, note: '' },
-        refresh: { visible: true, note: '' },
-        restart: { visible: true, note: '' },
+        polish: { visible: true, note: '', provider: '', model: '' },
+        goOn: { visible: true, note: '', provider: '', model: '' },
+        retry: { visible: true, note: '', provider: '', model: '' },
+        refresh: { visible: true, note: '', provider: '', model: '' },
+        restart: { visible: true, note: '', provider: '', model: '' },
       }
     }
+
+    /**
+     * Buttons whose settings row shows a channel/model picker (plan A,
+     * 2026-12-18). The schema already carries provider/model for EVERY button,
+     * so a new model-calling button only needs its id added here — its
+     * settings row then renders the picker automatically.
+     */
+    const MODEL_BUTTONS = new Set(['polish'])
 
     /** Render order shipped with the plugin; the settings card can reorder it. */
     const DEFAULT_ORDER = ['polish', 'goOn', 'retry', 'refresh', 'restart']
@@ -267,6 +380,8 @@ window.__ModuleLoader__.load({
         if (typeof one !== 'object' || one === null) continue
         if (typeof one.visible === 'boolean') base[id].visible = one.visible
         if (typeof one.note === 'string') base[id].note = one.note.slice(0, 200)
+        base[id].provider = choiceText(one.provider)
+        base[id].model = choiceText(one.model)
       }
       return base
     }
@@ -339,6 +454,7 @@ window.__ModuleLoader__.load({
       report({ stage: 'polish-http-error', mode, status, body: raw.slice(0, 300) })
       if (failure?.code === 'timeout') return { ok: false, errorKey: 'errorTimeout' }
       if (failure?.code === 'prompt-too-long') return { ok: false, errorKey: 'errorTooLong' }
+      if (failure?.code === 'polish-route-invalid') return { ok: false, errorKey: 'errorRouteInvalid' }
       const reason = typeof failure?.message === 'string' ? failure.message.trim() : ''
       if (reason !== '') return { ok: false, errorKey: 'errorFailed', detail: reason }
       return { ok: false, errorKey: 'errorFailed', detail: raw === '' ? `HTTP ${status}` : `HTTP ${status}: ${raw.slice(0, 160)}` }
@@ -554,25 +670,111 @@ window.__ModuleLoader__.load({
         const two = b[key]
         if (one === undefined || two === undefined) return false
         if (one.visible !== two.visible || one.note !== two.note) return false
+        if (choiceText(one.provider) !== choiceText(two.provider)) return false
+        if (choiceText(one.model) !== choiceText(two.model)) return false
       }
       return true
+    }
+
+    /** Normalize one persisted provider/model id. */
+    function choiceText(value) {
+      return typeof value === 'string' ? value.trim() : ''
+    }
+
+    /** Read one button's independent route from the buttons map. */
+    function readPolishRoute(buttons) {
+      const polish = buttons?.polish
+      if (typeof polish !== 'object' || polish === null) return { provider: '', model: '' }
+      return { provider: choiceText(polish.provider), model: choiceText(polish.model) }
+    }
+
+    /**
+     * Decide which route the Polish button should use.
+     * - both fields empty: follow the session route (undefined if absent)
+     * - both non-empty: use the independent channel + model only
+     * - exactly one non-empty: refuse locally instead of guessing/falling back
+     */
+    function resolvePolishChoice(choice, sessionRoute) {
+      const provider = choiceText(choice?.provider)
+      const model = choiceText(choice?.model)
+      if (provider !== '' && model !== '') return { route: { provider, model } }
+      if (provider !== '' || model !== '') return { errorKey: 'errorRouteInvalid' }
+      if (sessionRoute === undefined) return { errorKey: 'errorNoSessionRoute' }
+      return { route: sessionRoute }
+    }
+
+    /** Normalize the Host catalog payload into unique provider groups/models. */
+    function normalizeModelCatalog(body) {
+      const groups = []
+      const seenGroups = new Set()
+      for (const rawGroup of Array.isArray(body?.groups) ? body.groups : []) {
+        const id = choiceText(rawGroup?.id)
+        if (id === '' || seenGroups.has(id)) continue
+        seenGroups.add(id)
+        const models = []
+        const seenModels = new Set()
+        for (const rawModel of Array.isArray(rawGroup?.models) ? rawGroup.models : []) {
+          const modelId = choiceText(rawModel?.id)
+          if (modelId === '' || seenModels.has(modelId)) continue
+          seenModels.add(modelId)
+          const rawName = choiceText(rawModel?.name)
+          models.push({ id: modelId, name: rawName === '' ? modelId : rawName })
+        }
+        const rawLabel = choiceText(rawGroup?.label)
+        groups.push({ id, label: rawLabel === '' ? id : rawLabel, models })
+      }
+      return groups
+    }
+
+    /** Load available provider/model groups from the Host LLM catalog. */
+    async function requestModelCatalog() {
+      try {
+        const response = await fetch(MODELS_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        })
+        let raw = ''
+        try { raw = await response.text() } catch { /* empty body */ }
+        let body
+        try { body = raw === '' ? undefined : JSON.parse(raw) } catch { /* non-JSON */ }
+        if (!response.ok) {
+          const reason = typeof body?.message === 'string' ? body.message.trim() : ''
+          return { ok: false, error: reason || `HTTP ${response.status}` }
+        }
+        if (body === null || typeof body !== 'object' || !Array.isArray(body.groups)) {
+          return { ok: false, error: 'invalid catalog response' }
+        }
+        return { ok: true, groups: normalizeModelCatalog(body) }
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error) }
+      }
     }
 
     /** Insert style tags once per document. */
     function ensureStyles() {
       if (typeof document === 'undefined') return
-      if (!document.getElementById('composer-buttons-styles')) {
-        const style = document.createElement('style')
-        style.id = 'composer-buttons-styles'
-        style.textContent = STYLE_CSS + '\n' + CARD_CSS
-        document.head.appendChild(style)
+      const css = STYLE_CSS + '\n' + CARD_CSS
+      const existing = document.getElementById('composer-buttons-styles')
+      if (existing !== null) {
+        if (existing.textContent !== css) existing.textContent = css
+        return
       }
+      const style = document.createElement('style')
+      style.id = 'composer-buttons-styles'
+      style.textContent = css
+      document.head.appendChild(style)
     }
 
     /* ---------------- settings card ---------------- */
 
-    /** One switch row: name, description, switch, editable note, reorder pair. */
-    function ButtonRow({ t, id, label, desc, value, onChange, onMove, first, last }) {
+    /**
+     * One switch row: name, description, optional channel/model picker
+     * (MODEL_BUTTONS), editable note, reorder pair. The picker writes through
+     * the same onChange (whole-buttons mutate) as the switch and note, so the
+     * row keeps exactly one save path.
+     */
+    function ButtonRow({ t, id, label, desc, value, onChange, onMove, first, last, catalog }) {
       const stepStyle = {
         width: 26, height: 24, padding: 0, borderRadius: 6,
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -590,10 +792,65 @@ window.__ModuleLoader__.load({
         'aria-label': title,
         onClick: () => onMove(delta),
       }, glyph)
+      // Per-row route picker state (only rendered for MODEL_BUTTONS ids).
+      const showPicker = MODEL_BUTTONS.has(id)
+      const groups = Array.isArray(catalog) ? catalog : []
+      const selectedGroup = groups.find(group => group.id === value.provider)
+      const providerStale = catalog !== undefined && value.provider !== '' && selectedGroup === undefined
+      const modelStale = selectedGroup !== undefined && value.model !== ''
+        && selectedGroup.models.every(model => model.id !== value.model)
+      const incomplete = (value.provider !== '') !== (value.model !== '')
+      const pickProvider = (provider) => onChange({ ...value, provider, model: '' })
+      const pickModel = (model) => onChange({ ...value, model })
       return h('div', { className: 'cb-card-row' },
         h('div', { className: 'cb-card-main' },
           h('div', { className: 'cb-card-name' }, label),
           h('div', { className: 'cb-card-desc' }, desc),
+          showPicker ? h('div', { className: 'cb-route-grid' },
+            h('label', { className: 'cb-route-field' },
+              h('span', { className: 'cb-route-label' }, t('polishProviderLabel')),
+              h('select', {
+                className: 'cb-card-select',
+                value: value.provider,
+                onChange: (e) => pickProvider(e.target.value),
+              },
+                h('option', { value: '' }, t('polishFollowSession')),
+                groups.map(group => h('option', { key: group.id, value: group.id }, group.label)),
+                providerStale
+                  ? h('option', { value: value.provider }, `${value.provider}（${t('polishNotAvailable')}）`)
+                  : null,
+              ),
+            ),
+            h('label', { className: 'cb-route-field' },
+              h('span', { className: 'cb-route-label' }, t('polishModelLabel')),
+              h('select', {
+                className: 'cb-card-select',
+                value: value.model,
+                disabled: value.provider === '',
+                onChange: (e) => pickModel(e.target.value),
+              },
+                h('option', { value: '' },
+                  value.provider === '' ? t('polishFollowSession') : t('polishModelPlaceholder')),
+                selectedGroup !== undefined
+                  ? selectedGroup.models.map(model =>
+                      h('option', { key: model.id, value: model.id, title: model.id }, model.name))
+                  : null,
+                modelStale
+                  ? h('option', { value: value.model }, `${value.model}（${t('polishNotAvailable')}）`)
+                  : null,
+              ),
+            ),
+          ) : null,
+          showPicker && providerStale ? h('div', { className: 'cb-route-warning' }, t('polishProviderStale')) : null,
+          showPicker && modelStale ? h('div', { className: 'cb-route-warning' }, t('polishModelStale')) : null,
+          // Selecting a channel is a NORMAL mid-config state, not an error:
+          // neutral hint only; red stays for genuinely stale saved values.
+          showPicker && incomplete
+            ? h('div', { className: 'cb-route-status' }, t('polishPickModelNext'))
+            : null,
+          showPicker && selectedGroup !== undefined && selectedGroup.models.length === 0
+            ? h('div', { className: 'cb-route-status' }, t('polishProviderEmpty'))
+            : null,
           h('input', {
             className: 'cb-card-note',
             type: 'text',
@@ -676,6 +933,12 @@ window.__ModuleLoader__.load({
       // contract kept tearing this card down (blank tab, 2026-11-28).
       const [state, setState] = useState(defaultButtons)
       const [order, setOrder] = useState(DEFAULT_ORDER)
+      // Provider/model catalog from the Host; `undefined` = not loaded yet.
+      const [catalog, setCatalog] = useState(undefined)
+      const [catalogBusy, setCatalogBusy] = useState(false)
+      const [catalogError, setCatalogError] = useState(undefined)
+      const alive = useRef(true)
+      useEffect(() => () => { alive.current = false }, [])
       useEffect(() => {
         if (form === undefined) return undefined
         const read = () => {
@@ -709,13 +972,34 @@ window.__ModuleLoader__.load({
        * look successful and then silently snap back on the next read — the
        * "改完又自动复原" complaint. On refusal we re-read the form so the UI
        * shows the Host's truth and the user gets a visible message.
+       *
+       * DSH's settings write validates EVERY op path against the schema's
+       * volatile nodes (verified in the running asar, 2026-12-18): a container
+       * path like ['buttons'] is NOT volatile (only its leaf fields are), so
+       * the old whole-map write was always refused with `settings-write-refused`
+       * (diagnostic log 15:18:35-54, four hits). Leaf ops in ONE mutate call
+       * are still a single atomic transaction.
        */
       const write = useCallback(async (buttons) => {
-        if (form === undefined) return
+        if (form === undefined) {
+          report({ stage: 'settings-write-no-form' })
+          return
+        }
+        const ids = Object.keys(defaultButtons())
+        const ops = []
+        for (const id of ids) {
+          const one = buttons[id]
+          if (one === undefined) continue
+          ops.push({ op: 'set', path: ['buttons', id, 'visible'], value: one.visible === true })
+          ops.push({ op: 'set', path: ['buttons', id, 'note'], value: String(one.note ?? '').slice(0, 200) })
+          ops.push({ op: 'set', path: ['buttons', id, 'provider'], value: String(one.provider ?? '') })
+          ops.push({ op: 'set', path: ['buttons', id, 'model'], value: String(one.model ?? '') })
+        }
         setState(buttons)
         setSaveError(undefined)
         try {
-          const ok = await form.mutate([{ op: 'set', path: ['buttons'], value: buttons }])
+          const ok = await form.mutate(ops)
+          report({ stage: 'settings-write-result', ok: ok === true, okType: typeof ok, ops: ops.length })
           if (ok === false) {
             setSaveError(t('saveRefused'))
             report({ stage: 'settings-write-refused' })
@@ -754,6 +1038,18 @@ window.__ModuleLoader__.load({
         }
       }, [flashSaved, form, order, t])
 
+      /** Load (or reload) the available channels and models. */
+      const loadCatalog = useCallback(async () => {
+        setCatalogBusy(true)
+        setCatalogError(undefined)
+        const result = await requestModelCatalog()
+        if (!alive.current) return
+        setCatalogBusy(false)
+        if (result.ok) setCatalog(result.groups)
+        else setCatalogError(String(result.error ?? ''))
+      }, [])
+      useEffect(() => { void loadCatalog() }, [loadCatalog])
+
       const labels = {
         polish: [t('btnPolish'), t('btnPolishDesc')],
         goOn: [t('btnGoOn'), t('btnGoOnDesc')],
@@ -772,6 +1068,7 @@ window.__ModuleLoader__.load({
         value: state[id],
         first: index === 0,
         last: index === order.length - 1,
+        catalog,
         onChange: (value) => void write({ ...state, [id]: value }),
         onMove: (delta) => void writeOrder(moveInOrder(order, id, delta)),
       }))
@@ -782,13 +1079,29 @@ window.__ModuleLoader__.load({
         h('div', { className: 'cb-card-desc' }, t('cardIntro')),
         h('div', { className: 'cb-card-desc' }, t('orderHint')),
         rows,
+        catalogBusy ? h('div', { className: 'cb-route-status' }, t('polishCatalogLoading')) : null,
+        catalogError !== undefined
+          ? h('div', { className: 'cb-route-actions' },
+              h('span', { className: 'cb-route-warning' }, `${t('polishCatalogFailed')}：${catalogError}`),
+              h('button', {
+                type: 'button',
+                className: 'composer-buttons-button',
+                style: { ...S.undo, padding: '4px 10px' },
+                disabled: catalogBusy,
+                onClick: () => { void loadCatalog() },
+              }, buttonContent('reset', t('polishCatalogRetry'))),
+            )
+          : null,
+        catalog !== undefined && catalog.length === 0 && !catalogBusy && catalogError === undefined
+          ? h('div', { className: 'cb-route-status' }, t('polishCatalogEmpty'))
+          : null,
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
           reordered ? h('button', {
             type: 'button',
             className: 'composer-buttons-button',
             style: { ...S.undo, padding: '4px 10px' },
             onClick: () => void writeOrder(DEFAULT_ORDER.slice()),
-          }, '↺ ' + t('resetOrder')) : null,
+          }, buttonContent('reset', t('resetOrder'))) : null,
           saved ? h('span', { className: 'cb-card-desc' }, t('saved')) : null,
           saveError !== undefined
             ? h('span', { className: 'cb-card-desc', style: { color: 'var(--dsw-alias-state-error-primary)' } }, saveError)
@@ -829,7 +1142,8 @@ window.__ModuleLoader__.load({
         if (form === undefined) return undefined
         const read = () => {
           const value = form.getSnapshot().value
-          setButtons(normalizeButtons(value?.buttons))
+          const nextButtons = normalizeButtons(value?.buttons)
+          setButtons(prev => (sameButtons(prev, nextButtons) ? prev : nextButtons))
           setOrder(normalizeOrder(value?.order))
         }
         read()
@@ -887,13 +1201,20 @@ window.__ModuleLoader__.load({
           setErrorText(t('errorTooLong'))
           return
         }
+        // Refuse locally instead of guessing: half-filled config or a
+        // session without a model must never fall back silently.
+        const resolution = resolvePolishChoice(readPolishRoute(buttons), routeOf(projection))
+        if (resolution.errorKey !== undefined) {
+          setErrorText(t(resolution.errorKey))
+          return
+        }
         setErrorText(undefined)
         setBusy(mode)
         setUndoable(undefined)
         const controller = new AbortController()
         inFlight.current = controller
         try {
-          const result = await requestPolish(current, mode, routeOf(projection), controller.signal)
+          const result = await requestPolish(current, mode, resolution.route, controller.signal)
           if (controller.signal.aborted) return
           if (!result.ok) {
             setErrorText(result.detail ? `${t(result.errorKey)}：${result.detail}` : t(result.errorKey))
@@ -911,7 +1232,7 @@ window.__ModuleLoader__.load({
           if (inFlight.current === controller) inFlight.current = undefined
           if (!controller.signal.aborted) setBusy(undefined)
         }
-      }, [draft, inputActions, projection, t])
+      }, [buttons, draft, inputActions, projection, t])
 
       const undo = useCallback(() => {
         if (undoable === undefined) return
@@ -1077,14 +1398,23 @@ window.__ModuleLoader__.load({
       }, [t])
 
       const frozen = phase !== undefined && phase !== 'plain'
-      const polishDisabled = busy !== undefined || frozen
+      // Same refusal rule as polish(): keep the disabled state and the tooltip
+      // consistent with what a click would actually do.
+      const polishResolution = resolvePolishChoice(readPolishRoute(buttons), routeOf(projection))
+      const polishDisabled = busy !== undefined || frozen || polishResolution.errorKey !== undefined
 
       const polishNote = buttons.polish?.note || ''
       const goOnNote = buttons.goOn?.note || ''
       const retryNote = buttons.retry?.note || ''
       const refreshNote = buttons.refresh?.note || ''
       const restartNote = buttons.restart?.note || ''
-      const polishTip = t('hintLight') + (polishNote ? '\n' + polishNote : '')
+      const polishRouteChoice = readPolishRoute(buttons)
+      const polishRouteSummary = polishResolution.errorKey !== undefined
+        ? t('polishRouteIncomplete')
+        : (polishRouteChoice.provider !== '' && polishRouteChoice.model !== ''
+          ? `${polishRouteChoice.provider} · ${polishRouteChoice.model}`
+          : t('polishFollowSession'))
+      const polishTip = `${t('hintLight')}\n${t('polishProviderLabel')}: ${polishRouteSummary}` + (polishNote ? '\n' + polishNote : '')
       const goOnTip = t('goOnHint') + (goOnNote ? '\n' + goOnNote : '')
       const retryTip = (restoreBusy ? t('hintRetryBusy') : hasRetryable ? t('retryHint') : t('hintNoMessage')) + (retryNote ? '\n' + retryNote : '')
       const refreshTip = t('refreshHint') + (refreshNote ? '\n' + refreshNote : '')
@@ -1108,14 +1438,16 @@ window.__ModuleLoader__.load({
           disabled: polishDisabled,
           'aria-busy': busy !== undefined,
           title: polishTip,
-        }, busy === 'rewrite' ? t('busyRewrite') : busy === 'light' ? t('busyLight') : t('light')) : null,
+        }, busy === 'rewrite' ? buttonContent('polish', t('busyRewrite'))
+          : busy === 'light' ? buttonContent('polish', t('busyLight'))
+          : buttonContent('polish', t('light'))) : null,
         goOn: buttons.goOn?.visible ? h('button', {
           type: 'button',
           className: 'composer-buttons-button',
           style: S.button,
           onClick: doContinue,
           title: goOnTip,
-        }, '▶ ' + t('goOn')) : null,
+        }, buttonContent('goOn', t('goOn'))) : null,
         retry: buttons.retry?.visible ? h('button', {
           type: 'button',
           className: 'composer-buttons-button',
@@ -1123,14 +1455,14 @@ window.__ModuleLoader__.load({
           onClick: doRetry,
           disabled: !hasRetryable || frozen || restoreBusy,
           title: retryTip,
-        }, '↺ ' + t('retry')) : null,
+        }, buttonContent('retry', t('retry'))) : null,
         refresh: buttons.refresh?.visible ? h('button', {
           type: 'button',
           className: 'composer-buttons-button',
           style: S.button,
           onClick: doRefresh,
           title: refreshTip,
-        }, '⟳ ' + t('refresh')) : null,
+        }, buttonContent('refresh', t('refresh'))) : null,
         restart: buttons.restart?.visible ? h('button', {
           type: 'button',
           className: 'composer-buttons-button',
@@ -1138,7 +1470,7 @@ window.__ModuleLoader__.load({
           disabled: restartBusy,
           onClick: () => { setRestartStatus(undefined); setErrorText(undefined); setRestartOpen(true) },
           title: restartTip,
-        }, '⏻ ' + t('restart')) : null,
+        }, buttonContent('restart', t('restart'))) : null,
       }
 
       // The Undo affordance belongs to the polish button, so it rides directly
@@ -1152,7 +1484,7 @@ window.__ModuleLoader__.load({
             className: 'composer-buttons-button',
             style: S.undo,
             onClick: undo,
-          }, t('undo')) : null))
+          }, buttonContent('undo', t('undo'))) : null))
       }
 
       return h(React.Fragment, null,
