@@ -271,16 +271,16 @@
         "directory": "packages/session-docs"
       },
       "dist-tags": {
-        "latest": "0.2.0"
+        "latest": "0.2.1"
       },
       "versions": [
         {
-          "version": "0.2.0",
-          "publishTimestamp": 1797612252,
+          "version": "0.2.1",
+          "publishTimestamp": 1797635070,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "8043efaff544292099abe4668dd01dda8218a819",
+            "commit": "9fd924a3deb59878e87194cbd38a374fed29e8ed",
             "path": "packages/session-docs"
           },
           "engines": {
