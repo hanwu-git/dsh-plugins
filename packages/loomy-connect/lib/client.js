@@ -114,7 +114,10 @@ window.__ModuleLoader__.load({
 			tableHeader: "dlc_tableHeader",
 			tableRow: "dlc_tableRow",
 			tableCell: "dlc_tableCell",
-			dash: "dlc_dash"
+			dash: "dlc_dash",
+			imageFlag: "dlc_imageFlag",
+			imageWord: "dlc_imageWord",
+			modelsHint: "dlc_modelsHint"
 		};
 		const STYLESHEET$1 = `
 .dlc_card{border:.5px solid var(--dsw-alias-border-l4);background:var(--dsw-alias-bg-layer-3);border-radius:16px;list-style:none;transition:border-color .16s,background .16s}
@@ -202,7 +205,7 @@ window.__ModuleLoader__.load({
    chip, so the name column keeps the full width. The table is a vertical
    stack of per-row grids — the row grids share the same three-column track,
    which is what keeps header and rows aligned. */
-.dlc_table{--dlc-cols:minmax(0,1fr) 84px 96px;margin:8px 0 0;display:flex;flex-direction:column}
+.dlc_table{--dlc-cols:minmax(0,1fr) 84px 96px 52px;margin:8px 0 0;display:flex;flex-direction:column}
 .dlc_tableHeader{align-items:center;display:grid;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:500;line-height:1.5;padding:8px;text-align:left;column-gap:12px;grid-template-columns:var(--dlc-cols)}
 .dlc_tableRow{align-items:center;display:grid;border-bottom:.5px solid var(--dsw-alias-border-l2);padding:5px 8px;column-gap:12px;grid-template-columns:var(--dlc-cols)}
 .dlc_tableRow:last-child{border-bottom:0}
@@ -215,6 +218,15 @@ window.__ModuleLoader__.load({
 .dlc_tableHeader>span+span{align-items:center;display:flex;min-width:0;justify-content:flex-end}
 .dlc_tableRow>.dlc_tableCell+span,.dlc_tableRow>.dlc_tableCell+.dlc_tableCell{justify-content:flex-end}
 .dlc_dash{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
+/* The 图片 column: one small checkbox per chat-model row, in the Doubao
+   card's flag style (tiny box + word). The label wraps the input so the
+   whole cell is clickable, and the checkbox keeps the shell accent. */
+.dlc_imageFlag{display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}
+.dlc_imageFlag input{width:13px;height:13px;min-height:13px;margin:0;padding:0;flex:none;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.dlc_imageFlag input:disabled{cursor:default;opacity:.6}
+.dlc_imageFlag:has(input:disabled){cursor:default;opacity:.65}
+.dlc_imageWord{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
+.dlc_modelsHint{margin:6px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
 `;
 		/**
 		* Install the card stylesheet once per document.
@@ -407,11 +419,14 @@ window.__ModuleLoader__.load({
 			return String(value);
 		}
 		/**
-		* One model-table row: name / context / billing. The type column is gone —
-		* image generators simply sort to the bottom of the list, so rows stay
-		* name-first and nothing squeezes the model column.
+		* One model-table row: name / context / billing / image toggle. Image
+		* generators sort last and render a dash — they are display-only and never
+		* served to DSH, so there is nothing to toggle.
 		*/
-		function renderModelRow(model, t) {
+		function renderModelRow(model, t, pending, onToggle) {
+			const generative = model.image === true;
+			const effective = model.supportsImages === true;
+			const busy = pending.has(model.id);
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: CSS$1.tableRow,
 				role: "row",
@@ -458,6 +473,27 @@ window.__ModuleLoader__.load({
 									children: billingDetail(model, t)
 								})
 							]
+						})
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: CSS$1.tableCell,
+						role: "gridcell",
+						children: generative ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: CSS$1.dash,
+							children: "—"
+						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+							className: CSS$1.imageFlag,
+							title: t("modelsImageHint"),
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+								type: "checkbox",
+								checked: effective,
+								disabled: busy,
+								"aria-label": `${t("modelsColImage")} — ${modelName(model.name)}`,
+								onChange: (event) => onToggle(model, event.target.checked)
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: CSS$1.imageWord,
+								children: t("modelsColImage")
+							})]
 						})
 					})
 				]
@@ -675,6 +711,78 @@ window.__ModuleLoader__.load({
 				}
 			};
 			const title = t("title");
+			/**
+			* Image-toggle in-flight bookkeeping: one set of model ids whose POST is
+			* still running, plus the last outcome line. The checkbox is optimistic —
+			* it flips immediately and rolls back if the host rejects the write — and
+			* the status document itself is NOT re-fetched per toggle (the next poll
+			* reconciles anyway, and the host echoes the effective value back).
+			*/
+			const [imagePending, setImagePending] = (0, react.useState)(/* @__PURE__ */ new Set());
+			const [imageNote, setImageNote] = (0, react.useState)(void 0);
+			const toggleImage = async (model, supportsImages) => {
+				const previous = model.supportsImages === true;
+				if (previous === supportsImages) return;
+				setImageNote(void 0);
+				setImagePending((current) => {
+					const next = new Set(current);
+					next.add(model.id);
+					return next;
+				});
+				setStatus((current) => {
+					if (current.status !== "signed-in" || current.models === void 0) return current;
+					return {
+						...current,
+						models: current.models.map((entry) => entry.id === model.id ? {
+							...entry,
+							supportsImages
+						} : entry)
+					};
+				});
+				try {
+					const response = await fetch(LOOMY_STATUS_PATH, {
+						method: "POST",
+						headers: {
+							accept: "application/json",
+							"content-type": "application/json"
+						},
+						credentials: "same-origin",
+						body: JSON.stringify({
+							action: "set-image",
+							modelId: model.id,
+							supportsImages
+						})
+					});
+					const value = await response.json().catch(() => void 0);
+					if (!response.ok || value?.ok !== true) throw new Error(value?.error ?? `HTTP ${response.status}`);
+					if (mounted.current) setImageNote(t("modelsImageSaved", { model: modelName(model.name) }));
+				} catch (error) {
+					if (mounted.current) {
+						setStatus((current) => {
+							if (current.status !== "signed-in" || current.models === void 0) return current;
+							return {
+								...current,
+								models: current.models.map((entry) => entry.id === model.id ? {
+									...entry,
+									supportsImages: previous
+								} : entry)
+							};
+						});
+						setImageNote(t("modelsImageFailed", { message: error instanceof Error ? error.message : t("requestFailed") }));
+					}
+				} finally {
+					if (mounted.current) setImagePending((current) => {
+						const next = new Set(current);
+						next.delete(model.id);
+						return next;
+					});
+				}
+			};
+			const onToggleImage = (model, supportsImages) => {
+				toggleImage(model, supportsImages);
+			};
+			const toggleImageRef = (0, react.useRef)(onToggleImage);
+			toggleImageRef.current = onToggleImage;
 			const label = status.status === "signed-in" ? status.account === void 0 ? t("signedIn") : t("signedInAs", { account: status.account }) : status.status === "error" ? t("requestFailed") : t("signedOut");
 			const rawUpdatedAt = status.status === "signed-in" ? status.points?.updatedAt : void 0;
 			const updatedMs = rawUpdatedAt === void 0 ? void 0 : Date.parse(rawUpdatedAt);
@@ -893,32 +1001,47 @@ window.__ModuleLoader__.load({
 								className: CSS$1.heading,
 								children: t("modelsHeading")
 							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Tag, { children: t("modelsTag", { count: status.modelCount }) })]
-						}), models === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(react_jsx_runtime.Fragment, { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							className: CSS$1.table,
-							role: "grid",
-							children: [
-								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-									className: CSS$1.tableHeader,
-									role: "row",
-									children: [
-										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-											role: "columnheader",
-											children: t("modelsColModel")
-										}),
-										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-											role: "columnheader",
-											children: t("modelsColContext")
-										}),
-										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-											role: "columnheader",
-											children: t("modelsColBill")
-										})
-									]
-								}),
-								models.filter((model) => model.image !== true).map((model) => renderModelRow(model, t)),
-								models.filter((model) => model.image === true).map((model) => renderModelRow(model, t))
-							]
-						}) })]
+						}), models === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: CSS$1.table,
+								role: "grid",
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: CSS$1.tableHeader,
+										role: "row",
+										children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												role: "columnheader",
+												children: t("modelsColModel")
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												role: "columnheader",
+												children: t("modelsColContext")
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												role: "columnheader",
+												children: t("modelsColBill")
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												role: "columnheader",
+												children: t("modelsColImage")
+											})
+										]
+									}),
+									models.filter((model) => model.image !== true).map((model) => renderModelRow(model, t, imagePending, (m, v) => toggleImageRef.current(m, v))),
+									models.filter((model) => model.image === true).map((model) => renderModelRow(model, t, imagePending, (m, v) => toggleImageRef.current(m, v)))
+								]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: CSS$1.modelsHint,
+								children: t("modelsImageHint")
+							}),
+							imageNote === void 0 ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: CSS$1.modelsHint,
+								role: "status",
+								children: imageNote
+							})
+						] })]
 					})] }) : null,
 					status.status === "signed-out" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 						className: CSS$1.text,
@@ -1531,6 +1654,10 @@ window.__ModuleLoader__.load({
 			modelsColModel: "Model",
 			modelsColContext: "Context",
 			modelsColBill: "Billing",
+			modelsColImage: "Image",
+			modelsImageHint: "Checked = the model accepts image input. Follows Loomy’s declaration until you toggle it; the toggle wins and applies at once.",
+			modelsImageSaved: "Image input updated for {model}.",
+			modelsImageFailed: "Image toggle failed: {message}",
 			modelsContextNone: "Not provided",
 			badgeLimitedFree: "Limited-time free",
 			refresh: "Refresh",
@@ -1607,6 +1734,10 @@ window.__ModuleLoader__.load({
 			modelsColModel: "模型",
 			modelsColContext: "上下文",
 			modelsColBill: "计费",
+			modelsColImage: "图片",
+			modelsImageHint: "勾选 = 该模型接收图片输入。默认跟随 Loomy 官方声明；手动勾选/取消即覆盖官方声明并立即生效。",
+			modelsImageSaved: "{model} 图片输入已更新。",
+			modelsImageFailed: "图片开关保存失败：{message}",
 			modelsContextNone: "—",
 			badgeLimitedFree: "限时免费",
 			refresh: "刷新",

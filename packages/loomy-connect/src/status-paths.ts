@@ -69,6 +69,12 @@ export interface LoomyWebModel {
   /** True for image generators: listed for reference, never served to DSH. */
   image?: boolean
   /**
+   * Whether this chat model accepts image input as it will actually serve —
+   * the user's override when one exists, Loomy's declaration otherwise.
+   * Chat models only; image-generator rows never carry it.
+   */
+  supportsImages?: boolean
+  /**
    * Context window in tokens, when Loomy's list carries one. Absent means
    * unknown — e.g. some image generators ship without `context_length` — and
    * the card renders that as `未提供` rather than guessing.
@@ -128,3 +134,4 @@ export type LoomyWebAction =
   | { action: 'test-chat'; modelId?: string }
   | { action: 'pull' }
   | { action: 'set-account'; userId: string }
+  | { action: 'set-image'; modelId: string; supportsImages: boolean }

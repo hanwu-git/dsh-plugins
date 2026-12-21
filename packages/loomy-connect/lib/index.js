@@ -1,8 +1,8 @@
 import Schema from "@deepseek-ai/schemastery";
 import { readFile, readdir, stat } from "node:fs/promises";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createProvider } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { resolveImageAttachmentAccess, resolveRetryPolicy } from "@deepseek-ai/dsh-llm";
@@ -760,6 +760,69 @@ var LoomyCatalog = class {
 	}
 };
 //#endregion
+//#region src/image-overrides.ts
+/**
+* Per-model image-input overrides, persisted by the plugin itself.
+*
+* Loomy's catalog decides whether a model declares image input, but the
+* declaration is not always right (e.g. a text-only row for a model that in
+* fact accepts images). This module stores the user's correction as
+* `{ "<modelId>": boolean }` in a plugin-owned JSON file under `~/.loomy/`,
+* read fresh per catalog rebuild and written atomically on change.
+*
+* The file is deliberately NOT plugin Config: settings writes validate every
+* mutation path against volatile nodes (the composer-buttons 0.2.8 lesson),
+* and a local file survives catalog refreshes by construction.
+*
+* @module dsh-loomy-connect/image-overrides
+*/
+/** Environment override for the storage file (tests and non-standard installs). */
+const LOOMY_IMAGE_OVERRIDES_FILE_ENV = "LOOMY_IMAGE_OVERRIDES_FILE";
+/** Default storage path: `~/.loomy/config/image-overrides.json`. */
+function defaultImageOverridesPath() {
+	const override = process.env[LOOMY_IMAGE_OVERRIDES_FILE_ENV];
+	if (override !== void 0 && override.trim() !== "") return override;
+	return join(homedir(), ".loomy", "config", "image-overrides.json");
+}
+/** Parse persisted JSON into a clean map; anything malformed becomes empty. */
+function parseOverrides(text) {
+	try {
+		const document = JSON.parse(text);
+		if (typeof document !== "object" || document === null || Array.isArray(document)) return {};
+		const result = {};
+		for (const [id, value] of Object.entries(document)) {
+			const key = id.trim();
+			if (key === "" || typeof value !== "boolean") continue;
+			result[key] = value;
+		}
+		return result;
+	} catch {
+		return {};
+	}
+}
+/** Read the override file; a missing or unreadable file behaves as empty. */
+function readImageOverrides(path = defaultImageOverridesPath()) {
+	try {
+		if (!existsSync(path)) return {};
+		return parseOverrides(readFileSync(path, "utf8"));
+	} catch {
+		return {};
+	}
+}
+/** Apply overrides to one declared catalog value. */
+function overrideSupportsImages(declared, modelId, overrides) {
+	const value = overrides[modelId];
+	return typeof value === "boolean" ? value : declared;
+}
+/** Persist the map atomically (tmp file + rename in the same directory). */
+function writeImageOverrides(map, path = defaultImageOverridesPath()) {
+	const directory = dirname(path);
+	if (!existsSync(directory)) mkdirSync(directory, { recursive: true });
+	const tmp = `${path}.tmp-${process.pid}`;
+	writeFileSync(tmp, `${JSON.stringify(map, null, 2)}\n`, "utf8");
+	renameSync(tmp, path);
+}
+//#endregion
 //#region src/local-catalog.ts
 /**
 * Read Loomy 2.0's on-disk model catalog as an offline rate source.
@@ -1110,24 +1173,26 @@ const REQUEST_IMAGE_BUDGETS = {
 	maxRequestImages: 50,
 	imageOffloadCountQuantum: 10
 };
-function modelFields(model, baseUrl) {
+function modelFields(model, baseUrl, overrides) {
+	const thinking = {
+		off: null,
+		minimal: null,
+		low: "low",
+		medium: "medium",
+		high: "high",
+		xhigh: null,
+		max: null
+	};
+	const supportsImages = overrideSupportsImages(model.supportsImages, model.id, overrides);
 	return {
 		id: model.id,
 		name: model.name,
 		provider: LOOMY_PROVIDER,
 		api: "openai-completions",
 		baseUrl,
-		input: model.supportsImages ? ["text", "image"] : ["text"],
+		input: supportsImages ? ["text", "image"] : ["text"],
 		reasoning: model.reasoning,
-		...model.reasoning ? { thinkingLevelMap: {
-			off: null,
-			minimal: null,
-			low: "low",
-			medium: "medium",
-			high: "high",
-			xhigh: null,
-			max: null
-		} } : {},
+		...model.reasoning ? { thinkingLevelMap: thinking } : {},
 		contextWindow: model.contextWindow ?? 128e3,
 		maxTokens: model.maxTokens ?? 16384,
 		cost: noCost
@@ -1138,9 +1203,9 @@ function modelFields(model, baseUrl) {
 * @param ctx - plugin lifetime; only lazily probed host services are read
 *   through it (`attachments`, `fs`), so no extra `inject` entry is required.
 */
-function createLoomyAdapter(catalog, shim, ctx) {
+function createLoomyAdapter(catalog, shim, ctx, overrides = {}) {
 	const processPathFromHostPath = (hostPath) => ctx.get("fs")?.processPathFromHostPath(hostPath);
-	const models = () => catalog.current().map((model) => modelFields(model, `${shim.baseUrl()}/v1`));
+	const models = () => catalog.current().map((model) => modelFields(model, `${shim.baseUrl()}/v1`, overrides));
 	const provider = {
 		...createProvider({
 			id: LOOMY_PROVIDER,
@@ -1181,17 +1246,25 @@ function createLoomyAdapter(catalog, shim, ctx) {
 		piProvider: provider
 	};
 	let profiles = /* @__PURE__ */ new Map([[LOOMY_PROVIDER, profile]]);
+	const adapter = new PiAiAdapter({
+		profiles: () => profiles,
+		auth: inertAuth,
+		resolveApiKey: async () => shim.token(),
+		resolveAttachments: () => ctx.get("attachments"),
+		resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(attachments, processPathFromHostPath, ref)
+	});
+	const applyOverrides = (next) => {
+		for (const key of Object.keys(overrides)) delete overrides[key];
+		Object.assign(overrides, next);
+		profiles = /* @__PURE__ */ new Map([[LOOMY_PROVIDER, profile]]);
+	};
 	return {
-		adapter: new PiAiAdapter({
-			profiles: () => profiles,
-			auth: inertAuth,
-			resolveApiKey: async () => shim.token(),
-			resolveAttachments: () => ctx.get("attachments"),
-			resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(attachments, processPathFromHostPath, ref)
-		}),
+		adapter,
 		invalidate() {
 			profiles = /* @__PURE__ */ new Map([[LOOMY_PROVIDER, profile]]);
-		}
+		},
+		setOverrides: applyOverrides,
+		overrides: () => ({ ...overrides })
 	};
 }
 //#endregion
@@ -1601,6 +1674,33 @@ function loomyStatusHandler(deps) {
 				}
 				return;
 			}
+			if (action === "set-image") {
+				if (deps.setImageOverride === void 0) {
+					json(res, 501, { error: "image overrides are not supported in this profile" });
+					return;
+				}
+				const body2 = body;
+				const modelId = typeof body2.modelId === "string" ? body2.modelId.trim() : "";
+				if (modelId === "") {
+					json(res, 400, { error: "modelId is required" });
+					return;
+				}
+				if (typeof body2.supportsImages !== "boolean") {
+					json(res, 400, { error: "supportsImages must be a boolean" });
+					return;
+				}
+				try {
+					deps.setImageOverride(modelId, body2.supportsImages);
+					json(res, 200, {
+						ok: true,
+						modelId,
+						supportsImages: body2.supportsImages
+					});
+				} catch (error) {
+					json(res, 500, { error: safeMessage(error) });
+				}
+				return;
+			}
 			if (action === "pull") {
 				if (deps.pull === void 0) {
 					json(res, 501, { error: "credential snapshots are not supported in this profile" });
@@ -1754,6 +1854,31 @@ function apply(ctx, config = {}) {
 		credential: requestCredential,
 		logger: ctx.logger
 	});
+	/**
+	* The per-model image-input overrides, read once at startup and kept in
+	* memory. Writes go through the adapter (`setOverrides`) and the file at
+	* the same time, so the provider snapshot and the disk never disagree for
+	* longer than one synchronous block.
+	*/
+	const imageOverrides = readImageOverrides();
+	/**
+	* The effective supportsImages for one model id, as the card should show it.
+	* The catalog carries Loomy's declaration; the override map carries the
+	* user's correction; no entry means the declaration stands.
+	*/
+	const effectiveSupportsImages = (modelId) => {
+		const declared = catalog.current().find((model) => model.id === modelId)?.supportsImages;
+		const value = imageOverrides[modelId];
+		return typeof value === "boolean" ? value : declared === true;
+	};
+	const setImageOverride = (modelId, supportsImages) => {
+		if (typeof modelId !== "string" || modelId.trim() === "") throw new Error("modelId is required");
+		if (typeof supportsImages !== "boolean") throw new Error("supportsImages must be a boolean");
+		imageOverrides[modelId.trim()] = supportsImages;
+		writeImageOverrides(imageOverrides);
+		loomy?.setOverrides({ ...imageOverrides });
+		ctx.emit("llm/models-updated", LOOMY_PROVIDER);
+	};
 	ctx.inject(["webServer"], (webCtx) => registerLoomyStatusRoute(webCtx, {
 		credential: async () => {
 			try {
@@ -1796,10 +1921,12 @@ function apply(ctx, config = {}) {
 			...model.rateSource === void 0 ? {} : { rateSource: model.rateSource },
 			...model.promo === void 0 ? {} : { promo: model.promo },
 			...model.image === true ? { image: true } : {},
+			...model.image === true ? {} : { supportsImages: effectiveSupportsImages(model.id) },
 			...model.contextWindow === void 0 ? {} : { contextWindow: model.contextWindow },
 			...model.tokenPricing === void 0 ? {} : { tokenPricing: model.tokenPricing },
 			...model.imagePrice === void 0 ? {} : { imagePrice: model.imagePrice }
 		})),
+		setImageOverride,
 		snapshots: async () => {
 			const store = credentialStore();
 			if (store === void 0) return [];
@@ -1832,6 +1959,8 @@ function apply(ctx, config = {}) {
 	}));
 	let reapply;
 	let lastRefresh = 0;
+	/** The live adapter handle, once the gateway loop has built it. */
+	let loomy;
 	/**
 	* The in-flight discovery, shared by every trigger.
 	*
@@ -1858,8 +1987,9 @@ function apply(ctx, config = {}) {
 	});
 	shim.ready.then(async () => {
 		if (closed) return;
-		const loomy = createLoomyAdapter(catalog, shim, ctx);
-		const releaseAdapter = ctx.llm.registerAdapter([LOOMY_PROVIDER], loomy.adapter);
+		const loomyAdapter = createLoomyAdapter(catalog, shim, ctx, imageOverrides);
+		loomy = loomyAdapter;
+		const releaseAdapter = ctx.llm.registerAdapter([LOOMY_PROVIDER], loomyAdapter.adapter);
 		const releaseDirectory = ctx.llm.registerConfigurableProviders([{
 			provider: LOOMY_PROVIDER,
 			displayName: "Loomy",
@@ -1898,7 +2028,7 @@ function apply(ctx, config = {}) {
 						loaded = true;
 					} catch {}
 					if (!loaded) ctx.logger.warn("dsh-loomy-connect: using fallback catalog; unable to read any Loomy model source");
-					loomy.invalidate();
+					loomyAdapter.invalidate();
 				} finally {
 					inFlight = null;
 				}
@@ -1910,4 +2040,4 @@ function apply(ctx, config = {}) {
 	}).catch((error) => ctx.logger.error("dsh-loomy-connect: failed to start loopback gateway", error));
 }
 //#endregion
-export { Config, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, LoomyCatalog, LoomyUpstreamClient, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };
+export { Config, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_IMAGE_OVERRIDES_FILE_ENV, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, LoomyCatalog, LoomyUpstreamClient, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultImageOverridesPath, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, overrideSupportsImages, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readImageOverrides, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey, writeImageOverrides };

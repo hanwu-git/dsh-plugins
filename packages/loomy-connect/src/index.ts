@@ -4,6 +4,7 @@ import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-settings'
 import { LoomyCatalog } from './catalog.ts'
+import { readImageOverrides, writeImageOverrides, type ImageOverrideMap } from './image-overrides.ts'
 import { readLoomy2Catalog, resetLoomy2CatalogCache } from './local-catalog.ts'
 import { claimDailyPoints, fetchWorkspacePoints } from './points-service.ts'
 import { runChatTest } from './chat-test.ts'
@@ -134,6 +135,37 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
   const catalog = new LoomyCatalog()
   const shim = createLoomyShim({ catalog, authFile, credential: requestCredential, logger: ctx.logger })
 
+  /**
+   * The per-model image-input overrides, read once at startup and kept in
+   * memory. Writes go through the adapter (`setOverrides`) and the file at
+   * the same time, so the provider snapshot and the disk never disagree for
+   * longer than one synchronous block.
+   */
+  const imageOverrides: ImageOverrideMap = readImageOverrides()
+  /**
+   * The effective supportsImages for one model id, as the card should show it.
+   * The catalog carries Loomy's declaration; the override map carries the
+   * user's correction; no entry means the declaration stands.
+   */
+  const effectiveSupportsImages = (modelId: string): boolean => {
+    const declared = catalog.current().find(model => model.id === modelId)?.supportsImages
+    const value = imageOverrides[modelId]
+    return typeof value === 'boolean' ? value : declared === true
+  }
+  const setImageOverride = (modelId: string, supportsImages: boolean): void => {
+    if (typeof modelId !== 'string' || modelId.trim() === '') throw new Error('modelId is required')
+    if (typeof supportsImages !== 'boolean') throw new Error('supportsImages must be a boolean')
+    imageOverrides[modelId.trim()] = supportsImages
+    writeImageOverrides(imageOverrides)
+    loomy?.setOverrides({ ...imageOverrides })
+    // The picker's resident catalog refreshes on `llm/models-updated` (host
+    // forward table includes it; dsh-doubao-dock emits the same event the same
+    // way). The published Context typings only declare `llm/adapters-updated`,
+    // so this goes through a structural cast like every other unpublished face.
+    const emitter = ctx as unknown as { emit(name: string, ...args: unknown[]): void }
+    emitter.emit('llm/models-updated', LOOMY_PROVIDER)
+  }
+
   // The settings card lives in the browser, so it needs a host route to ask.
   // webServer is optional (a headless profile serves no browser).
   ctx.inject(['webServer'], webCtx => registerLoomyStatusRoute(webCtx, {
@@ -176,10 +208,14 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
       ...model.rateSource === undefined ? {} : { rateSource: model.rateSource },
       ...model.promo === undefined ? {} : { promo: model.promo },
       ...model.image === true ? { image: true } : {},
+      // The card's 图片 checkbox shows the effective value (override first,
+      // declaration otherwise) rather than the raw catalog row.
+      ...model.image === true ? {} : { supportsImages: effectiveSupportsImages(model.id) },
       ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
       ...model.tokenPricing === undefined ? {} : { tokenPricing: model.tokenPricing },
       ...model.imagePrice === undefined ? {} : { imagePrice: model.imagePrice },
     })),
+    setImageOverride,
     snapshots: async () => {
       const store = credentialStore()
       if (store === undefined) return []
@@ -218,6 +254,8 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
   // it synchronously at attach, before the adapter exists) is a harmless no-op.
   let reapply: (() => Promise<void>) | undefined
   let lastRefresh = 0
+  /** The live adapter handle, once the gateway loop has built it. */
+  let loomy: import('./adapter.ts').LoomyAdapter | undefined
   /**
    * The in-flight discovery, shared by every trigger.
    *
@@ -243,8 +281,9 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
   ctx.effect(() => () => { closed = true; void shim.close() })
   void shim.ready.then(async () => {
     if (closed) return
-    const loomy = createLoomyAdapter(catalog, shim, ctx)
-    const releaseAdapter = ctx.llm.registerAdapter([LOOMY_PROVIDER], loomy.adapter)
+    const loomyAdapter = createLoomyAdapter(catalog, shim, ctx, imageOverrides)
+    loomy = loomyAdapter
+    const releaseAdapter = ctx.llm.registerAdapter([LOOMY_PROVIDER], loomyAdapter.adapter)
     const releaseDirectory = ctx.llm.registerConfigurableProviders([{ provider: LOOMY_PROVIDER, displayName: 'Loomy', settingsNs: LOOMY_SETTINGS_NS, settingsPath: [], declared: false }])
     ctx.effect(() => () => { releaseAdapter(); releaseDirectory() })
     reapply = async () => {
@@ -275,7 +314,7 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
           if (!loaded) {
             ctx.logger.warn('dsh-loomy-connect: using fallback catalog; unable to read any Loomy model source')
           }
-          loomy.invalidate()
+          loomyAdapter.invalidate()
         } finally {
           inFlight = null
         }
@@ -298,6 +337,14 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
 }
 
 export { createLoomyAdapter, LOOMY_PROVIDER, type LoomyAdapter } from './adapter.ts'
+export {
+  defaultImageOverridesPath,
+  LOOMY_IMAGE_OVERRIDES_FILE_ENV,
+  overrideSupportsImages,
+  readImageOverrides,
+  writeImageOverrides,
+  type ImageOverrideMap,
+} from './image-overrides.ts'
 export { createLoomyShim, resolveAuthFile, type LoomyAuthFile, type LoomyShim, type LoomyShimOptions } from './shim.ts'
 export { LoomyCatalog, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyModels, type LoomyModel } from './catalog.ts'
 export {

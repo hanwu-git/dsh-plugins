@@ -1,5 +1,11 @@
 # Loomy 模型接入 更新日志
 
+## 0.5.3 (2026-12-21)
+- 设置卡「模型」页签新增「图片」列（对齐豆包卡模式）：每个对话模型一行小勾选，勾选 = 该模型接收图片输入。
+- 语义（老韩确认）：默认跟随 Loomy 官方 `inputTypes` 声明；手动勾选/取消即覆盖官方声明并立即生效——模型选择器目录与实际请求都按覆盖后的值走。
+- 实现：覆盖表 `{modelId: boolean}` 存插件自有文件 `~/.loomy/config/image-overrides.json`（原子写入，损坏按空表运行），不进插件 Config（规避 settings.write volatile 校验）；Host `set-image` 路由写文件 + `setOverrides()` 重建 provider 快照 + 发 `llm/models-updated`，勾选后选择器即时刷新；卡片乐观更新、失败回滚。
+- 官方目录刷新不冲掉覆盖（覆盖按 modelId 独立于目录快照）；生图模型（seedream/Hy-Image/seedance）不参与——它们本就不进 DSH 目录，行内显示「—」。
+
 ## 0.5.2 (2026-12-21)
 - 修复 DSH 0.2.3+ 渠道贴图/截图全部失败：每条带图请求都报「Image request maxImageBytes must be a positive integer.」(INVALID_ATTACHMENT_REF)，会话一旦出现图片即持续失败。
 - 根因：适配器手搓 resolved profile（不走 `resolveProfiles()` 归一化）缺少宿主 0.2.3 必需的 `requestImageBudgetCount`，`resolveImageRequestBudget()` 以 `floor(maxRequestImageBytes / undefined / 4) * 3` 得 NaN；`NaN < 1` 为 false，宿主自身的 INVALID_CONFIG 守卫不触发，NaN 进入附件层被 `validateTarget` 以 `INVALID_ATTACHMENT_REF` 拒收。

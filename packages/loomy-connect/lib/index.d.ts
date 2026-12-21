@@ -121,6 +121,35 @@ declare class LoomyCatalog {
   refreshFromFile(configFile?: string): Promise<void>;
 }
 //#endregion
+//#region src/image-overrides.d.ts
+/**
+ * Per-model image-input overrides, persisted by the plugin itself.
+ *
+ * Loomy's catalog decides whether a model declares image input, but the
+ * declaration is not always right (e.g. a text-only row for a model that in
+ * fact accepts images). This module stores the user's correction as
+ * `{ "<modelId>": boolean }` in a plugin-owned JSON file under `~/.loomy/`,
+ * read fresh per catalog rebuild and written atomically on change.
+ *
+ * The file is deliberately NOT plugin Config: settings writes validate every
+ * mutation path against volatile nodes (the composer-buttons 0.2.8 lesson),
+ * and a local file survives catalog refreshes by construction.
+ *
+ * @module dsh-loomy-connect/image-overrides
+ */
+/** Environment override for the storage file (tests and non-standard installs). */
+declare const LOOMY_IMAGE_OVERRIDES_FILE_ENV = "LOOMY_IMAGE_OVERRIDES_FILE";
+/** Default storage path: `~/.loomy/config/image-overrides.json`. */
+declare function defaultImageOverridesPath(): string;
+/** `modelId -> supportsImages`; an absent key means "follow the catalog". */
+type ImageOverrideMap = Record<string, boolean>;
+/** Read the override file; a missing or unreadable file behaves as empty. */
+declare function readImageOverrides(path?: string): ImageOverrideMap;
+/** Apply overrides to one declared catalog value. */
+declare function overrideSupportsImages(declared: boolean, modelId: string, overrides: ImageOverrideMap): boolean;
+/** Persist the map atomically (tmp file + rename in the same directory). */
+declare function writeImageOverrides(map: ImageOverrideMap, path?: string): void;
+//#endregion
 //#region src/shim.d.ts
 interface LoomyShim {
   ready: Promise<void>;
@@ -212,6 +241,12 @@ interface LoomyWebModel {
   /** True for image generators: listed for reference, never served to DSH. */
   image?: boolean;
   /**
+   * Whether this chat model accepts image input as it will actually serve —
+   * the user's override when one exists, Loomy's declaration otherwise.
+   * Chat models only; image-generator rows never carry it.
+   */
+  supportsImages?: boolean;
+  /**
    * Context window in tokens, when Loomy's list carries one. Absent means
    * unknown — e.g. some image generators ship without `context_length` — and
    * the card renders that as `未提供` rather than guessing.
@@ -280,6 +315,10 @@ type LoomyWebAction = {
 } | {
   action: 'set-account';
   userId: string;
+} | {
+  action: 'set-image';
+  modelId: string;
+  supportsImages: boolean;
 };
 //#endregion
 //#region src/adapter.d.ts
@@ -288,13 +327,20 @@ interface LoomyAdapter {
   adapter: PiAiAdapter;
   /** Rebuild the adapter's provider snapshot; call after a catalog update. */
   invalidate(): void;
+  /**
+   * Swap the image-input override map and rebuild the snapshot, so a checkbox
+   * toggle changes the declared modalities on the very next model read.
+   */
+  setOverrides(overrides: ImageOverrideMap): void;
+  /** The override map currently applied to the provider snapshot. */
+  overrides(): ImageOverrideMap;
 }
 /**
  * Build the Loomy pi-ai adapter.
  * @param ctx - plugin lifetime; only lazily probed host services are read
  *   through it (`attachments`, `fs`), so no extra `inject` entry is required.
  */
-declare function createLoomyAdapter(catalog: LoomyCatalog, shim: LoomyShim, ctx: Context): LoomyAdapter;
+declare function createLoomyAdapter(catalog: LoomyCatalog, shim: LoomyShim, ctx: Context, overrides?: ImageOverrideMap): LoomyAdapter;
 //#endregion
 //#region src/local-catalog.d.ts
 /** Override for non-standard installs. */
@@ -475,6 +521,11 @@ interface LoomyStatusRouteOptions {
   /** Every model the account can reach, for the card to list with its rate. */
   models?: () => LoomyWebModel[];
   /**
+   * Persist one model's image-input override and rebuild the provider
+   * snapshot. Absent when this profile cannot write plugin data.
+   */
+  setImageOverride?: (modelId: string, supportsImages: boolean) => void;
+  /**
    * Re-pull the catalog and drop the memoized points read. Called for an
    * explicit refresh only — the card's polling pass must stay cheap.
    */
@@ -612,4 +663,4 @@ interface ConfigShape {
 declare const LOOMY_SETTINGS_NS = "loomy";
 declare function apply(ctx: Context, config?: ConfigShape): void;
 //#endregion
-export { type ClaimResult, Config, ConfigShape, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCheckInState, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebAction, type LoomyWebCheckIn, type LoomyWebClaimResult, type LoomyWebPoints, type LoomyWebStatus, type LoomyWebTestResult, type LoomyWorkspacePoints, type TestGateway, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey };
+export { type ClaimResult, Config, ConfigShape, type ImageOverrideMap, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_IMAGE_OVERRIDES_FILE_ENV, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCheckInState, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebAction, type LoomyWebCheckIn, type LoomyWebClaimResult, type LoomyWebPoints, type LoomyWebStatus, type LoomyWebTestResult, type LoomyWorkspacePoints, type TestGateway, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultImageOverridesPath, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, overrideSupportsImages, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readImageOverrides, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey, writeImageOverrides };

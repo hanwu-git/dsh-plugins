@@ -43,6 +43,11 @@ export interface LoomyStatusRouteOptions {
   /** Every model the account can reach, for the card to list with its rate. */
   models?: () => LoomyWebModel[]
   /**
+   * Persist one model's image-input override and rebuild the provider
+   * snapshot. Absent when this profile cannot write plugin data.
+   */
+  setImageOverride?: (modelId: string, supportsImages: boolean) => void
+  /**
    * Re-pull the catalog and drop the memoized points read. Called for an
    * explicit refresh only — the card's polling pass must stay cheap.
    */
@@ -202,6 +207,33 @@ export function loomyStatusHandler(
           : ''
         try {
           json(res, 200, await deps.testChat(modelId === '' ? undefined : modelId))
+        } catch (error: unknown) {
+          json(res, 500, { error: safeMessage(error) })
+        }
+        return
+      }
+
+      // Persist one model's 图片 checkbox. The host writes its own override
+      // file and rebuilds the provider snapshot, so the next model read (and
+      // the picker, via `llm/models-updated`) sees the new modality at once.
+      if (action === 'set-image') {
+        if (deps.setImageOverride === undefined) {
+          json(res, 501, { error: 'image overrides are not supported in this profile' })
+          return
+        }
+        const body2 = body as { modelId?: unknown; supportsImages?: unknown }
+        const modelId = typeof body2.modelId === 'string' ? body2.modelId.trim() : ''
+        if (modelId === '') {
+          json(res, 400, { error: 'modelId is required' })
+          return
+        }
+        if (typeof body2.supportsImages !== 'boolean') {
+          json(res, 400, { error: 'supportsImages must be a boolean' })
+          return
+        }
+        try {
+          deps.setImageOverride(modelId, body2.supportsImages)
+          json(res, 200, { ok: true, modelId, supportsImages: body2.supportsImages })
         } catch (error: unknown) {
           json(res, 500, { error: safeMessage(error) })
         }

@@ -126,11 +126,19 @@ function formatContext(value: number): string {
 }
 
 /**
- * One model-table row: name / context / billing. The type column is gone —
- * image generators simply sort to the bottom of the list, so rows stay
- * name-first and nothing squeezes the model column.
+ * One model-table row: name / context / billing / image toggle. Image
+ * generators sort last and render a dash — they are display-only and never
+ * served to DSH, so there is nothing to toggle.
  */
-function renderModelRow(model: LoomyWebModel, t: LoomyPluginCardInjected['t']): ReactElement {
+function renderModelRow(
+  model: LoomyWebModel,
+  t: LoomyPluginCardInjected['t'],
+  pending: ReadonlySet<string>,
+  onToggle: (model: LoomyWebModel, supportsImages: boolean) => void,
+): ReactElement {
+  const generative = model.image === true
+  const effective = model.supportsImages === true
+  const busy = pending.has(model.id)
   return (
     <div key={model.id} className={CSS.tableRow} role="row">
       <span className={CSS.tableCell} role="gridcell">
@@ -155,6 +163,22 @@ function renderModelRow(model: LoomyWebModel, t: LoomyPluginCardInjected['t']): 
                 ? null
                 : <span className={CSS.ctx} title={billingDetail(model, t)}>{billingDetail(model, t)}</span>}
             </span>}
+      </span>
+      <span className={CSS.tableCell} role="gridcell">
+        {generative
+          ? <span className={CSS.dash}>—</span>
+          : (
+            <label className={CSS.imageFlag} title={t('modelsImageHint')}>
+              <input
+                type="checkbox"
+                checked={effective}
+                disabled={busy}
+                aria-label={`${t('modelsColImage')} — ${modelName(model.name)}`}
+                onChange={(event) => onToggle(model, event.target.checked)}
+              />
+              <span className={CSS.imageWord}>{t('modelsColImage')}</span>
+            </label>
+          )}
       </span>
     </div>
   )
@@ -363,6 +387,72 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
     }
   }
   const title = t('title')
+  /**
+   * Image-toggle in-flight bookkeeping: one set of model ids whose POST is
+   * still running, plus the last outcome line. The checkbox is optimistic —
+   * it flips immediately and rolls back if the host rejects the write — and
+   * the status document itself is NOT re-fetched per toggle (the next poll
+   * reconciles anyway, and the host echoes the effective value back).
+   */
+  const [imagePending, setImagePending] = useState<ReadonlySet<string>>(new Set())
+  const [imageNote, setImageNote] = useState<string | undefined>(undefined)
+  const toggleImage = async (model: LoomyWebModel, supportsImages: boolean): Promise<void> => {
+    const previous = model.supportsImages === true
+    if (previous === supportsImages) return
+    setImageNote(undefined)
+    setImagePending(current => {
+      const next = new Set(current)
+      next.add(model.id)
+      return next
+    })
+    // Optimistic flip so the checkbox answers the click at once.
+    setStatus(current => {
+      if (current.status !== 'signed-in' || current.models === undefined) return current
+      return {
+        ...current,
+        models: current.models.map(entry => entry.id === model.id ? { ...entry, supportsImages } : entry),
+      }
+    })
+    try {
+      const response = await fetch(LOOMY_STATUS_PATH, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action: 'set-image', modelId: model.id, supportsImages }),
+      })
+      const value = (await response.json().catch(() => undefined)) as
+        | { ok?: boolean; error?: string }
+        | undefined
+      if (!response.ok || value?.ok !== true) throw new Error(value?.error ?? `HTTP ${response.status}`)
+      if (mounted.current) setImageNote(t('modelsImageSaved', { model: modelName(model.name) }))
+    } catch (error) {
+      // Roll the optimistic flip back; the next poll would reconcile it, but
+      // an explicit rollback keeps the checkbox honest even with polling off.
+      if (mounted.current) {
+        setStatus(current => {
+          if (current.status !== 'signed-in' || current.models === undefined) return current
+          return {
+            ...current,
+            models: current.models.map(entry => entry.id === model.id ? { ...entry, supportsImages: previous } : entry),
+          }
+        })
+        setImageNote(t('modelsImageFailed', { message: error instanceof Error ? error.message : t('requestFailed') }))
+      }
+    } finally {
+      if (mounted.current) {
+        setImagePending(current => {
+          const next = new Set(current)
+          next.delete(model.id)
+          return next
+        })
+      }
+    }
+  }
+  const onToggleImage = (model: LoomyWebModel, supportsImages: boolean): void => {
+    void toggleImage(model, supportsImages)
+  }
+  const toggleImageRef = useRef(onToggleImage)
+  toggleImageRef.current = onToggleImage
   const label =
     status.status === 'signed-in'
       ? status.account === undefined
@@ -570,10 +660,13 @@ export function LoomyPluginCard({ t, activeAccount, setActiveAccount, surface }:
                                   <span role="columnheader">{t('modelsColModel')}</span>
                                   <span role="columnheader">{t('modelsColContext')}</span>
                                   <span role="columnheader">{t('modelsColBill')}</span>
+                                  <span role="columnheader">{t('modelsColImage')}</span>
                                 </div>
-                                {models.filter(model => model.image !== true).map(model => renderModelRow(model, t))}
-                                {models.filter(model => model.image === true).map(model => renderModelRow(model, t))}
+                                {models.filter(model => model.image !== true).map(model => renderModelRow(model, t, imagePending, (m, v) => toggleImageRef.current(m, v)))}
+                                {models.filter(model => model.image === true).map(model => renderModelRow(model, t, imagePending, (m, v) => toggleImageRef.current(m, v)))}
                               </div>
+                              <p className={CSS.modelsHint}>{t('modelsImageHint')}</p>
+                              {imageNote === undefined ? null : <p className={CSS.modelsHint} role="status">{imageNote}</p>}
                             </>
                           )}
                       </div>

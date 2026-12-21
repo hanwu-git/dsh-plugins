@@ -5,6 +5,7 @@ import { resolveImageAttachmentAccess, resolveRetryPolicy } from '@deepseek-ai/d
 import { PiAiAdapter, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { Context } from '@deepseek-ai/cordis'
 import type { LoomyCatalog, LoomyModel } from './catalog.ts'
+import { overrideSupportsImages, type ImageOverrideMap } from './image-overrides.ts'
 import type { LoomyShim } from './shim.ts'
 import { LOOMY_PROVIDER } from './status-paths.ts'
 
@@ -50,11 +51,15 @@ const REQUEST_IMAGE_BUDGETS = {
   imageOffloadCountQuantum: 10,
 } as const
 
-function modelFields(model: LoomyModel, baseUrl: string): Model<Api> {
+function modelFields(model: LoomyModel, baseUrl: string, overrides: ImageOverrideMap): Model<Api> {
   const thinking: Record<ModelThinkingLevel, string | null> = { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null, max: null }
+  // The user's override wins over Loomy's declaration; no entry means "follow
+  // the catalog". This decides both the picker's declared input modalities and
+  // what the gateway actually forwards.
+  const supportsImages = overrideSupportsImages(model.supportsImages, model.id, overrides)
   return {
     id: model.id, name: model.name, provider: LOOMY_PROVIDER, api: 'openai-completions', baseUrl,
-    input: model.supportsImages ? ['text', 'image'] : ['text'],
+    input: supportsImages ? ['text', 'image'] : ['text'],
     reasoning: model.reasoning,
     ...(model.reasoning ? { thinkingLevelMap: thinking as ThinkingLevelMap } : {}),
     // pi-ai needs real numbers here for its truncation math, so unknown values
@@ -69,6 +74,13 @@ export interface LoomyAdapter {
   adapter: PiAiAdapter
   /** Rebuild the adapter's provider snapshot; call after a catalog update. */
   invalidate(): void
+  /**
+   * Swap the image-input override map and rebuild the snapshot, so a checkbox
+   * toggle changes the declared modalities on the very next model read.
+   */
+  setOverrides(overrides: ImageOverrideMap): void
+  /** The override map currently applied to the provider snapshot. */
+  overrides(): ImageOverrideMap
 }
 
 /**
@@ -76,13 +88,13 @@ export interface LoomyAdapter {
  * @param ctx - plugin lifetime; only lazily probed host services are read
  *   through it (`attachments`, `fs`), so no extra `inject` entry is required.
  */
-export function createLoomyAdapter(catalog: LoomyCatalog, shim: LoomyShim, ctx: Context): LoomyAdapter {
+export function createLoomyAdapter(catalog: LoomyCatalog, shim: LoomyShim, ctx: Context, overrides: ImageOverrideMap = {}): LoomyAdapter {
   // Mirrors the official host wiring (`dsh-llm-deepseek` `registerDeepSeekProvider`):
   // image input needs the durable attachment store, and offloaded-image history
   // needs the current tool filesystem to re-expose stored host paths. Both stay
   // lazy so this adapter still works in profiles that serve no browser or fs.
   const processPathFromHostPath = (hostPath: string): string | undefined => ctx.get('fs')?.processPathFromHostPath(hostPath)
-  const models = (): Model<Api>[] => catalog.current().map(model => modelFields(model, `${shim.baseUrl()}/v1`))
+  const models = (): Model<Api>[] => catalog.current().map(model => modelFields(model, `${shim.baseUrl()}/v1`, overrides))
   const base = createProvider({
     id: LOOMY_PROVIDER, name: 'Loomy', models: models(), api: openAICompletionsApi(),
     auth: {
@@ -118,5 +130,17 @@ export function createLoomyAdapter(catalog: LoomyCatalog, shim: LoomyShim, ctx: 
     resolveAttachments: () => ctx.get('attachments'),
     resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(attachments, processPathFromHostPath, ref),
   })
-  return { adapter, invalidate() { profiles = new Map([[LOOMY_PROVIDER, profile]]) } }
+  const applyOverrides = (next: ImageOverrideMap): void => {
+    // Mutate in place: `models` closes over this object, so a rebuild below
+    // sees the new entries without re-binding anything.
+    for (const key of Object.keys(overrides)) delete overrides[key]
+    Object.assign(overrides, next)
+    profiles = new Map([[LOOMY_PROVIDER, profile]])
+  }
+  return {
+    adapter,
+    invalidate() { profiles = new Map([[LOOMY_PROVIDER, profile]]) },
+    setOverrides: applyOverrides,
+    overrides: () => ({ ...overrides }),
+  }
 }

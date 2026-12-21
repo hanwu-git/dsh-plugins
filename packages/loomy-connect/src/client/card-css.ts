@@ -72,6 +72,9 @@ export const CSS = {
   tableRow: 'dlc_tableRow',
   tableCell: 'dlc_tableCell',
   dash: 'dlc_dash',
+  imageFlag: 'dlc_imageFlag',
+  imageWord: 'dlc_imageWord',
+  modelsHint: 'dlc_modelsHint',
 } as const
 
 const STYLESHEET = `
@@ -160,7 +163,7 @@ const STYLESHEET = `
    chip, so the name column keeps the full width. The table is a vertical
    stack of per-row grids — the row grids share the same three-column track,
    which is what keeps header and rows aligned. */
-.dlc_table{--dlc-cols:minmax(0,1fr) 84px 96px;margin:8px 0 0;display:flex;flex-direction:column}
+.dlc_table{--dlc-cols:minmax(0,1fr) 84px 96px 52px;margin:8px 0 0;display:flex;flex-direction:column}
 .dlc_tableHeader{align-items:center;display:grid;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:500;line-height:1.5;padding:8px;text-align:left;column-gap:12px;grid-template-columns:var(--dlc-cols)}
 .dlc_tableRow{align-items:center;display:grid;border-bottom:.5px solid var(--dsw-alias-border-l2);padding:5px 8px;column-gap:12px;grid-template-columns:var(--dlc-cols)}
 .dlc_tableRow:last-child{border-bottom:0}
@@ -173,6 +176,15 @@ const STYLESHEET = `
 .dlc_tableHeader>span+span{align-items:center;display:flex;min-width:0;justify-content:flex-end}
 .dlc_tableRow>.dlc_tableCell+span,.dlc_tableRow>.dlc_tableCell+.dlc_tableCell{justify-content:flex-end}
 .dlc_dash{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
+/* The 图片 column: one small checkbox per chat-model row, in the Doubao
+   card's flag style (tiny box + word). The label wraps the input so the
+   whole cell is clickable, and the checkbox keeps the shell accent. */
+.dlc_imageFlag{display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}
+.dlc_imageFlag input{width:13px;height:13px;min-height:13px;margin:0;padding:0;flex:none;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.dlc_imageFlag input:disabled{cursor:default;opacity:.6}
+.dlc_imageFlag:has(input:disabled){cursor:default;opacity:.65}
+.dlc_imageWord{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}
+.dlc_modelsHint{margin:6px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
 `
 
 /**
