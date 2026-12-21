@@ -1,5 +1,12 @@
 # Loomy 模型接入 更新日志
 
+## 0.5.2 (2026-12-21)
+- 修复 DSH 0.2.3+ 渠道贴图/截图全部失败：每条带图请求都报「Image request maxImageBytes must be a positive integer.」(INVALID_ATTACHMENT_REF)，会话一旦出现图片即持续失败。
+- 根因：适配器手搓 resolved profile（不走 `resolveProfiles()` 归一化）缺少宿主 0.2.3 必需的 `requestImageBudgetCount`，`resolveImageRequestBudget()` 以 `floor(maxRequestImageBytes / undefined / 4) * 3` 得 NaN；`NaN < 1` 为 false，宿主自身的 INVALID_CONFIG 守卫不触发，NaN 进入附件层被 `validateTarget` 以 `INVALID_ATTACHMENT_REF` 拒收。
+- 修复：profile 补齐 `maxImageBytes: 1 MiB`（0.2.3 起 per-image 上限的新拼写，与旧拼写 `requestImageMaxBytes` 并存，两个宿主版本各读其一）+ `requestImageBudgetCount: 14`（20 MiB 均摊 `floor(20971520/14/4)*3 = 1,123,473` 仍高于 1 MiB，是均摊不缩水上限的最大除数；15 差一个字节）+ `maxRequestImages: 50` / `imageOffloadCountQuantum: 10`（镜像宿主默认值，与 dsh-connect-trae / dsh-connect-workbuddy 同款）。
+- 验证：忠实端到端回归 6/6 PASS——mock 附件层内置与 `dsh-attachment-local` 相同的 `validateTarget` 校验，旧 lib 作阴性对照精确复现用户报错（N1），新 lib 带图消息经真 PiAiAdapter + 假网关完整流式通过（P1-P4）；官方 `typecheck`/`build` 通过。
+- 生效方式：完全退出并重启 DSH；升级 DSH 或重装本插件会覆盖 `lib/`，需随上游同步此修复。
+
 ## 0.5.1 (2026-12-06)
 - 设置卡片「聊天账号」区下方新增「连接测试」：选模型（或自动）后发一条最短消息，验证「网关 → Loomy 上游 → 回复」整条链路，返回耗时、首字延迟与回复片段（脱敏截断）。
 - 状态路由新增 POST `{action:"test-chat", modelId?}`，host 用当前账号 session 直调链路，30 秒超时、首个非空 token 即停止读取；失败明确提示超时/上游错误，不泄露凭证。

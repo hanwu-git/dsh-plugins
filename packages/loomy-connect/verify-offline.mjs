@@ -1,4 +1,4 @@
-﻿// Offline regression harness for dsh-loomy-connect image wiring (verified 2026-11-18, 11/11 PASS).
+// Offline regression harness for dsh-loomy-connect image wiring (verified 2026-11-18, 11/11 PASS).
 // Re-run after repacking lib/ against a new DSH release:
 //   1) Stage deps (whole scopes, skip nested node_modules):
 //      copy <DSH>/resources/app.asar/dsh/node_modules/@deepseek-ai/*  and  @earendil-works/*
@@ -58,9 +58,9 @@ function copyPkg(name) {
   return true;
 }
 for (const p of [
-  '@deepseek-ai/schemastery', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-llm-pi-ai', '@earendil-works/pi-ai',
+  '@deepseek-ai/schemastery', '@deepseek-ai/cosmokit', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-llm-pi-ai', '@earendil-works/pi-ai', '@earendil-works/pi-schema',
   '@deepseek-ai/dsh-attachment', '@deepseek-ai/dsh-brand', '@deepseek-ai/dsh-error', '@deepseek-ai/dsh-util-values',
-  'openai', 'partial-json', 'typebox', '@earendil-works/pi-telemetry', 'http-proxy-agent', 'https-proxy-agent',
+  'openai', 'partial-json', '@earendil-works/pi-telemetry', 'http-proxy-agent', 'https-proxy-agent',
   '@smithy/node-http-handler', '@anthropic-ai/sdk', '@google/genai',
 ]) copyPkg(p);
 

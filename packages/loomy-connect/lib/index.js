@@ -1077,6 +1077,39 @@ const noCost = {
 	cacheRead: 0,
 	cacheWrite: 0
 };
+/**
+* Per-request image budgets.
+*
+* THE PER-IMAGE CAP HAS TWO SPELLINGS, AND BOTH MUST BE STATED. Up to DSH
+* 0.2.2 the resolved profile carried `requestImageMaxBytes`; from 0.2.3 the
+* host renamed that field to `maxImageBytes` (the config spelling is mapped
+* onto it by `resolveProfiles()`, which hand-built profiles like this one
+* never pass through). Each host version reads one spelling and ignores the
+* other, so stating both keeps the 1 MiB cap effective on every release.
+*
+* `requestImageBudgetCount` is REQUIRED from host 0.2.3:
+* `resolveImageRequestBudget()` divides the aggregate byte budget by it
+* (`allocated = floor(maxRequestImageBytes / count / 4) * 3`). Omitting it
+* divides by `undefined` -> `NaN`, and `NaN < 1` is false, so the host's own
+* INVALID_CONFIG guard does not fire; the NaN travels into the attachment
+* layer and surfaces as `INVALID_ATTACHMENT_REF` ("Image request maxImageBytes
+* must be a positive integer"), failing EVERY request that carries an image
+* (pasted screenshots, tool screenshots, cua captures).
+*
+* 14 is the largest divisor whose equal share still clears the 1 MiB cap
+* (20 MiB / 14 / 4 * 3 = 1_123_473; 15 would give 1_048_575, one byte short),
+* so the explicit cap — not the share — decides the per-image limit, exactly
+* the pre-0.2.3 behaviour. Mirrors dsh-connect-trae / dsh-connect-workbuddy.
+*/
+const REQUEST_IMAGE_BUDGETS = {
+	maxRequestImageBytes: 20971520,
+	requestImagePixelBudget: 4194304,
+	requestImageMaxBytes: 1048576,
+	maxImageBytes: 1048576,
+	requestImageBudgetCount: 14,
+	maxRequestImages: 50,
+	imageOffloadCountQuantum: 10
+};
 function modelFields(model, baseUrl) {
 	return {
 		id: model.id,
@@ -1144,9 +1177,7 @@ function createLoomyAdapter(catalog, shim, ctx) {
 		retryPolicy: resolveRetryPolicy(void 0, "dsh-loomy-connect retryPolicy"),
 		configuredMaxTokens: /* @__PURE__ */ new Map(),
 		modelErrors: /* @__PURE__ */ new Map(),
-		maxRequestImageBytes: 20971520,
-		requestImagePixelBudget: 4194304,
-		requestImageMaxBytes: 1048576,
+		...REQUEST_IMAGE_BUDGETS,
 		piProvider: provider
 	};
 	let profiles = /* @__PURE__ */ new Map([[LOOMY_PROVIDER, profile]]);
