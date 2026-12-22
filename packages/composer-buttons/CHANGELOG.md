@@ -1,5 +1,12 @@
 # 输入框按钮组 更新日志
 
+## 0.2.9 (2026-12-22) — 豆包插件检查/修复按钮
+- 新增两个按钮「检查」「修复」（统一描边 SVG 图标：放大镜勾选 / 扳手），按钮组内可开关、排序、自定义说明（与原有五按钮同构，均纳入 `Config.buttons` 与 `order`）。
+- **检查**：`POST /composer-buttons/doubao-check` 在 Host 内同步运行 `scripts/doubao-dock-unstuck.ps1 -CheckOnly`（30s 超时），解析 `state:` / `gencheck:` 日志行为一行中文结论：无待清锁 / 发现 N 个 barrier 可点修复 / 豆包仍在生成中 / 错误；只读不改文件，完整日志写脚本同目录 `doubao-dock-unstuck.log`。
+- **修复**：点击弹确认框（说明清锁并重启 DSH 约 30 秒），`POST /composer-buttons/doubao-fix` 复用 detached `cmd.exe → powershell.exe` 链跑 `-AutoRestart`；脚本会备份并清理 `state.json` 的 `requestBarriers`/`requestIntents`，关闭并重新拉起 DSH，页面在 35 秒后自动 reload 到新实例。绝不在宿主进程内同步等待（否则随 DSH 退出被杀）。
+- 脚本从 DHSws 拉入包内 `scripts/doubao-dock-unstuck.ps1`（`package.json.files` 已纳入 `scripts/*.ps1`），默认日志路径改为 `$PSScriptRoot\doubao-dock-unstuck.log`，不再写死 `D:\obj\DHSws`；两条路由均在连接信任栅栏后、POST only，不接受客户端传路径或任意命令。
+- 验证：`verify-buttons.cjs` 40/40（断言 5→7 按钮）、`verify-attachment-route.cjs` 14/14（转译器兼容 `import.meta.url`）、`diagnose-order.cjs` 7/7、`verify-config.cjs` 4/4（断言更新为 7 按钮 × 3 = 21 个空串默认值）、新增 `verify-doubao-fix.cjs` 21/21（摘要解析全分支与路由信任栅栏）、`release-check.cjs` 31/31；两份源码 `node --check` 通过。
+
 ## 0.2.8 (2026-12-18) — 统一图标 + 每按钮独立模型路由
 - **统一视觉**：五个主按钮、撤销、重置顺序全部改为统一描边 SVG 图标（14px、1.8 线宽、`currentColor`），删除字符前缀（`▶ ↺ ⟳ ⏻ ↺`）；中文标签统一两字（润色/继续/重试/刷新/重启/撤销）。
 - **每按钮独立模型路由（方案 A）**：schema 五个按钮统一增加 `provider` / `model` 字段（默认空、volatile）。设置卡里 `MODEL_BUTTONS` 集合内的按钮（现为润色）行内渲染「渠道 + 模型」两列下拉：目录来自 Host 新路由 `POST /composer-buttons/models`（`ctx.llm.listProviders/listModels`，8s deadline，单渠道失败保留空组）；换渠道自动清模型；已存值不在目录提示「不在可用列表」；只选一个渠道/模型为**中间态灰提示**（红色仅留给已存值失效）。

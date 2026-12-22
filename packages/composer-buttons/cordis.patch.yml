@@ -1,7 +1,7 @@
 # Composer buttons: one row of configurable composer buttons.
 #
-# The Host half registers the polish route (model call) and the restart route
-# (detached PowerShell helper); the browser half renders the row plus the
+# The Host half registers the polish route (model call), the restart route
+# (detached PowerShell helper), and the Doubao check/fix routes; the browser half renders the row plus the
 # settings surfaces (Plugins-page row config + own settings nav page).
 - insert:
     - id: composer-buttons-host
@@ -17,6 +17,8 @@
           - retry
           - refresh
           - restart
+          - doubaoCheck
+          - doubaoFix
         buttons:
           polish:
             visible: true
@@ -31,5 +33,11 @@
             visible: true
             note: ''
           restart:
+            visible: true
+            note: ''
+          doubaoCheck:
+            visible: true
+            note: ''
+          doubaoFix:
             visible: true
             note: ''

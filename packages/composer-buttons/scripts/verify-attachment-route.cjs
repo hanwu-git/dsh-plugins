@@ -46,6 +46,7 @@ let transformed = code
   })
   .replace(/^import (\w+) from '([^']+)'/gm, (m, name, from) => `const ${name} = require('${from}')`)
   .replace(/^import z from '([^']+)'/gm, (m, from) => `const z = require('${from}')`)
+  .replace(/import\.meta\.url/g, 'require("node:url").pathToFileURL(__filename).href')
   .replace(/^export const /gm, 'const ')
   .replace(/^export function /gm, 'function ')
   .replace(/^export \{[^}]*\};?$/gm, '')

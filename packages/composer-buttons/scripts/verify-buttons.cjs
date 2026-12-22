@@ -298,11 +298,11 @@ function check(name, condition, detail) {
   console.log((condition ? 'PASS ' : 'FAIL ') + name + (detail === undefined ? '' : '  — ' + detail))
 }
 
-/* 1. All five buttons render, in the declared order. */
+/* 1. All seven buttons render, in the declared order. */
 {
   const { tree } = render({})
   const labels = buttons(tree).map(labelOf)
-  check('five buttons render', buttons(tree).length === 5, labels.join(' | '))
+  check('seven buttons render', buttons(tree).length === 7, labels.join(' | '))
   check('continue button present', labels.some(l => l.includes('goOn')))
   check('retry button present', labels.some(l => l.includes('retry')))
 }
@@ -524,14 +524,14 @@ function orderChecks() {
     // missing ids appended in the shipped order.
     const { tree } = render({ config: { order: ['restart'] } })
     const labels = buttons(tree).map(labelOf)
-    check('partial order still renders all five', buttons(tree).length === 5, labels.join(' | '))
+    check('partial order still renders all seven', buttons(tree).length === 7, labels.join(' | '))
     check('partial order keeps its head', labels[0].includes('restart'), labels.join(' | '))
   }
   {
     // Unknown ids and duplicates are dropped, never rendered.
     const { tree } = render({ config: { order: ['bogus', 'goOn', 'goOn', 'polish', 'retry', 'refresh', 'restart'] } })
     const labels = buttons(tree).map(labelOf)
-    check('unknown ids and duplicates dropped', buttons(tree).length === 5, labels.join(' | '))
+    check('unknown ids and duplicates dropped', buttons(tree).length === 7, labels.join(' | '))
     check('dedup keeps first occurrence position', labels[0].includes('goOn'), labels.join(' | '))
   }
   {
@@ -539,7 +539,7 @@ function orderChecks() {
     const { tree } = render({ config: { order: ['retry', 'polish'], buttons: { retry: { visible: false, note: '' } } } })
     const labels = buttons(tree).map(labelOf)
     check('hidden button omitted from ordered row',
-      buttons(tree).length === 4 && !labels.some(l => l.includes('retry')), labels.join(' | '))
+      buttons(tree).length === 6 && !labels.some(l => l.includes('retry')), labels.join(' | '))
   }
   settingsChecks()
 }
@@ -570,7 +570,7 @@ function settingsChecks() {
   // Rows are rendered in the persisted (default) order: polish first.
   const upButtons = all.filter(n => n && n.type === 'button' && walk(n.children).includes('↑'))
   const downButtons = all.filter(n => n && n.type === 'button' && walk(n.children).includes('↓'))
-  check('every row has up and down controls', upButtons.length === 5 && downButtons.length === 5,
+  check('every row has up and down controls', upButtons.length === 7 && downButtons.length === 7,
     'up=' + upButtons.length + ' down=' + downButtons.length)
   check('first row cannot move up', upButtons[0].props.disabled === true)
   check('last row cannot move down', downButtons[downButtons.length - 1].props.disabled === true)

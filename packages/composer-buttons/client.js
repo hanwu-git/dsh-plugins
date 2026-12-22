@@ -33,6 +33,8 @@ window.__ModuleLoader__.load({
     const REWRITE_PATH = '/composer-buttons/rewrite'
     const MODELS_PATH = '/composer-buttons/models'
     const RESTART_PATH = '/composer-buttons/restart'
+    const DOUBAO_CHECK_PATH = '/composer-buttons/doubao-check'
+    const DOUBAO_FIX_PATH = '/composer-buttons/doubao-fix'
     const REPORT_PATH = '/composer-buttons/report'
     const ATTACHMENT_PATH = '/composer-buttons/attachment-bytes'
 
@@ -51,6 +53,8 @@ window.__ModuleLoader__.load({
         hintLight: '单击：轻修语病与歧义；双击：重写为结构化提示词',
         refresh: '刷新', refreshHint: '刷新 DSH 页面（相当于浏览器 F5，会话历史不丢）',
         restart: '重启', restartHint: '完全重启 DSH 应用（进行中的回复会中断，会话历史不丢）',
+        doubaoCheck: '检查', doubaoCheckHint: '豆包插件只读检查：读取 state.json 的锁状态与 CDP 生成状态，不修改任何文件',
+        doubaoFix: '修复', doubaoFixHint: '豆包插件一键修复：清理 GENERATION_UNCONFIRMED 锁并自动重启 DSH（约 30 秒）',
         goOn: '继续', goOnHint: '在输入框填入「继续执行」并立即发送，作为一条新消息（不会重跑上一轮）',
         retry: '重试', retryHint: '把本会话最后一次发送的用户消息（含图片/附件）放回输入框（仅填入，不自动发送）',
         hintDraftNotEmpty: '输入框已有内容，未覆盖',
@@ -71,6 +75,14 @@ window.__ModuleLoader__.load({
         errorRouteInvalid: '润色渠道和模型需同时选择，请先到设置中完成配置',
         errorNoSessionRoute: '当前会话未选择模型，请到设置中为润色指定渠道和模型',
         restartError: '重启请求失败',
+        doubaoChecking: '检查中…',
+        doubaoCheckFailed: '豆包检查失败',
+        doubaoFixTitle: '修复豆包插件并重启？',
+        doubaoFixBody: '将清理豆包插件残留的卡死锁（自动备份 state.json），并完全重启 DSH，约 30 秒。进行中的回复会中断；会话历史保存在磁盘上，不会丢失。',
+        doubaoFixGo: '修复并重启',
+        doubaoFixBusy: '已发起修复…',
+        doubaoFixDone: '已发起修复，DSH 将在约 30 秒后自动重启完成',
+        doubaoFixError: '豆包修复请求失败',
         cancelNote: '已取消',
         nav: '输入框按钮',
         cardTitle: '输入框按钮组',
@@ -83,6 +95,10 @@ window.__ModuleLoader__.load({
         btnRetryDesc: '把本会话最后一次发送的用户消息连同图片/附件放回输入框，仅填入不自动发送，确认后再手动发送。输入框已有内容时不覆盖，只提示。',
         btnRefreshDesc: '立即重载 DSH 页面，效果等同浏览器 F5；会话历史不丢。',
         btnRestartDesc: '完全重启 DSH 桌面应用：关闭进程树并自动重新拉起。进行中的回复会中断，会话历史不丢。',
+        btnDoubaoCheck: '检查',
+        btnDoubaoCheckDesc: '只读检查豆包插件的卡死锁状态（state.json barrier/intent 与 CDP 生成状态），在按钮行显示简短结论，不修改任何文件。',
+        btnDoubaoFix: '修复',
+        btnDoubaoFixDesc: '一键修复豆包插件 GENERATION_UNCONFIRMED 卡死锁：备份并清理 state.json 后自动重启 DSH，约 30 秒；进行中的回复会中断。',
         polishProviderLabel: '润色渠道',
         polishModelLabel: '润色模型',
         polishFollowSession: '跟随当前会话',
@@ -114,6 +130,8 @@ window.__ModuleLoader__.load({
         hintLight: 'Click to fix wording and ambiguity; double-click to rewrite as a structured prompt',
         refresh: 'Refresh', refreshHint: 'Reload the DSH page (like browser F5; history survives)',
         restart: 'Restart', restartHint: 'Fully restart the DSH app (running replies abort; history survives)',
+        doubaoCheck: 'Check', doubaoCheckHint: 'Doubao plugin read-only check: inspect state.json locks and CDP generation state; modifies nothing',
+        doubaoFix: 'Fix', doubaoFixHint: 'Doubao plugin one-click fix: clear the GENERATION_UNCONFIRMED lock and restart DSH (~30 s)',
         goOn: 'Continue', goOnHint: 'Fill the composer with "继续执行" and send it now as a new message (does not rerun the previous turn)',
         retry: 'Retry', retryHint: "Put this session's last user message (with images/files) back into the composer (fill only; never sends)",
         hintDraftNotEmpty: 'The composer already has text; nothing was overwritten',
@@ -134,6 +152,14 @@ window.__ModuleLoader__.load({
         errorRouteInvalid: 'Choose both a polish channel and a model in settings before polishing',
         errorNoSessionRoute: 'No session model is selected; choose a polish channel and model in settings',
         restartError: 'Restart request failed',
+        doubaoChecking: 'Checking…',
+        doubaoCheckFailed: 'Doubao check failed',
+        doubaoFixTitle: 'Fix Doubao plugin and restart?',
+        doubaoFixBody: 'Clear any stuck Doubao plugin lock (state.json is backed up first) and fully restart DSH, about 30 seconds. Running replies abort; conversation history is stored on disk and survives.',
+        doubaoFixGo: 'Fix and restart',
+        doubaoFixBusy: 'Fix started…',
+        doubaoFixDone: 'Fix started; DSH will restart automatically in about 30 seconds',
+        doubaoFixError: 'Doubao fix request failed',
         cancelNote: 'Cancelled',
         nav: 'Composer buttons',
         cardTitle: 'Composer button group',
@@ -146,6 +172,10 @@ window.__ModuleLoader__.load({
         btnRetryDesc: "Put this session's last user message together with its images/files back into the composer. Fill only — never sends; you send it yourself. A non-empty draft is never overwritten.",
         btnRefreshDesc: 'Reload the DSH page immediately, like browser F5; history survives.',
         btnRestartDesc: 'Fully restart the DSH desktop app: kill the process tree and relaunch. Running replies abort; history survives.',
+        btnDoubaoCheck: 'Check',
+        btnDoubaoCheckDesc: 'Read-only check of the Doubao plugin lock state (state.json barriers/intents and CDP generation state); shows a short verdict inline, modifies nothing.',
+        btnDoubaoFix: 'Fix',
+        btnDoubaoFixDesc: 'One-click fix for the Doubao plugin GENERATION_UNCONFIRMED lock: back up and clear state.json, then fully restart DSH (~30 s). Running replies abort.',
         polishProviderLabel: 'Polish channel',
         polishModelLabel: 'Polish model',
         polishFollowSession: 'Follow current session',
@@ -199,6 +229,14 @@ window.__ModuleLoader__.load({
       restart: [
         ['path', { d: 'M12 3v9' }],
         ['path', { d: 'M7.5 6.5a8 8 0 1 0 9 0' }],
+      ],
+      doubaoCheck: [
+        ['circle', { cx: 11, cy: 11, r: 7 }],
+        ['path', { d: 'M16.5 16.5L21 21' }],
+        ['path', { d: 'M8.5 11l1.8 1.8 3.4-3.6' }],
+      ],
+      doubaoFix: [
+        ['path', { d: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.8-2.8 2.3-2.7Z' }],
       ],
       undo: [
         ['path', { d: 'M9 7L4 12l5 5' }],
@@ -337,6 +375,8 @@ window.__ModuleLoader__.load({
         retry: { visible: true, note: '', provider: '', model: '' },
         refresh: { visible: true, note: '', provider: '', model: '' },
         restart: { visible: true, note: '', provider: '', model: '' },
+        doubaoCheck: { visible: true, note: '', provider: '', model: '' },
+        doubaoFix: { visible: true, note: '', provider: '', model: '' },
       }
     }
 
@@ -349,7 +389,7 @@ window.__ModuleLoader__.load({
     const MODEL_BUTTONS = new Set(['polish'])
 
     /** Render order shipped with the plugin; the settings card can reorder it. */
-    const DEFAULT_ORDER = ['polish', 'goOn', 'retry', 'refresh', 'restart']
+    const DEFAULT_ORDER = ['polish', 'goOn', 'retry', 'refresh', 'restart', 'doubaoCheck', 'doubaoFix']
 
     /**
      * Sanitize a persisted order: keep only known ids, drop duplicates, and
@@ -463,6 +503,42 @@ window.__ModuleLoader__.load({
     async function requestRestart() {
       try {
         const response = await fetch(RESTART_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        })
+        if (!response.ok) {
+          let detail = ''
+          try { detail = String((await response.json())?.error ?? '') } catch { /* no body */ }
+          return { ok: false, error: 'HTTP ' + response.status + (detail ? ' · ' + detail : '') }
+        }
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error) }
+      }
+    }
+
+    async function requestDoubaoCheck() {
+      try {
+        const response = await fetch(DOUBAO_CHECK_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        })
+        let value
+        try { value = await response.json() } catch { /* non-JSON */ }
+        if (!response.ok || value?.ok !== true) {
+          return { ok: false, summary: String(value?.summary ?? value?.error ?? `HTTP ${response.status}`) }
+        }
+        return { ok: true, summary: String(value?.summary ?? '') }
+      } catch (error) {
+        return { ok: false, summary: String(error?.message ?? error) }
+      }
+    }
+
+    async function requestDoubaoFix() {
+      try {
+        const response = await fetch(DOUBAO_FIX_PATH, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({}),
@@ -1056,6 +1132,8 @@ window.__ModuleLoader__.load({
         retry: [t('btnRetry'), t('btnRetryDesc')],
         refresh: [t('refresh'), t('btnRefreshDesc')],
         restart: [t('restart'), t('btnRestartDesc')],
+        doubaoCheck: [t('btnDoubaoCheck'), t('btnDoubaoCheckDesc')],
+        doubaoFix: [t('btnDoubaoFix'), t('btnDoubaoFixDesc')],
       }
 
       // Rows follow the persisted order, so dragging a button up in the card
@@ -1169,6 +1247,11 @@ window.__ModuleLoader__.load({
       const [restartOpen, setRestartOpen] = useState(false)
       const [restartBusy, setRestartBusy] = useState(false)
       const [restartStatus, setRestartStatus] = useState(undefined)
+      const [doubaoCheckBusy, setDoubaoCheckBusy] = useState(false)
+      const [doubaoCheckStatus, setDoubaoCheckStatus] = useState(undefined)
+      const [doubaoFixOpen, setDoubaoFixOpen] = useState(false)
+      const [doubaoFixBusy, setDoubaoFixBusy] = useState(false)
+      const [doubaoFixStatus, setDoubaoFixStatus] = useState(undefined)
 
       const pendingClick = useRef(undefined)
       const inFlight = useRef(undefined)
@@ -1397,6 +1480,36 @@ window.__ModuleLoader__.load({
         }
       }, [t])
 
+      const doDoubaoCheck = useCallback(async () => {
+        setDoubaoCheckBusy(true)
+        setDoubaoCheckStatus(undefined)
+        try {
+          const result = await requestDoubaoCheck()
+          if (alive.current) {
+            setDoubaoCheckStatus(result.ok
+              ? result.summary
+              : `${t('doubaoCheckFailed')}：${result.summary}`)
+          }
+        } finally {
+          if (alive.current) setDoubaoCheckBusy(false)
+        }
+      }, [t])
+
+      const doDoubaoFix = useCallback(async () => {
+        setDoubaoFixBusy(true)
+        setDoubaoFixOpen(false)
+        const result = await requestDoubaoFix()
+        if (result.ok) {
+          setDoubaoFixStatus(t('doubaoFixDone'))
+          // The fix script relaunches DSH on a NEW random port (~30 s);
+          // reload after the full window so the tab joins the new instance.
+          window.setTimeout(() => { window.location.reload() }, 35000)
+        } else {
+          setDoubaoFixBusy(false)
+          setErrorText(`${t('doubaoFixError')}：${result.error ?? ''}`)
+        }
+      }, [t])
+
       const frozen = phase !== undefined && phase !== 'plain'
       // Same refusal rule as polish(): keep the disabled state and the tooltip
       // consistent with what a click would actually do.
@@ -1408,6 +1521,8 @@ window.__ModuleLoader__.load({
       const retryNote = buttons.retry?.note || ''
       const refreshNote = buttons.refresh?.note || ''
       const restartNote = buttons.restart?.note || ''
+      const doubaoCheckNote = buttons.doubaoCheck?.note || ''
+      const doubaoFixNote = buttons.doubaoFix?.note || ''
       const polishRouteChoice = readPolishRoute(buttons)
       const polishRouteSummary = polishResolution.errorKey !== undefined
         ? t('polishRouteIncomplete')
@@ -1419,9 +1534,12 @@ window.__ModuleLoader__.load({
       const retryTip = (restoreBusy ? t('hintRetryBusy') : hasRetryable ? t('retryHint') : t('hintNoMessage')) + (retryNote ? '\n' + retryNote : '')
       const refreshTip = t('refreshHint') + (refreshNote ? '\n' + refreshNote : '')
       const restartTip = t('restartHint') + (restartNote ? '\n' + restartNote : '')
+      const doubaoCheckTip = t('doubaoCheckHint') + (doubaoCheckNote ? '\n' + doubaoCheckNote : '')
+      const doubaoFixTip = t('doubaoFixHint') + (doubaoFixNote ? '\n' + doubaoFixNote : '')
 
       const anyVisible = buttons.polish?.visible || buttons.goOn?.visible || buttons.retry?.visible
         || buttons.refresh?.visible || buttons.restart?.visible
+        || buttons.doubaoCheck?.visible || buttons.doubaoFix?.visible
 
       /**
        * One element per button id, then rendered through `order`. Building the
@@ -1471,6 +1589,23 @@ window.__ModuleLoader__.load({
           onClick: () => { setRestartStatus(undefined); setErrorText(undefined); setRestartOpen(true) },
           title: restartTip,
         }, buttonContent('restart', t('restart'))) : null,
+        doubaoCheck: buttons.doubaoCheck?.visible ? h('button', {
+          type: 'button',
+          className: 'composer-buttons-button',
+          style: S.button,
+          disabled: doubaoCheckBusy,
+          'aria-busy': doubaoCheckBusy,
+          onClick: () => { void doDoubaoCheck() },
+          title: doubaoCheckTip,
+        }, buttonContent('doubaoCheck', doubaoCheckBusy ? t('doubaoChecking') : t('doubaoCheck'))) : null,
+        doubaoFix: buttons.doubaoFix?.visible ? h('button', {
+          type: 'button',
+          className: 'composer-buttons-button',
+          style: S.button,
+          disabled: doubaoFixBusy,
+          onClick: () => { setDoubaoFixStatus(undefined); setErrorText(undefined); setDoubaoFixOpen(true) },
+          title: doubaoFixTip,
+        }, buttonContent('doubaoFix', doubaoFixBusy ? t('doubaoFixBusy') : t('doubaoFix'))) : null,
       }
 
       // The Undo affordance belongs to the polish button, so it rides directly
@@ -1492,6 +1627,8 @@ window.__ModuleLoader__.load({
           ordered,
           errorText !== undefined ? h('span', { style: S.error, role: 'alert' }, errorText) : null,
           restartStatus !== undefined ? h('span', { style: S.status }, restartStatus) : null,
+          doubaoCheckStatus !== undefined ? h('span', { style: S.status, role: 'status' }, doubaoCheckStatus) : null,
+          doubaoFixStatus !== undefined ? h('span', { style: S.status, role: 'status' }, doubaoFixStatus) : null,
           restartOpen ? h('div', {
             role: 'dialog', 'aria-modal': 'true', 'aria-label': t('confirmTitle'),
             style: {
@@ -1524,6 +1661,41 @@ window.__ModuleLoader__.load({
                   disabled: restartBusy, onClick: () => { void doRestart() },
                   'aria-busy': restartBusy,
                 }, restartBusy ? t('restarting') : t('confirmGo')),
+              ),
+            ),
+          ) : null,
+          doubaoFixOpen ? h('div', {
+            role: 'dialog', 'aria-modal': 'true', 'aria-label': t('doubaoFixTitle'),
+            style: {
+              position: 'fixed', inset: 0, zIndex: 100002,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: 'rgba(0,0,0,.5)',
+            },
+            onMouseDown: (e) => { if (e.target === e.currentTarget && !doubaoFixBusy) { setDoubaoFixOpen(false); setDoubaoFixStatus(t('cancelNote')) } },
+          },
+            h('div', {
+              style: {
+                width: 'min(420px, calc(100vw - 32px))',
+                background: 'var(--dsw-alias-bg-layer-2, #202024)',
+                border: '1px solid var(--dsw-alias-border-l2)',
+                borderRadius: 12,
+                padding: 18,
+                boxShadow: '0 18px 60px rgba(0,0,0,.5)',
+                color: 'var(--dsw-alias-label-primary)',
+              },
+            },
+              h('div', { style: { fontSize: 15, fontWeight: 600, marginBottom: 8 } }, t('doubaoFixTitle')),
+              h('div', { style: { fontSize: 12.5, lineHeight: 1.7, color: 'var(--dsw-alias-label-secondary)', marginBottom: 16 } }, t('doubaoFixBody')),
+              h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+                h('button', {
+                  type: 'button', className: 'composer-buttons-button', style: S.button,
+                  disabled: doubaoFixBusy, onClick: () => { setDoubaoFixOpen(false); setDoubaoFixStatus(t('cancelNote')) },
+                }, t('confirmCancel')),
+                h('button', {
+                  type: 'button', className: 'composer-buttons-button composer-buttons-primary', style: { ...S.button, ...S.primary },
+                  disabled: doubaoFixBusy, onClick: () => { void doDoubaoFix() },
+                  'aria-busy': doubaoFixBusy,
+                }, doubaoFixBusy ? t('doubaoFixBusy') : t('doubaoFixGo')),
               ),
             ),
           ) : null,

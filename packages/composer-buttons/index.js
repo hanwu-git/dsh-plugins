@@ -12,17 +12,24 @@
  */
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { appendFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import z from '@deepseek-ai/schemastery'
 
 export const REWRITE_PATH = '/composer-buttons/rewrite'
 export const RESTART_PATH = '/composer-buttons/restart'
+export const DOUBAO_CHECK_PATH = '/composer-buttons/doubao-check'
+export const DOUBAO_FIX_PATH = '/composer-buttons/doubao-fix'
 export const REPORT_PATH = '/composer-buttons/report'
 export const ATTACHMENT_PATH = '/composer-buttons/attachment-bytes'
 export const MODELS_PATH = '/composer-buttons/models'
+
+/** The bundled doubao-dock-unstuck helper, located relative to this module. */
+const DOUBAO_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'doubao-dock-unstuck.ps1')
+const DOUBAO_CHECK_TIMEOUT_MS = 30_000
 
 export const inject = ['webServer', 'connection', 'llm', 'attachments']
 
@@ -99,6 +106,20 @@ export const Config = z.object({
       provider: z.string().default('').volatile(),
       model: z.string().default('').volatile(),
     }),
+    /** Doubao plugin read-only check: `pwsh -File doubao-dock-unstuck.ps1 -CheckOnly`. */
+    doubaoCheck: z.object({
+      visible: z.boolean().default(true).volatile(),
+      note: z.string().default('').volatile(),
+      provider: z.string().default('').volatile(),
+      model: z.string().default('').volatile(),
+    }),
+    /** Doubao plugin one-click fix: `pwsh -File doubao-dock-unstuck.ps1 -AutoRestart`. */
+    doubaoFix: z.object({
+      visible: z.boolean().default(true).volatile(),
+      note: z.string().default('').volatile(),
+      provider: z.string().default('').volatile(),
+      model: z.string().default('').volatile(),
+    }),
   }),
   /**
    * Left-to-right order of the buttons under the composer. The settings card
@@ -113,7 +134,7 @@ export const Config = z.object({
    * `undefined` on every render and snapped back to the default order
    * (reported 2026-12-08).
    */
-  order: z.array(z.string()).default(['polish', 'goOn', 'retry', 'refresh', 'restart']).volatile(),
+  order: z.array(z.string()).default(['polish', 'goOn', 'retry', 'refresh', 'restart', 'doubaoCheck', 'doubaoFix']).volatile(),
 })
 
 function sendJson(res, status, value) {
@@ -389,6 +410,102 @@ function launchHelper(scriptFile) {
 }
 
 /**
+ * Parse the `-CheckOnly` log lines into one short Chinese verdict for the
+ * composer row. The script prints `[time] state: {...}` and `[time] gencheck:
+ * {...}`; anything else is only kept as a short detail string.
+ * Exported so the offline harness can verify every branch deterministically.
+ */
+export function summarizeDoubaoCheck(output) {
+  const lines = String(output ?? '').split(/\r?\n/).map(line => line.trim())
+  let state
+  let gencheck
+  let errorLine
+  for (const line of lines) {
+    const match = /^(?:\[[^\]]*\]\s*)?(state|gencheck):\s*(\{.*\})\s*$/.exec(line)
+    if (match !== null) {
+      try {
+        const value = JSON.parse(match[2])
+        if (match[1] === 'state') state = value
+        else gencheck = value
+      } catch { /* ignore malformed log line */ }
+    }
+    const err = /^(?:\[[^\]]*\]\s*)?(ERROR:[^\r\n]+)/.exec(line)
+    if (err !== null) errorLine = err[1]
+  }
+  const detail = lines.filter(line => line.includes('state:') || line.includes('gencheck:') || line.startsWith('ERROR:')).join('\n').slice(0, 600)
+  if (errorLine !== undefined) return { ok: false, summary: errorLine.slice(0, 200), detail }
+  if (state === undefined || typeof state !== 'object') {
+    return { ok: false, summary: '检查未完成：未读到 state.json 状态', detail }
+  }
+  const barrierCount = Array.isArray(state.barriers) ? state.barriers.length : 0
+  const intentCount = Array.isArray(state.intents) ? state.intents.length : 0
+  const generating = gencheck?.generating === true
+  if (generating) {
+    return { ok: true, summary: '豆包仍在生成中，请等完成后再修复', detail }
+  }
+  if (barrierCount === 0 && intentCount === 0) {
+    const cdpNote = gencheck && gencheck.check !== 'ok' ? '（CDP 生成状态不可用）' : ''
+    return { ok: true, summary: `检查通过：无待清锁，豆包未在生成${cdpNote}`, detail }
+  }
+  return { ok: true, summary: `发现 ${barrierCount} 个 barrier / ${intentCount} 个 intent，可点「修复」清理`, detail }
+}
+
+/** Run `-CheckOnly` synchronously inside the host (it never kills DSH). */
+export function runDoubaoCheck(script = DOUBAO_SCRIPT, timeoutMs = DOUBAO_CHECK_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      resolve(value)
+    }
+    let child
+    try {
+      child = spawn('pwsh', ['-NoProfile', '-File', script, '-CheckOnly'], {
+        stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      })
+    } catch (error) {
+      finish({ ok: false, summary: '检查启动失败：' + String(error?.message ?? error).slice(0, 200) })
+      return
+    }
+    let output = ''
+    const collect = (chunk) => {
+      output += chunk.toString('utf8')
+      if (output.length > 32_768) output = output.slice(-32_768)
+    }
+    child.stdout.on('data', collect)
+    child.stderr.on('data', collect)
+    timer = setTimeout(() => {
+      try { child.kill() } catch { /* already gone */ }
+      finish({ ok: false, summary: '检查超时（30 秒），请查看日志' })
+    }, timeoutMs)
+    child.on('error', (error) => {
+      finish({ ok: false, summary: '检查启动失败：' + String(error?.message ?? error).slice(0, 200) })
+    })
+    child.on('close', (code) => {
+      const result = summarizeDoubaoCheck(output)
+      finish({ ok: code === 0 && result.ok, summary: result.summary, detail: result.detail, exitCode: code })
+    })
+  })
+}
+
+/**
+ * Launch `-AutoRestart` through the detached helper chain. This script stops
+ * and relaunches DSH itself, so it must outlive the host process.
+ */
+async function launchDoubaoFix(script = DOUBAO_SCRIPT) {
+  const wrapper = join(tmpdir(), 'composer-buttons-doubao-fix.ps1')
+  await writeFile(wrapper, [
+    "$ErrorActionPreference = 'Continue'",
+    "& pwsh -NoProfile -File '" + script + "' -AutoRestart",
+    'exit $LASTEXITCODE',
+  ].join('\n'), 'utf8')
+  return launchHelper(wrapper)
+}
+
+/**
  * Register both routes behind the connection trust fence.
  * @param {object} ctx - the Cordis context carrying `webServer`, `connection`, `llm`.
  * @param {object} config - the validated row config.
@@ -597,6 +714,63 @@ export function apply(ctx, config) {
       } catch { /* socket gone */ }
     }),
   }), 'composer-buttons: POST restart')
+
+  // Doubao plugin read-only check: runs `-CheckOnly` in the host and returns
+  // one short verdict line. Never restarts DSH, never accepts a script path.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: DOUBAO_CHECK_PATH,
+    handler: (req, res) => (async () => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      try {
+        const result = await runDoubaoCheck()
+        logLine('doubao-check', { ok: result.ok, summary: result.summary })
+        sendJson(res, result.ok ? 200 : 500, result)
+      } catch (error) {
+        sendJson(res, 500, { ok: false, summary: '检查失败：' + String(error?.message ?? error).slice(0, 300) })
+      }
+    })().catch((error) => {
+      try {
+        if (res.headersSent) res.destroy()
+        else sendJson(res, 500, { ok: false, summary: String(error?.message ?? error).slice(0, 300) })
+      } catch { /* socket gone */ }
+    }),
+  }), 'composer-buttons: POST doubao-check')
+
+  // Doubao plugin one-click fix: detached helper running `-AutoRestart`
+  // (clears state.json barriers and relaunches DSH, ~30 s). Must outlive the
+  // host process — awaiting it here would die with the killed DSH.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: DOUBAO_FIX_PATH,
+    handler: (req, res) => (async () => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        res.statusCode = 405
+        res.setHeader('allow', 'POST')
+        res.end()
+        return
+      }
+      try {
+        const pid = await launchDoubaoFix()
+        logLine('doubao-fix-requested', { pid })
+        sendJson(res, 200, { ok: true, pid })
+      } catch (error) {
+        sendJson(res, 500, { ok: false, error: String(error?.message ?? error).slice(0, 300) })
+      }
+    })().catch((error) => {
+      try {
+        if (res.headersSent) res.destroy()
+        else sendJson(res, 500, { ok: false, error: String(error?.message ?? error).slice(0, 300) })
+      } catch { /* socket gone */ }
+    }),
+  }), 'composer-buttons: POST doubao-fix')
 
   // Restore a durable file attachment's bytes so the browser can rebuild a
   // File draft on retry. Behind the same connection trust fence; accepts only
