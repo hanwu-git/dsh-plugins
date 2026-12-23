@@ -161,3 +161,18 @@ cd D:\obj\dsh-mod-sel\tools\doubao-dock
 建议同时给作者提 issue：<https://github.com/Jensen0925/dsh-doubao-dock/issues>
 诉求：`pickTarget` 支持 `doubaowork://`，exe 发现支持 `DoubaoWork.exe` / `Uninstall\DoubaoWork`。
 上游修复后即可 `-Restore` 回到干净状态。
+
+## DSH 权限自动同步补丁（2026-12-23，0.11.0）
+
+上面的 `[patch:doubaowork]` 补丁针对 0.7.0；0.7.3 起上游已原生支持豆包工作。
+新的独立补丁在 [authorization-sync/](./authorization-sync/README.md)：把 DSH 当前会话权限预设同步为豆包工作客户端授权模式（完全授权 → `always_allow` / `FullAccess=2`），避免在豆包端重复弹「申请权限」。
+
+**插件升级后必跑**（升级会覆盖 `dist/`）：
+
+```powershell
+cd D:\obj\dsh-mod-sel\tools\doubao-dock\authorization-sync
+.\apply-auth-sync-patch.ps1 -Check   # 0=在位，1=缺失需重打，2=结构变化需人工核对
+.\apply-auth-sync-patch.ps1          # 幂等重打，自动备份+语法检查+失败回滚
+```
+
+打完重启 DSH。详细原理、文件清单和验证记录见 [authorization-sync/README.md](./authorization-sync/README.md)。

@@ -1,0 +1,114 @@
+diff --git a/adapter.js b/adapter.js
+index 9ed54b0..917b927 100644
+--- a/adapter.js
++++ b/adapter.js
+@@ -657,7 +657,9 @@ export class DoubaoAdapter extends LlmAdapterBase {
+                             if (!generatedInternally)
+                                 this.conversations.set(sessionId, current, conversation);
+                         }
+-                        for await (const event of client.streamWorkChat(prompt, { model, reasoningEffort, requestMode, requestKind: compaction ? 'compaction' : 'harness', declaredTools: tools, ...(uploadedImages.length ? { images: uploadedImages } : {}), ...(imageTurn ? { skill: 'imageGen' } : {}), ...(project ? { project } : {}), signal: options.signal, onProgress: markProgress, ...(conversation ? { conversation, clearContext: !incremental } : {}) })) {
++                        // [patch:auth-sync] Pass the session's Harness permission preset to the client.
++                        const authorizationMode = !compaction ? this.deps.resolveAuthorizationMode?.(sessionId) : undefined;
++                        for await (const event of client.streamWorkChat(prompt, { model, reasoningEffort, requestMode, requestKind: compaction ? 'compaction' : 'harness', declaredTools: tools, ...(authorizationMode ? { authorizationMode } : {}), ...(uploadedImages.length ? { images: uploadedImages } : {}), ...(imageTurn ? { skill: 'imageGen' } : {}), ...(project ? { project } : {}), signal: options.signal, onProgress: markProgress, ...(conversation ? { conversation, clearContext: !incremental } : {}) })) {
+                             if (sessionId && event.conversation) {
+                                 const { context: _upstreamContext, ...cursor } = event.conversation;
+                                 conversation = { ...(conversation?.conversationId === cursor.conversationId ? conversation : {}), ...cursor, requestMode };
+diff --git a/doubao/bridge.js b/doubao/bridge.js
+index 6451885..a82efa0 100644
+--- a/doubao/bridge.js
++++ b/doubao/bridge.js
+@@ -19,6 +19,7 @@ import { posix, win32 } from 'node:path';
+ import { PATHS, record } from './protocol.js';
+ import { readBoundedResponse } from '../response.js';
+ import { accountMenuProgram } from './account-menu.js';
++import { authorizationSyncProgram } from './authorization-sync.js'; // [patch:auth-sync]
+ export const DEFAULT_BRIDGE_PORT = 9222;
+ /** A human confirmation must not consume the whole generation deadline. */
+ const BRIDGE_CONFIRM_TIMEOUT_MS = 30_000;
+@@ -1522,10 +1523,25 @@ async function switchDesktopAccount(target, port, signal) {
+         cdp.close();
+     }
+ }
++async function syncAuthorization(mode, port, signal) {
++    const cdp = await connect(port, signal, 'account-menu');
++    if (!cdp)
++        return 'unavailable';
++    try {
++        const result = await cdp.send('Runtime.evaluate', {
++            expression: authorizationSyncProgram(mode), returnByValue: true, awaitPromise: true, userGesture: true,
++        }, signal, 4000);
++        return record(result.result)?.value ?? 'unavailable';
++    }
++    finally {
++        cdp.close();
++    }
++}
+ export const liveBridge = {
+     available: bridgeAvailable,
+     ensure: ensureBridge,
+     switchAccount: switchDesktopAccount,
++    syncAuthorization,
+     stream: (url, body, port, signal, onResponse, expectedUserId, onDispatch) => bridgeStream({ url, body, port, signal, onResponse, expectedUserId, onDispatch }),
+     json: (url, body, port, signal, protocol, expectedUserId) => bridgeJson({ url, body, port, signal, protocol, expectedUserId }),
+ };
+diff --git a/doubao/client.js b/doubao/client.js
+index a06d7ed..a746804 100644
+--- a/doubao/client.js
++++ b/doubao/client.js
+@@ -1694,6 +1694,15 @@ export class DoubaoClient {
+         catch (error) {
+             throw withRiskDiagnostics(error);
+         }
++        // [patch:auth-sync] Sync Harness's session permission preset into Doubao Work before sending
++        // the chat request. Best effort: older clients without runtimeStorage keep
++        // their own authorization mode instead of failing the generation.
++        if (options.authorizationMode && this.bridgeTransport?.syncAuthorization) {
++            try {
++                this.lastAuthorizationSync = await this.bridgeTransport.syncAuthorization(options.authorizationMode, this.bridgePort, options.signal);
++            }
++            catch { /* Best effort; never replace the model call failure. */ }
++        }
+         const life = this.lifecycle(options.signal, totalMs);
+         const responseTimer = watchWorkResponse(limits, life.expire);
+         const idleStop = new AbortController();
+diff --git a/index.js b/index.js
+index 0f2f77f..fa77ab1 100644
+--- a/index.js
++++ b/index.js
+@@ -1,12 +1,13 @@
+ import z from '@deepseek-ai/schemastery';
+ import { createDoubaoAdapter } from './adapter.js';
++import { mapPermissionSpecToDoubaoMode } from './doubao/authorization-sync.js'; // [patch:auth-sync]
+ import { DockService, ROUTE_PREFIX } from './service.js';
+ import { handleHttp, ROUTES } from './http.js';
+ import { FileConversationStore } from './conversations.js';
+ import { bridgeRestartAllowed } from './doubao/bridge.js';
+ import { requiresSubscription } from './model-access.js';
+ export const name = 'dsh-doubao-dock';
+-export const inject = ['llm'];
++export const inject = ['llm', 'sessions', 'permissionPresets'];
+ export const Config = z.object({
+     enabled: z.boolean().default(true).description('启用豆包模型服务'),
+     autoRestartRunning: z.boolean().default(bridgeRestartAllowed()).description('豆包已运行但未开启调试端口时自动退出并重启（默认关闭，可能影响其他会话）'),
+@@ -25,7 +26,20 @@ export function apply(ctx, config = {}) {
+     const service = new DockService({ clientOptions, projectId: config.projectId, projectName: config.projectName, theme: config.theme,
+         forgetAccountConversations: id => conversations.forgetAccount(id),
+         onModelsUpdated: () => { ctx.emit('llm/models-updated', 'doubao'); } });
+-    const adapter = createDoubaoAdapter({ signal: service.signal, clientOptions, createClient: service.createGenerationClient, allowedPluginTools: config.allowedPluginTools, getAccount: service.getAccount, getModels: service.getModels, getModelProfileId: service.getModelProfileId, isAccountCurrent: service.isAccountCurrent, bindAccountPool: service.bindAccountPool, project: service.project, resolveProject: service.resolveProject, conversations, historyTransfers: service.historyTransfers, attachments: () => ctx.get('attachments'), onError: (error, account) => { try {
++    const resolveAuthorizationMode = sessionId => {
++        if (!sessionId)
++            return undefined;
++        try {
++            const session = ctx.sessions?.get(sessionId);
++            if (!session)
++                return undefined;
++            const preset = ctx.permissionPresets?.current(session);
++            const spec = preset ? ctx.permissionPresets.resolve(preset) : undefined;
++            return mapPermissionSpecToDoubaoMode(spec);
++        }
++        catch { return undefined; }
++    };
++    const adapter = createDoubaoAdapter({ signal: service.signal, clientOptions, createClient: service.createGenerationClient, resolveAuthorizationMode, allowedPluginTools: config.allowedPluginTools, getAccount: service.getAccount, getModels: service.getModels, getModelProfileId: service.getModelProfileId, isAccountCurrent: service.isAccountCurrent, bindAccountPool: service.bindAccountPool, project: service.project, resolveProject: service.resolveProject, conversations, historyTransfers: service.historyTransfers, attachments: () => ctx.get('attachments'), onError: (error, account) => { try {
+             if (account)
+                 service.reportAccountError(account, error);
+         }
