@@ -30,6 +30,7 @@
 | `apply-auth-sync-patch.ps1` | 幂等打补丁 / 检查 / 还原脚本（UTF-8 BOM，兼容 Windows PowerShell 5.1） |
 | `dist/doubao/authorization-sync.js` | 新增模块：权限映射 + 页面写入脚本 |
 | `patches/dsh-doubao-dock-0.11.0-auth-sync.patch` | 相对 0.11.0 上游原版的完整 unified diff（人工核对用） |
+| `grant-local-folders.mjs` | 配套工具：写入客户端「本地文件夹始终允许」全局快照（见下节） |
 
 涉及的上游文件：`dist/index.js`、`dist/adapter.js`、`dist/doubao/client.js`、`dist/doubao/bridge.js`（共 7 条锚点替换规则，均带 `[patch:auth-sync]` 标记）。
 
@@ -56,6 +57,24 @@ cd D:\obj\dsh-mod-sel\tools\doubao-dock\authorization-sync
 
 - 干净副本（0.11.0 上游原版）实测：`-Check`=1 → 应用命中 7/7 规则、5 文件语法检查 OK → `-Check`=0 → 与已安装插件逐字节一致（diff 为空）→ 重复应用幂等跳过 → `-Restore` → `-Check`=1。
 - 真机 9222 CDP：`always_allow` 写入 `updated`，重复调用 `unchanged`；`ask_risky / ask_always / always_allow` 往返切换全部成功；回读客户端 `samantha-web-authorization-mode` 为 `always_allow + confirmedAlwaysAllow:true`。
+
+## 本地文件夹持久授权（配套工具）
+
+补丁只同步**云端沙箱授权**（`samantha-web-authorization-mode` / `SandboxAuthType`）。豆包把生成文件拉回本地目录时弹的「是否允许写入该文件夹？拒绝 / 允许一次」，属于**另一套本地文件权限体系**：
+
+- 权威存储：IndexedDB `samantha-web` / `store`，键 `samantha-web-local-file-session-permission-store`（`{state:{migrationComplete:true,payload:{...}},version:1}`）；localStorage 同键为迁移前旧镜像。
+- 全局持久作用域：`__local_file_global_folder_permissions__`（`getEffectiveSnapshot()` 合并当前会话快照与全局快照）。
+- 点「允许一次」只作用于当次交互，不写全局快照，因此每次会话都会重复弹卡；只有「始终允许」才会把目录写入全局作用域。
+
+需要一次性放行时运行（豆包工作客户端须已开 9222 调试端口）：
+
+```powershell
+cd D:\obj\dsh-mod-sel\tools\doubao-dock\authorization-sync
+node grant-local-folders.mjs                                # 默认授权 D:/ 与当前用户目录
+node grant-local-folders.mjs "D:/my_desk" "D:/obj/dsh-mod-sel"  # 自定义目录（合并追加，幂等）
+```
+
+客户端升级或清理站点数据后若重新弹卡，重跑本工具即可。
 
 ## 边界
 
