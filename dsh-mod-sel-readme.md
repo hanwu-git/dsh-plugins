@@ -57,7 +57,7 @@
 
 **许可证**：MIT（仅供个人学习和研究使用）。
 
-### 2. @local/unified-model-center（统一模型中心）v1.6.0
+### 2. @local/unified-model-center（统一模型中心）v1.6.1
 
 **功能**：把所有已连接平台（Loomy / Trae / WorkBuddy / Qoder 国内 / Qoder 国际 / 豆包工作）的模型集中到一个选择器，界面完全独立于连接器插件，连接器升级不影响本插件界面。
 
