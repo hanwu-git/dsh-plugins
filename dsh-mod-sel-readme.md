@@ -16,11 +16,11 @@
 **一、模型接入类**
 
 1. **dsh-loomy-connect** — v0.5.4 — Loomy 桌面应用模型接入（模型 Provider）
-2. **@local/unified-model-center** — v1.6.0 — 统一模型中心：跨平台模型选择器
+2. **@local/unified-model-center** — v1.6.1 — 统一模型中心：跨平台模型选择器
 
 **二、界面增强类**
 
-3. **@local/credit-hud** — v0.3.1 — 积分浮窗：各平台额度一览
+3. **@local/credit-hud** — v0.3.2 — 积分浮窗：各平台额度一览
 4. **@local/composer-buttons** — v0.2.9 — 输入框按钮组：润色/继续/重试/刷新/重启/检查/修复
 
 **三、运维管理类**
@@ -85,11 +85,11 @@
 
 ## 二、界面增强类
 
-### 3. @local/credit-hud（积分浮窗）v0.3.1
+### 3. @local/credit-hud（积分浮窗）v0.3.2
 
 **功能**：在侧边栏左下角增加「积分」入口，点击打开浮窗面板，汇总列出每个已接入平台当前积分/额度余额。
 
-**覆盖渠道（8 个）**：Trae、WorkBuddy、Qoder 国内（`qoder`）、Qoder 国际（`qoderGlobal`）、Loomy（`loomy`）、Tabbit 国内（`tabbitCn`）、Tabbit 国际（`tabbitGlobal`）、豆包（`doubao`，对接 dsh-doubao-dock 的 `/state`）。
+**覆盖渠道（9 个）**：Trae、WorkBuddy、Qoder 国内（`qoder`）、Qoder 国际（`qoderGlobal`）、Loomy（`loomy`）、Tabbit 国内（`tabbitCn`）、Tabbit 国际（`tabbitGlobal`）、豆包（`doubao`，对接 dsh-doubao-dock 的 `/state`）、LongCat（`longcat`，只报连接状态，见下）。
 
 **核心功能**：
 
@@ -97,6 +97,7 @@
 - **登录态判断**：豆包 `/state` 额度字段为 `quotas`（按账号键控）；Tabbit region 为 `tabbit-cn` / `tabbit-global` 前缀匹配。无当前账号额度时回落首个账号，完全无额度显示「未登录」。
 - **渠道联动**：渠道开关与统一模型中心联动（读取 localStorage `umc:disabled-providers:v1`），被关闭的渠道在浮窗中隐藏对应行；读失败时回退不隐藏，避免误隐藏。
 - **快捷入口（0.3.1 新增）**：左下角新增「设置」入口（排在「积分」上方），一键打开设置面板——优先调用官方 `settings.open` 快捷命令，不可用时回落账号菜单的「设置」行。
+- **LongCat 渠道（0.3.2 新增）**：LongCat 走 `dsh-llm-pi-ai` 的 API Key 直连，公开 API 没有余额/用量接口（计费只在 longcat.chat 网页控制台），因此该行**只报告连接状态**，余额单元格显示「—」，不臆造数字。状态由 Host 只读路由 `/plugins/credit-hud/longcat` 读运行中的 LLM 注册表（`listProviders` + `listModels('longcat')`）得出，文案为「N 个模型可用 · 无额度接口」/「未配置 API Key」/「未声明 longcat 路由」。
 
 ### 4. @local/composer-buttons（输入框按钮组）v0.2.9
 

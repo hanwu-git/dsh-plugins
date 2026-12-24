@@ -11,8 +11,14 @@
  *   /plugins/dsh-connect-qoder/usage?region=cn|global
  *   /plugins/dsh-loomy-connect/status
  *   /plugins/dsh-connect-tabbit/usage (regions[].credits[])
+ *   /plugins/credit-hud/longcat (this bundle's own Host route)
  * Platforms without such a route (豆包工作) render a static "not connected"
  * row so the layout stays stable once one is added.
+ *
+ * LongCat is a hand-declared `dsh-llm-pi-ai` provider and its public API has
+ * no balance/usage endpoint, so its row reports connection state only
+ * (registered / key resolved / serviceable model count) and shows "—" as the
+ * balance. It never invents a figure.
  *
  * An opt-in "expiring ≤3d" column (checkbox in the panel header, OFF by
  * default) reads the credit that lapses within three days out of the SAME
@@ -65,9 +71,14 @@ window.__ModuleLoader__.load({
       srcLoomy: 'Loomy',
       srcTabbitCn: 'Tabbit 国内',
       srcTabbitGlobal: 'Tabbit 国际',
+      srcLongcat: 'LongCat',
       tabbitPercent: '周期剩余额度（%）',
       tabbitAccounts: '{count} 个账号合计',
       srcDoubao: '豆包工作',
+      longcatConnected: '{count} 个模型可用 · 无额度接口',
+      longcatNoKey: '未配置 API Key',
+      longcatNoRoute: '未声明 longcat 路由',
+      longcatUnknown: '状态不可用',
       colPlatform: '平台',
       colExpiry: '3天内到期',
       colBalance: '余额',
@@ -99,9 +110,14 @@ window.__ModuleLoader__.load({
       srcLoomy: 'Loomy',
       srcTabbitCn: 'Tabbit (CN)',
       srcTabbitGlobal: 'Tabbit (Global)',
+      srcLongcat: 'LongCat',
       tabbitPercent: 'Cycle remaining (%)',
       tabbitAccounts: '{count} accounts combined',
       srcDoubao: 'Doubao Work',
+      longcatConnected: '{count} models available · no balance API',
+      longcatNoKey: 'API key not configured',
+      longcatNoRoute: 'longcat route not declared',
+      longcatUnknown: 'Status unavailable',
       colPlatform: 'Platform',
       colExpiry: 'Expiring ≤3d',
       colBalance: 'Balance',
@@ -345,6 +361,29 @@ window.__ModuleLoader__.load({
             ...(expiring === null || expiring === undefined ? {} : { expiring }),
             ...(nearest === undefined ? {} : { expiryAtMs: nearest }),
           }
+        },
+      },
+      // LongCat: the public API exposes no balance/usage endpoint, so this row
+      // reports connection state from the running LLM registry (this bundle's
+      // own Host route) and leaves the balance cell as "—".
+      {
+        id: 'longcat',
+        channel: 'longcat',
+        labelKey: 'srcLongcat',
+        url: '/plugins/credit-hud/longcat',
+        unit: '',
+        adapt: (json, t) => {
+          if (json?.ok !== true) {
+            const missing = json?.reason === 'provider-missing'
+            return {
+              value: null,
+              detailKey: missing ? 'longcatNoRoute' : 'longcatUnknown',
+              state: missing ? 'warn' : 'off',
+            }
+          }
+          if (json.configured !== true) return { value: null, detailKey: 'longcatNoKey', state: 'warn' }
+          const count = Array.isArray(json.models) ? json.models.length : 0
+          return { value: null, detail: t('longcatConnected', { count: String(count) }), state: 'ok' }
         },
       },
     ]

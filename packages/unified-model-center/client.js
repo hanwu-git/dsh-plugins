@@ -195,6 +195,15 @@ window.__ModuleLoader__.load({
           }
         }),
       },
+      // Custom OpenAI-compatible provider declared in cordis.patch.yml.
+      // No plugin HTTP endpoint exists, so its catalog is static.
+      {
+        id: 'longcat', label: 'LongCat', providerId: 'longcat',
+        staticModels: [
+          { id: 'LongCat-2.5', name: 'LongCat-2.5', rate: null, ctx: 1048576, image: true, effort: null, badge: null },
+          { id: 'LongCat-2.6-Flash-Preview', name: 'LongCat-2.6-Flash-Preview', rate: null, ctx: 1048576, image: true, effort: null, badge: null },
+        ],
+      },
     ]
 
     const TTL = 60000
@@ -415,6 +424,9 @@ window.__ModuleLoader__.load({
     function getSnapshot() { return snapshot }
 
     async function loadOne(p, useRefresh) {
+      if (Array.isArray(p.staticModels)) {
+        return { ...p, models: p.staticModels, signedIn: true, error: null }
+      }
       const url = useRefresh && p.refreshPath ? p.refreshPath : p.path
       const method = (useRefresh && p.refreshMethod ? p.refreshMethod : p.method) || 'GET'
       try {

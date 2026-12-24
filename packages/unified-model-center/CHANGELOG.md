@@ -1,5 +1,9 @@
 # 统一模型中心 更新日志
 
+## 1.6.1 (2026-12-24)
+- 新增 LongCat 渠道（`id: longcat`）：LongCat 通过 `@deepseek-ai/dsh-llm-pi-ai` 以 API Key 直连，没有连接器 HTTP 端点，因此用 `staticModels` 静态清单展示；模型清单与 `cordis.patch.yml` 中该路由的 `models` 声明保持一致（当前为 `LongCat-2.5`、`LongCat-2.6-Flash-Preview`）。
+- `loadOne()` 支持 `staticModels`：命中时直接返回该清单并视为已登录，不再请求不存在的插件路由。
+
 ## 1.6.0 (2026-12-16)
 - 新增「Qoder 国际」渠道（`id: qoderGlobal`，对应 DSH provider `qoder-global`），与「Qoder 国内」（`qoder`）分开显示、分别开关；两项分别请求 `/plugins/dsh-connect-qoder/usage` 与 `/models/refresh` 并带 `region=cn` / `region=global`，避免国际渠道沿用缺省的 cn 数据。
 - 渠道开关 id 与积分浮窗 channel 对齐：关闭「Qoder 国际」写入 `umc:disabled-providers:v1` 的 `qoderGlobal`，积分浮窗据此隐藏对应行；关闭「Qoder 国内」写入 `qoder`，两者互不干扰。

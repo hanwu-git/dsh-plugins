@@ -26,16 +26,16 @@
         "directory": "packages/loomy-connect"
       },
       "dist-tags": {
-        "latest": "0.5.3"
+        "latest": "0.5.4"
       },
       "versions": [
         {
-          "version": "0.5.3",
-          "publishTimestamp": 1797944936,
+          "version": "0.5.4",
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.6.0",
-          "publishTimestamp": 1797944936,
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.1.0",
-          "publishTimestamp": 1797944936,
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.2.9",
-          "publishTimestamp": 1797944936,
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -156,8 +156,8 @@
         "zh": "积分浮窗"
       },
       "description": {
-        "en": "A sidebar-footer entry that opens a floating panel listing the current credit balance of every connected platform: Trae (CN), WorkBuddy, Qoder (CN), Qoder (Global), Loomy, and Tabbit (CN/Global, remaining cycle quota); Doubao Work has no readable balance route yet and shows a placeholder row. Every number is read from the owning plugin's own read-only route; nothing is written.",
-        "zh": "左下角一个「积分」入口，点开浮窗汇总各已接入平台的当前积分余额：Trae 国内、WorkBuddy、Qoder 国内、Qoder 国际、Loomy、Tabbit 国内/国际（订阅周期剩余额度）；豆包工作暂无可读余额接口，占位显示。数据全部来自各插件自身的只读路由，不写任何配置。"
+        "en": "A sidebar-footer entry that opens a floating panel listing the current credit balance of every connected platform: Trae (CN), WorkBuddy, Qoder (CN), Qoder (Global), Loomy, and Tabbit (CN/Global, remaining cycle quota); Doubao Work has no readable balance route yet and shows a placeholder row; LongCat has no public balance API, so its row reports connection state only. Every number is read from the owning plugin's own read-only route; nothing is written.",
+        "zh": "左下角一个「积分」入口，点开浮窗汇总各已接入平台的当前积分余额：Trae 国内、WorkBuddy、Qoder 国内、Qoder 国际、Loomy、Tabbit 国内/国际（订阅周期剩余额度）；豆包工作暂无可读余额接口，占位显示；LongCat 无公开额度接口，只报告连接状态。数据全部来自各插件自身的只读路由，不写任何配置。"
       },
       "icon": "icons/credit-hud.svg",
       "author": "hanwu-git",
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.1",
-          "publishTimestamp": 1797944936,
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1797944936,
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/verify-new"
           },
           "engines": {
@@ -241,11 +241,11 @@
       "versions": [
         {
           "version": "0.4.1",
-          "publishTimestamp": 1797944936,
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/skill-manager"
           },
           "engines": {
@@ -276,11 +276,11 @@
       "versions": [
         {
           "version": "0.2.1",
-          "publishTimestamp": 1797944936,
+          "publishTimestamp": 1798104433,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "9d1359d5335109fefd9b58c54d23d5555bfd1d5d",
+            "commit": "3e3d6149cc2aa934eb4ab43717fc8ecfb238c4c2",
             "path": "packages/session-docs"
           },
           "engines": {

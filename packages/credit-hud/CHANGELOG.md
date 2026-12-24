@@ -1,5 +1,10 @@
 # 积分浮窗 更新日志
 
+## 0.3.2 (2026-12-24)
+- 新增 LongCat 渠道行。LongCat 走 `dsh-llm-pi-ai` 的 API Key 直连，公开 API 没有余额/用量接口（计费只在 longcat.chat 网页控制台），因此该行只如实报告连接状态：Host 新增只读路由 `/plugins/credit-hud/longcat`，读运行中的 LLM 注册表（`listProviders` + `listModels('longcat')`），返回「已注册 / 密钥是否可解析 / 可用模型数」。
+- 余额单元格显示「—」，不臆造数字；状态文案：`{count} 个模型可用 · 无额度接口` / `未配置 API Key` / `未声明 longcat 路由`。
+- 渠道开关仍与统一模型中心联动（`umc:disabled-providers:v1` 中的 `longcat`）。
+
 ## 0.3.1 (2026-12-08)
 - 左下角新增「设置」入口（排在「积分」上方），一键打开设置面板，省去「头像 → 设置」两步：优先调用官方 `settings.open` 快捷命令，命令不可用时回落到账号菜单的「设置」行。
 - 修正登录态判断：豆包工作的 `/state` 额度字段是 `quotas`（复数，按账号键控），不再误显示「未登录」；Tabbit 的 region 为 `tabbit-cn`/`tabbit-global`，补前缀匹配后不再误显示「未登录」。
