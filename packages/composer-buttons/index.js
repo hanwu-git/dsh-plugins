@@ -106,14 +106,14 @@ export const Config = z.object({
       provider: z.string().default('').volatile(),
       model: z.string().default('').volatile(),
     }),
-    /** Doubao plugin read-only check: `pwsh -File doubao-dock-unstuck.ps1 -CheckOnly`. */
+    /** Doubao plugin read-only check: `powershell.exe -File doubao-dock-unstuck.ps1 -CheckOnly`. */
     doubaoCheck: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
       provider: z.string().default('').volatile(),
       model: z.string().default('').volatile(),
     }),
-    /** Doubao plugin one-click fix: `pwsh -File doubao-dock-unstuck.ps1 -AutoRestart`. */
+    /** Doubao plugin one-click fix: `powershell.exe -File doubao-dock-unstuck.ps1 -AutoRestart`. */
     doubaoFix: z.object({
       visible: z.boolean().default(true).volatile(),
       note: z.string().default('').volatile(),
@@ -411,34 +411,44 @@ function launchHelper(scriptFile) {
 
 /**
  * Parse the `-CheckOnly` log lines into one short Chinese verdict for the
- * composer row. The script prints `[time] state: {...}` and `[time] gencheck:
- * {...}`; anything else is only kept as a short detail string.
+   * composer row. The script prints `[time] state: {...}`, `[time] dbridge:
+   * {...}` and `[time] gencheck: {...}`; anything else is only kept as a short
+   * detail string.
  * Exported so the offline harness can verify every branch deterministically.
  */
 export function summarizeDoubaoCheck(output) {
   const lines = String(output ?? '').split(/\r?\n/).map(line => line.trim())
   let state
   let gencheck
+  let bridge
   let errorLine
   for (const line of lines) {
-    const match = /^(?:\[[^\]]*\]\s*)?(state|gencheck):\s*(\{.*\})\s*$/.exec(line)
+    const match = /^(?:\[[^\]]*\]\s*)?(state|gencheck|dbridge):\s*(\{.*\})\s*$/.exec(line)
     if (match !== null) {
       try {
         const value = JSON.parse(match[2])
         if (match[1] === 'state') state = value
+        else if (match[1] === 'dbridge') bridge = value
         else gencheck = value
       } catch { /* ignore malformed log line */ }
     }
     const err = /^(?:\[[^\]]*\]\s*)?(ERROR:[^\r\n]+)/.exec(line)
     if (err !== null) errorLine = err[1]
   }
-  const detail = lines.filter(line => line.includes('state:') || line.includes('gencheck:') || line.startsWith('ERROR:')).join('\n').slice(0, 600)
+  const detail = lines.filter(line => line.includes('state:') || line.includes('gencheck:') || line.includes('dbridge:') || line.startsWith('ERROR:')).join('\n').slice(0, 600)
   if (errorLine !== undefined) return { ok: false, summary: errorLine.slice(0, 200), detail }
   if (state === undefined || typeof state !== 'object') {
     return { ok: false, summary: '检查未完成：未读到 state.json 状态', detail }
   }
   const barrierCount = Array.isArray(state.barriers) ? state.barriers.length : 0
   const intentCount = Array.isArray(state.intents) ? state.intents.length : 0
+  if (bridge?.port === 'closed') {
+    const base = bridge.process === true
+      ? '豆包在运行但调试端口 9222 未开放，签名桥不可用'
+      : '豆包官方客户端未运行，签名桥不可用'
+    const locks = barrierCount === 0 && intentCount === 0 ? '' : `；另有 ${barrierCount} 个 barrier / ${intentCount} 个 intent 待清`
+    return { ok: true, summary: base + locks + '，可点「修复」处理', detail }
+  }
   const generating = gencheck?.generating === true
   if (generating) {
     return { ok: true, summary: '豆包仍在生成中，请等完成后再修复', detail }
@@ -463,7 +473,7 @@ export function runDoubaoCheck(script = DOUBAO_SCRIPT, timeoutMs = DOUBAO_CHECK_
     }
     let child
     try {
-      child = spawn('pwsh', ['-NoProfile', '-File', script, '-CheckOnly'], {
+      child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-CheckOnly'], {
         stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
       })
     } catch (error) {
@@ -499,7 +509,7 @@ async function launchDoubaoFix(script = DOUBAO_SCRIPT) {
   const wrapper = join(tmpdir(), 'composer-buttons-doubao-fix.ps1')
   await writeFile(wrapper, [
     "$ErrorActionPreference = 'Continue'",
-    "& pwsh -NoProfile -File '" + script + "' -AutoRestart",
+    "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '" + script + "' -AutoRestart",
     'exit $LASTEXITCODE',
   ].join('\n'), 'utf8')
   return launchHelper(wrapper)

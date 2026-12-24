@@ -1,5 +1,5 @@
 /**
- * Offline verification for composer-buttons 0.2.9 Doubao check/fix buttons.
+ * Offline verification for composer-buttons 0.3.0 Doubao check/fix buttons.
  *
  * Run with the schemastery resolution hook (needed when importing the package
  * straight from the source repo):
@@ -47,8 +47,9 @@ async function main() {
   const scriptText = fs.readFileSync(SCRIPT, 'utf8')
   const clientText = fs.readFileSync(path.join(PKG, 'client.js'), 'utf8')
   const patchText = fs.readFileSync(path.join(PKG, 'cordis.patch.yml'), 'utf8')
+  const indexText = fs.readFileSync(ENTRY, 'utf8')
 
-  check('package version 0.2.9', () => assert.equal(pkg.version, '0.2.9'))
+  check('package version 0.3.0', () => assert.equal(pkg.version, '0.3.0'))
   check('files includes scripts/*.ps1', () => assert.ok(pkg.files.includes('scripts/*.ps1')))
   check('bundled script exists', () => assert.ok(fs.statSync(SCRIPT).size > 4000))
   check('script log path uses $PSScriptRoot', () => {
@@ -58,6 +59,26 @@ async function main() {
   check('script keeps both modes', () => {
     assert.ok(scriptText.includes('$AutoRestart'))
     assert.ok(scriptText.includes('$CheckOnly'))
+  })
+  check('script runs under powershell.exe (no pwsh)', () => {
+    assert.ok(!scriptText.includes('pwsh'))
+    assert.ok(scriptText.includes('powershell.exe -File doubao-dock-unstuck.ps1 -CheckOnly'))
+  })
+  check('script hardening: CDP helpers + port-aware restart + PS5.1 compat', () => {
+    assert.ok(scriptText.includes('function Test-CdpPort'))
+    assert.ok(scriptText.includes('function Get-BridgeState'))
+    assert.ok(scriptText.includes('function Restart-DoubaoWithPort'))
+    assert.ok(scriptText.includes('[string]$DoubaoExe'))
+    assert.ok(scriptText.includes("'--remote-debugging-port=' + $CdpPort"))
+    assert.ok(scriptText.includes("import net from 'node:net'"))
+    assert.ok(scriptText.includes("out.check = 'port-closed'"))
+    assert.ok(scriptText.includes('@($aj.barriers).Count'))
+    assert.ok(!scriptText.includes('2>$null'))
+  })
+  check('index spawns powershell.exe, never pwsh', () => {
+    assert.ok(indexText.includes("spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'"))
+    assert.ok(indexText.includes("& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '"))
+    assert.ok(!indexText.includes('pwsh'))
   })
 
   const doc = mod.Config.toJSON()
@@ -80,14 +101,20 @@ async function main() {
     assert.ok(patchText.includes('          doubaoCheck:'))
     assert.ok(patchText.includes('          doubaoFix:'))
   })
+  check('client hints mention port-aware Doubao restart', () => {
+    assert.ok(clientText.includes('豆包未开调试端口时自动带端口重启豆包'))
+    assert.ok(clientText.includes('auto-restarts Doubao with the CDP port when it runs without one'))
+    assert.ok(clientText.includes('auto-restart Doubao with the CDP port when it runs without one'))
+  })
 
   // ---- summarizeDoubaoCheck: every verdict branch ----
-  const sample = (state, gencheck) => [
+  const sample = (state, gencheck, dbridge) => [
     '[2026-12-22 20:01:58] === doubao-dock-unstuck start ===',
     '[2026-12-22 20:01:58] state: ' + JSON.stringify(state),
+    dbridge === undefined ? null : '[2026-12-22 20:01:58] dbridge: ' + JSON.stringify(dbridge),
     '[2026-12-22 20:01:58] gencheck: ' + JSON.stringify(gencheck),
     '[2026-12-22 20:01:58] === CheckOnly done, no changes made. ===',
-  ].join('\n')
+  ].filter(Boolean).join('\n')
 
   check('summary: clean state', () => {
     const r = mod.summarizeDoubaoCheck(sample({ ok: true, barriers: [], intents: [], codes: [] }, { check: 'ok', generating: false }))
@@ -108,6 +135,26 @@ async function main() {
   check('summary: CDP unavailable note', () => {
     const r = mod.summarizeDoubaoCheck(sample({ ok: true, barriers: [], intents: [] }, { check: 'unavailable', generating: null }))
     assert.match(r.summary, /CDP 生成状态不可用/)
+  })
+  check('summary: doubao running but CDP port closed', () => {
+    const r = mod.summarizeDoubaoCheck(sample({ ok: true, barriers: [], intents: [] }, { check: 'unavailable', generating: null }, { port: 'closed', process: true }))
+    assert.equal(r.ok, true)
+    assert.match(r.summary, /豆包在运行但调试端口 9222 未开放/)
+    assert.match(r.summary, /可点「修复」/)
+    assert.ok(r.detail.includes('dbridge:'))
+  })
+  check('summary: doubao client not running', () => {
+    const r = mod.summarizeDoubaoCheck(sample({ ok: true, barriers: [], intents: [] }, { check: 'unavailable', generating: null }, { port: 'closed', process: false }))
+    assert.equal(r.ok, true)
+    assert.match(r.summary, /豆包官方客户端未运行/)
+  })
+  check('summary: port closed with pending locks counted', () => {
+    const r = mod.summarizeDoubaoCheck(sample({ ok: true, barriers: ['a', 'b'], intents: ['c'] }, { check: 'unavailable', generating: null }, { port: 'closed', process: true }))
+    assert.match(r.summary, /另有 2 个 barrier \/ 1 个 intent 待清/)
+  })
+  check('summary: port open keeps normal verdict', () => {
+    const r = mod.summarizeDoubaoCheck(sample({ ok: true, barriers: [], intents: [] }, { check: 'ok', generating: false }, { port: 'open', process: true }))
+    assert.match(r.summary, /检查通过/)
   })
   check('summary: ERROR line', () => {
     const r = mod.summarizeDoubaoCheck('[2026-12-22 20:01:58] ERROR: state.json not found: X')

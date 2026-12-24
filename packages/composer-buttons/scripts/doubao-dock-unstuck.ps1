@@ -4,12 +4,13 @@
 #   2. Backup state.json, clear requestBarriers + requestIntents.
 #   3. With -AutoRestart: stop DeepSeek Harness, clear, relaunch, verify.
 # Usage:
-#   Check only (no changes):            pwsh -File doubao-dock-unstuck.ps1 -CheckOnly
-#   Full fix with DSH restart:          pwsh -File doubao-dock-unstuck.ps1 -AutoRestart
-#   Clear file only (no restart):       pwsh -File doubao-dock-unstuck.ps1
+#   Check only (no changes):  powershell.exe -File doubao-dock-unstuck.ps1 -CheckOnly
+#   Full fix with DSH restart:  powershell.exe -File doubao-dock-unstuck.ps1 -AutoRestart
+#   Clear file only (no restart):  powershell.exe -File doubao-dock-unstuck.ps1
 # Notes:
 #   - Clearing the file alone only takes effect after DSH fully restarts.
 #   - Backups: state.json.backup_<timestamp> in the same folder.
+#   - With -AutoRestart, if Doubao runs without the CDP port, it is restarted with one.
 param(
     [switch]$AutoRestart,
     [switch]$CheckOnly,
@@ -17,6 +18,7 @@ param(
     [int]$Delay = 0,
     [string]$StatePath = (Join-Path $env:APPDATA 'dsh-doubao-dock\state.json'),
     [string]$DshExe = 'D:\Program Files\DHS\DeepSeek Harness.exe',
+    [string]$DoubaoExe = 'D:\Program Files\DoubaoWork\app\DoubaoWork.exe',
     [string]$NodeModulesBase = (Join-Path $env:USERPROFILE '.dsh\profiles\desktop\node_modules\'),
     [int]$CdpPort = 9222,
     [string]$LogPath = (Join-Path $PSScriptRoot 'doubao-dock-unstuck.log')
@@ -29,9 +31,51 @@ function Log([string]$m) {
     Write-Host $line
 }
 
+function Test-CdpPort([int]$Port) {
+    $client = New-Object Net.Sockets.TcpClient
+    try {
+        $iar = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+        if ($iar.AsyncWaitHandle.WaitOne(1500) -and $client.Connected) { return $true }
+        return $false
+    } catch {
+        return $false
+    } finally {
+        try { $client.Close() } catch { }
+    }
+}
+
+function Get-BridgeState {
+    $running = $false
+    try { $running = [bool](Get-Process 'DoubaoWork' -ErrorAction SilentlyContinue) } catch { }
+    $port = if (Test-CdpPort $CdpPort) { 'open' } else { 'closed' }
+    return (@{ port = $port; process = $running } | ConvertTo-Json -Compress)
+}
+
+function Restart-DoubaoWithPort {
+    Log ('Doubao is running without the CDP debug port. Restarting it with port ' + $CdpPort + '...')
+    if (-not (Test-Path $DoubaoExe)) { Log ('ERROR: DoubaoWork exe not found: ' + $DoubaoExe); return $false }
+    $killed = 0
+    Get-Process 'DoubaoWork' -ErrorAction SilentlyContinue | ForEach-Object {
+        try { $_.Refresh(); if (-not $_.HasExited) { $_.Kill(); $killed++ } } catch { }
+    }
+    Log ('Killed ' + $killed + ' DoubaoWork process(es).')
+    Start-Sleep -Seconds 2
+    Get-Process 'DoubaoWork' -ErrorAction SilentlyContinue | ForEach-Object {
+        try { $_.Refresh(); if (-not $_.HasExited) { $_.Kill() } } catch { }
+    }
+    Start-Process -FilePath $DoubaoExe -ArgumentList @('--remote-debugging-address=127.0.0.1', ('--remote-debugging-port=' + $CdpPort))
+    for ($i = 0; $i -lt 15; $i++) {
+        Start-Sleep -Seconds 1
+        if (Test-CdpPort $CdpPort) { Log ('Doubao CDP port is up after ' + ($i + 1) + 's.'); return $true }
+    }
+    Log 'WARN: Doubao CDP port did not open within 15s; continuing anyway.'
+    return $false
+}
+
 $helper = @'
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import net from 'node:net';
 const [mode, a1, a2] = process.argv.slice(2);
 if (mode === 'read' || mode === 'clear') {
     const raw = fs.readFileSync(a1, 'utf8');
@@ -58,6 +102,19 @@ if (mode === 'read' || mode === 'clear') {
 }
 if (mode === 'gencheck') {
     const out = { check: 'unavailable', generating: null };
+    const portOpen = await new Promise((resolve) => {
+        const s = net.connect({ host: '127.0.0.1', port: Number(a2) || 9222 });
+        const done = (v) => { try { s.destroy(); } catch (e) { } resolve(v); };
+        s.setTimeout(2000, () => done(false));
+        s.once('connect', () => done(true));
+        s.once('error', () => done(false));
+    });
+    out.port = portOpen ? 'open' : 'closed';
+    if (!portOpen) {
+        out.check = 'port-closed';
+        console.log(JSON.stringify(out));
+        process.exit(0);
+    }
     try {
         const req = createRequire(a1);
         const { chromium } = req('playwright-core');
@@ -106,6 +163,7 @@ $readJson = (& $node $tmpMjs read $StatePath | Select-Object -Last 1)
 Log ("state: " + $readJson)
 if ($CheckOnly) {
     if (-not $NoGenCheck) {
+        Log ("dbridge: " + (Get-BridgeState))
         $g = (& $node $tmpMjs gencheck $NodeModulesBase $CdpPort | Select-Object -Last 1)
         Log ("gencheck: " + $g)
     }
@@ -136,6 +194,16 @@ if (-not $NoGenCheck) {
     }
 }
 
+# --- 2b. with -AutoRestart: if Doubao runs without the CDP port, restart it with the port ---
+if ($AutoRestart) {
+    $bridgeState = Get-BridgeState | ConvertFrom-Json
+    if ($bridgeState.process -and $bridgeState.port -eq 'closed') {
+        $null = Restart-DoubaoWithPort
+    } elseif (-not $bridgeState.process) {
+        Log 'Doubao is not running; the dock bridge will start it with the port when needed.'
+    }
+}
+
 # --- 3. stop DSH first (plugin holds the barrier in memory and would rewrite the file) ---
 if ($AutoRestart) {
     if (-not (Test-Path $DshExe)) { Log ("ERROR: DSH exe not found: " + $DshExe); exit 1 }
@@ -147,7 +215,9 @@ if ($AutoRestart) {
     $left = Get-Process 'DeepSeek Harness' -ErrorAction SilentlyContinue
     if ($left) {
         Log ('Force killing ' + $left.Count + ' DSH process(es)...')
-        & taskkill /F /IM 'DeepSeek Harness.exe' /T 2>$null
+        foreach ($p in @($left)) {
+            try { $p.Refresh(); if (-not $p.HasExited) { $p.Kill() } } catch { Log ('WARN: kill DSH pid ' + $p.Id + ': ' + $_.Exception.Message) }
+        }
     }
     for ($i = 0; $i -lt 30; $i++) {
         if (-not (Get-Process 'DeepSeek Harness' -ErrorAction SilentlyContinue)) { break }
@@ -175,7 +245,7 @@ if ($AutoRestart) {
     $after = (& $node $tmpMjs read $StatePath | Select-Object -Last 1)
     Log ("verify-after-restart: " + $after)
     $aj = $after | ConvertFrom-Json
-    if ($aj.barriers.Count -eq 0 -and $aj.intents.Count -eq 0) {
+    if (@($aj.barriers).Count -eq 0 -and @($aj.intents).Count -eq 0) {
         Log 'SUCCESS: DSH restarted with clean state. Doubao dock should accept requests again (retry the original task).'
         exit 0
     } else {

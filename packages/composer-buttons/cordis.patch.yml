@@ -9,7 +9,6 @@
       config:
         timeoutMs: 45000
         maxOutputTokens: 1500
-        exePath: 'D:\Program Files\DHS\DeepSeek Harness.exe'
         delayMs: 3000
         order:
           - polish

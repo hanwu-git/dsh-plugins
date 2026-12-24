@@ -21,7 +21,7 @@
 **二、界面增强类**
 
 3. **@local/credit-hud** — v0.3.2 — 积分浮窗：各平台额度一览
-4. **@local/composer-buttons** — v0.2.9 — 输入框按钮组：润色/继续/重试/刷新/重启/检查/修复
+4. **@local/composer-buttons** — v0.3.0 — 输入框按钮组：润色/继续/重试/刷新/重启/检查/修复
 
 **三、运维管理类**
 
@@ -99,7 +99,7 @@
 - **快捷入口（0.3.1 新增）**：左下角新增「设置」入口（排在「积分」上方），一键打开设置面板——优先调用官方 `settings.open` 快捷命令，不可用时回落账号菜单的「设置」行。
 - **LongCat 渠道（0.3.2 新增）**：LongCat 走 `dsh-llm-pi-ai` 的 API Key 直连，公开 API 没有余额/用量接口（计费只在 longcat.chat 网页控制台），因此该行**只报告连接状态**，余额单元格显示「—」，不臆造数字。状态由 Host 只读路由 `/plugins/credit-hud/longcat` 读运行中的 LLM 注册表（`listProviders` + `listModels('longcat')`）得出，文案为「N 个模型可用 · 无额度接口」/「未配置 API Key」/「未声明 longcat 路由」。
 
-### 4. @local/composer-buttons（输入框按钮组）v0.2.9
+### 4. @local/composer-buttons（输入框按钮组）v0.3.0
 
 **功能**：在输入框上方用一行并排放置可配置的功能按钮，替代原本堆叠的「润色提示词行 + 快捷操作行」（dock 插槽每行独占一行，只有单插件独占整行才能保持横排）。统一描边 SVG 图标（14px/1.8 线宽），中文标签两字。
 
@@ -112,12 +112,12 @@
 | 重试 | 取会话**最后一条用户消息**（含图片/文件附件）填回输入框，只填不发 | 无；无用户消息时禁用；草稿非空时拒绝 |
 | 刷新 | `location.reload()` 即时刷新页面 | 无 |
 | 重启 | 完整重启 DSH 桌面应用（宿主端 detached PowerShell 助手） | 是；进行中的回合会中止 |
-| 检查 | 只读检查豆包插件卡死锁状态（`scripts/doubao-dock-unstuck.ps1 -CheckOnly`），按钮行显示一行中文结论 | 无；不改文件 |
-| 修复 | 备份并清理豆包插件 `state.json` 的 `requestBarriers`/`requestIntents` 后自动重启 DSH（约 30 秒，detached helper），页面 35 秒后自动 reload | 是；进行中的回合会中止 |
+| 检查 | 只读检查豆包插件卡死锁状态与豆包调试端口（`scripts/doubao-dock-unstuck.ps1 -CheckOnly`），按钮行显示一行中文结论 | 无；不改文件 |
+| 修复 | 备份并清理豆包插件 `state.json` 的 `requestBarriers`/`requestIntents` 后自动重启 DSH（约 30 秒，detached helper）；豆包未开调试端口时先带端口重启豆包，页面 35 秒后自动 reload | 是；进行中的回合会中止 |
 
 **重试如何还原附件**：图片经 `session.readAttachment`（网关授权），文件经 Host 路由 `POST /composer-buttons/attachment-bytes`（不透明 attachmentId + bytes，50MB 上限，30s 超时），重建为浏览器 `File` 并注册进输入框；附件失败仅跳过并提示，文本始终还原。
 
-**豆包检查/修复**：脚本随插件打包在 `scripts/doubao-dock-unstuck.ps1`，默认日志写脚本同目录；Host 路由 `POST /composer-buttons/doubao-check`（同步捕获、30s 超时）与 `POST /composer-buttons/doubao-fix`（detached `cmd.exe → powershell.exe`），均不接受客户端传路径或任意命令。
+**豆包检查/修复**：脚本随插件打包在 `scripts/doubao-dock-unstuck.ps1`，默认日志写脚本同目录；Host 路由 `POST /composer-buttons/doubao-check`（同步捕获、30s 超时）与 `POST /composer-buttons/doubao-fix`（detached `cmd.exe → powershell.exe`），均不接受客户端传路径或任意命令。0.3.0 起：脚本与两条路由均改用系统自带 PowerShell 5.1（`powershell.exe -NoProfile -ExecutionPolicy Bypass`，不再依赖 pwsh）；检查新增豆包进程与 9222 端口探测（`dbridge:` 行）；修复发现「豆包在跑但端口未开」时自动带 `--remote-debugging-port=9222` 重启豆包。
 
 **设置**：设置 → 插件 →「输入框按钮组」，每个按钮支持 ↑/↓ 排序（卡片顺序即按钮从左到右顺序）、显示/隐藏开关、固定描述、自定义提示备注；润色按钮行内渲染渠道/模型下拉；另有 `timeoutMs`、`maxOutputTokens`、`exePath`、`delayMs`、`order` 等配置项。全部路由均在连接信任围栏之后。
 

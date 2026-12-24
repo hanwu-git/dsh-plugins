@@ -1,5 +1,14 @@
 # 输入框按钮组 更新日志
 
+## 0.3.0 (2026-12-24) — 检查/修复按钮适配 PowerShell 5.1 + 豆包端口自愈
+- **根因修复：按钮在无 PowerShell 7 的机器上必然失败**。两条豆包路由与脚本用法原来硬编码 `pwsh`，本机只有 Windows 自带的 PowerShell 5.1，点「检查/修复」即「检查启动失败」。`index.js` 两条调用链与 `scripts/doubao-dock-unstuck.ps1` 用法说明全部改为 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`。
+- **脚本新增「豆包在跑但没开 9222 调试端口」自愈**（原盲区）：`Get-BridgeState`（TcpClient 1.5s 探测端口 + DoubaoWork 进程检测）在 `-CheckOnly` 增发 `dbridge: {port,process}` 行；helper mjs 加 `node:net` 端口预探测，端口未开时提前返回 `port-closed` 而非误报 unavailable；`-AutoRestart` 清锁前若豆包在跑且端口未开，`Restart-DoubaoWithPort` 自动结束全部 DoubaoWork 进程并以 `--remote-debugging-port=9222` 重新拉起（15s 轮询端口就绪）。
+- **检查结论更准**：`summarizeDoubaoCheck` 新增 dbridge 分支——端口未开且豆包在跑 →「豆包在运行但调试端口 9222 未开放」；豆包未运行 →「豆包官方客户端未运行」；均附待清锁计数与「可点修复」提示。
+- **PowerShell 5.1 兼容加固**：杀 DSH 进程的 `taskkill 2>$null` 改为 .NET `Kill()` + try/catch（EAP=Stop 下对已退出 PID 的 taskkill stderr 会升级为终止错误）；`$aj.barriers.Count` 改 `@($aj.barriers).Count`（单条目 PSCustomObject 无 Count 属性）。
+- 文案同步（zh/en）：修复按钮悬停说明与设置卡描述注明「豆包未开调试端口时自动带端口重启豆包」。
+- 顺手清理发布闸门遗留债务：`cordis.patch.yml` 删除冗余的 `exePath: 'D:\Program Files\DHS\...'`（机特定路径，触发 release-check「bundle patch 无机器特定路径」断言；`index.js` 的 Config schema 默认值同值，删行零行为变化）。
+- 验证：`verify-doubao-fix.cjs` 扩到 **29 项**（版本 0.3.0、powershell.exe 断言、dbridge 摘要四分支、脚本加固断言）；`doubao-dock-unstuck.ps1` PS 5.1 `Parser::ParseFile` 通过、实跑 `-CheckOnly` 只读通过；`verify-buttons` 40/40、`verify-attachment-route` 14/14、`diagnose-order` 7/7、`verify-config` 4/4、`release-check` 26/26 全过；两份源码 `node --check` 通过。
+
 ## 0.2.9 (2026-12-22) — 豆包插件检查/修复按钮
 - 新增两个按钮「检查」「修复」（统一描边 SVG 图标：放大镜勾选 / 扳手），按钮组内可开关、排序、自定义说明（与原有五按钮同构，均纳入 `Config.buttons` 与 `order`）。
 - **检查**：`POST /composer-buttons/doubao-check` 在 Host 内同步运行 `scripts/doubao-dock-unstuck.ps1 -CheckOnly`（30s 超时），解析 `state:` / `gencheck:` 日志行为一行中文结论：无待清锁 / 发现 N 个 barrier 可点修复 / 豆包仍在生成中 / 错误；只读不改文件，完整日志写脚本同目录 `doubao-dock-unstuck.log`。
@@ -59,5 +68,3 @@
 
 ## 0.1.0
 - 初始版本（prompt-polish 时期：输入框下方润色按钮）。
-
-
