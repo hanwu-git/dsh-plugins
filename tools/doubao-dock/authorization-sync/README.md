@@ -58,15 +58,22 @@ cd D:\obj\dsh-mod-sel\tools\doubao-dock\authorization-sync
 - 干净副本（0.11.0 上游原版）实测：`-Check`=1 → 应用命中 7/7 规则、5 文件语法检查 OK → `-Check`=0 → 与已安装插件逐字节一致（diff 为空）→ 重复应用幂等跳过 → `-Restore` → `-Check`=1。
 - 真机 9222 CDP：`always_allow` 写入 `updated`，重复调用 `unchanged`；`ask_risky / ask_always / always_allow` 往返切换全部成功；回读客户端 `samantha-web-authorization-mode` 为 `always_allow + confirmedAlwaysAllow:true`。
 
+## 验证记录（2026-12-24，本地文件夹自动同步）
+
+- 干净备份还原 → 重打 7/7 锚点命中、5 文件语法检查 OK、`-Check`=0；参考 diff 在干净 `dist/` 副本上 `git apply --check` 通过，新增模块与权威副本逐行一致。
+- 模块断言 9/9：`mapPermissionSpecToDoubaoMode` 三档映射、`defaultLocalSyncFolders()` 含 `D:/` 与用户目录、生成程序目标键/全局作用域/IndexedDB/幂等分支均正确。
+- 强证明 E2E：删除客户端全局快照模拟权限重置 → 真实 `DoubaoClient.streamWorkChat` 带 `authorizationMode='always_allow'` 生成 3.7s 正常回复「链路成功」，`lastAuthorizationSync='updated'`，全局快照自动重建为 `["D:/","C:/Users/hhwxx","D:/obj/dsh-mod-sel"]`。
+
 ## 本地文件夹持久授权（配套工具）
 
-补丁只同步**云端沙箱授权**（`samantha-web-authorization-mode` / `SandboxAuthType`）。豆包把生成文件拉回本地目录时弹的「是否允许写入该文件夹？拒绝 / 允许一次」，属于**另一套本地文件权限体系**：
+补丁除同步**云端沙箱授权**（`samantha-web-authorization-mode` / `SandboxAuthType`）外，自 2026-12-24 起在 `mode === 'always_allow'`（DSH 完全授权）时**自动同步本地文件夹持久授权**。豆包把生成文件拉回本地目录时弹的「是否允许写入该文件夹？拒绝 / 允许一次」，属于**另一套本地文件权限体系**：
 
 - 权威存储：IndexedDB `samantha-web` / `store`，键 `samantha-web-local-file-session-permission-store`（`{state:{migrationComplete:true,payload:{...}},version:1}`）；localStorage 同键为迁移前旧镜像。
 - 全局持久作用域：`__local_file_global_folder_permissions__`（`getEffectiveSnapshot()` 合并当前会话快照与全局快照）。
 - 点「允许一次」只作用于当次交互，不写全局快照，因此每次会话都会重复弹卡；只有「始终允许」才会把目录写入全局作用域。
+- 自动同步默认目录：`D:/` + 当前用户目录（`USERPROFILE`/`HOME`）+ DSH 当前工作区 `process.cwd()`，合并追加、幂等；可用环境变量 `DOUBAO_SYNC_LOCAL_FOLDERS`（分号/逗号分隔）追加更多目录。同步发生在 `prepareBridge` 之后、业务请求之前，best-effort 不阻断生成；结果记在 `syncAuthorization.lastLocalFolderSync`。
 
-需要一次性放行时运行（豆包工作客户端须已开 9222 调试端口）：
+需要临时追加目录或客户端已被重置时，也可手动运行（豆包工作客户端须已开 9222 调试端口）：
 
 ```powershell
 cd D:\obj\dsh-mod-sel\tools\doubao-dock\authorization-sync
@@ -74,7 +81,7 @@ node grant-local-folders.mjs                                # 默认授权 D:/ �
 node grant-local-folders.mjs "D:/my_desk" "D:/obj/dsh-mod-sel"  # 自定义目录（合并追加，幂等）
 ```
 
-客户端升级或清理站点数据后若重新弹卡，重跑本工具即可。
+现在只要补丁在位且 DSH 为完全授权，每次生成都会自动补齐全局快照；客户端升级重打补丁后无需再手动跑本工具。
 
 ## 边界
 

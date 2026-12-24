@@ -7,10 +7,10 @@
     升级插件后 node_modules/.../dist/ 会被覆盖，本补丁随之丢失。重新运行本脚本即可
     按锚点规则重打；先备份、逐条校验命中、用 DSH 运行时做语法检查，失败自动回滚。
 
-    补丁内容：
-      1. 新增 dist/doubao/authorization-sync.js（权限映射 + 客户端授权模式写入脚本）
-      2. dist/doubao/bridge.js   : liveBridge.syncAuthorization（复用单页签名守卫）
-      3. dist/doubao/client.js   : streamWorkChat 发送前同步授权模式
+     补丁内容：
+       1. 新增 dist/doubao/authorization-sync.js（权限映射 + 客户端授权模式与本地文件夹持久授权写入脚本）
+       2. dist/doubao/bridge.js   : liveBridge.syncAuthorization（复用单页签名守卫）
+       3. dist/doubao/client.js   : streamWorkChat 发送前同步授权模式与本地文件夹授权
       4. dist/adapter.js         : harness 生成传入 authorizationMode
       5. dist/index.js           : inject sessions/permissionPresets，读取当前权限预设
 
@@ -199,7 +199,7 @@ Add-Rule 'dist\doubao\client.js' @"
 
 Add-Rule 'dist\doubao\bridge.js' "import { accountMenuProgram } from './account-menu.js';" @"
 import { accountMenuProgram } from './account-menu.js';
-import { authorizationSyncProgram } from './authorization-sync.js'; // $marker
+import { authorizationSyncProgram, localFolderPermissionSyncProgram, defaultLocalSyncFolders } from './authorization-sync.js'; // $marker
 "@
 Add-Rule 'dist\doubao\bridge.js' @"
 export const liveBridge = {
@@ -215,7 +215,22 @@ async function syncAuthorization(mode, port, signal) {
         const result = await cdp.send('Runtime.evaluate', {
             expression: authorizationSyncProgram(mode), returnByValue: true, awaitPromise: true, userGesture: true,
         }, signal, 4000);
-        return record(result.result)?.value ?? 'unavailable';
+        const modeResult = record(result.result)?.value ?? 'unavailable';
+        // [patch:auth-sync] FullAccess also persists local folder write permission globally,
+        // so pulling generated files back does not prompt "allow once" on every turn.
+        let localResult = 'skipped';
+        if (mode === 'always_allow') {
+            try {
+                const local = await cdp.send('Runtime.evaluate', {
+                    expression: localFolderPermissionSyncProgram(defaultLocalSyncFolders()),
+                    returnByValue: true, awaitPromise: true, userGesture: true,
+                }, signal, 4000);
+                localResult = record(local.result)?.value ?? 'unavailable';
+            }
+            catch { localResult = 'unavailable'; }
+        }
+        syncAuthorization.lastLocalFolderSync = localResult;
+        return modeResult === 'updated' || localResult === 'updated' ? 'updated' : modeResult;
     }
     finally {
         cdp.close();
