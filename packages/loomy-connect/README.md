@@ -33,6 +33,7 @@
 - **倍率与优惠**：设置卡片的「模型」标签页列出全部模型及各自的积分倍率（如 `x3.0`、限时免费），数据随 Loomy 侧调整而变化。
 - **账号与积分**：卡片顶部状态行显示当前登录账号（脱敏手机号），「积分」标签页显示永久积分与每日赠送积分——数值取自 Loomy 自身展示所依赖的同一份数据。
 - **模型明细**：设置卡片的「模型」标签页以三列表格列出每个模型的名称、上下文窗口大小（若 Loomy 的清单提供了该字段）与积分倍率，图像模型排在文本模型之后。
+- **限流友好与推理档位**：上游 429 时自动抖动退避并在多个已登录账号间轮换，失败时透传原始 429 与 `Retry-After`；请求体对齐 Loomy 官方 `max_tokens` 形态，默认 `reasoning_effort: none` 以免推理占满输出预算，可在插件配置中改为 `low`/`medium`/`high`/`xhigh`/`auto`。
 - **中英双语**：卡片文案跟随 DSH 界面语言。
 
 ## 安装
@@ -76,6 +77,8 @@ dsh --profile web --dump-config     # 应出现 llm-loomy 条目
 | `LOOMY_LOCAL_STORAGE_DIR` | 积分缓存 `Local Storage/leveldb` 目录 |
 
 每项查找的优先级：**插件配置（`authFile` / `configFile`）→ 环境变量 → 探测到的默认值**。
+
+插件配置另支持 `reasoningEffort`（默认 `none`；`auto` 跟随 Loomy 默认）、`activeUserId`（指定聊天账号）。
 
 默认路径按 macOS / Windows 顺序探测，取第一个存在的：
 

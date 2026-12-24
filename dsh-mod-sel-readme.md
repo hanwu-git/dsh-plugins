@@ -15,7 +15,7 @@
 
 **一、模型接入类**
 
-1. **dsh-loomy-connect** — v0.5.1 — Loomy 桌面应用模型接入（模型 Provider）
+1. **dsh-loomy-connect** — v0.5.4 — Loomy 桌面应用模型接入（模型 Provider）
 2. **@local/unified-model-center** — v1.6.0 — 统一模型中心：跨平台模型选择器
 
 **二、界面增强类**
@@ -40,13 +40,15 @@
 
 ## 一、模型接入类
 
-### 1. dsh-loomy-connect（Loomy 模型接入）v0.5.1
+### 1. dsh-loomy-connect（Loomy 模型接入）v0.5.4
 
 **功能**：将 Loomy 桌面应用内置的文本模型接入 DSH，无需 API Key，安装启用后模型直接出现在模型选择器。
 
 - **模型 Provider（宿主端）**：注册 `loomy` provider，启动时从 Loomy 自动发现当前账号可用的模型清单，只纳入支持文本输出的模型。
 - **设置卡片（浏览器端）**：设置 → 插件配置下分「账户」「模型」两个标签页。账户展示登录态、脱敏手机号与积分余额；模型以三列表格列出名称、上下文窗口与积分倍率（如 `x3.0`、限时免费），图像模型排在文本模型之后。
 - **零配置**：只读方式读取 Loomy 落盘的登录态（`auth-session.json`）与模型清单（`opencode.json`），不复制、不上传、不改写任何文件。
+- **限流友好（0.5.4）**：上游 429 自动抖动退避并轮换已登录账号，失败原样透传 429 与 `Retry-After`（不再降级为 502）；SSE 中途断流不补 `[DONE]` 伪成功帧。
+- **请求体与推理档位（0.5.4）**：对齐 Loomy 官方 `max_tokens` 形态（归一 `max_completion_tokens`、去除 `store`/`stream_options`）；`reasoningEffort` 默认 `none` 以免推理占满输出预算，可配置 `low`/`medium`/`high`/`xhigh`/`auto`。
 - **中英双语**：卡片文案跟随 DSH 界面语言。
 
 **安全边界**：网关仅绑定 `127.0.0.1`；进程内随机密钥鉴权（`timingSafeEqual`）；`Host` 必须为 loopback；跨站请求校验 `Origin`；Loomy session token 仅在网关内按需从磁盘读取，DSH 不持有。

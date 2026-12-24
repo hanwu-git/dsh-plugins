@@ -20,6 +20,10 @@ export interface LoomyShimOptions {
   authFile?: LoomyAuthFile
   /** Supplies the credential for each request; defaults to the newest Loomy account. */
   credential?: () => Promise<LoomyCredential>
+  /** All signed-in accounts, preferred account first; rotated on upstream 429. */
+  credentials?: () => Promise<LoomyCredential[]>
+  /** Default reasoning effort applied when the request names none. */
+  reasoningEffort?: () => string | undefined
   logger?: { warn(...args: unknown[]): void }
 }
 
@@ -30,6 +34,10 @@ export function resolveAuthFile(value: LoomyAuthFile | undefined): string | unde
 
 const REQUEST_BODY_LIMIT = 64 * 1024 * 1024
 const REQUEST_TIMEOUT_MS = 20 * 60 * 1000
+/** Attempts per chat request when Loomy's shared pool returns 429 / rate_limit_error. */
+const RATE_LIMIT_MAX_ATTEMPTS = 3
+const RATE_LIMIT_BASE_DELAY_MS = 800
+const RATE_LIMIT_MAX_DELAY_MS = 3_000
 
 function json(res: ServerResponse, status: number, value: unknown): void {
   const body = JSON.stringify(value)
@@ -54,6 +62,37 @@ async function readBody(req: IncomingMessage): Promise<string> {
     chunks.push(buffer)
   }
   return Buffer.concat(chunks).toString('utf8')
+}
+
+/** Loomy reports rate limiting both as HTTP 429 and as an in-body rate_limit_error. */
+function isRateLimit(response: Response, body: string): boolean {
+  if (response.status === 429) return true
+  try {
+    const doc = JSON.parse(body) as { error?: { code?: unknown; type?: unknown } }
+    return doc.error?.code === 429 || doc.error?.type === 'rate_limit_error'
+  } catch { return false }
+}
+
+/** Abort-aware exponential backoff with jitter. */
+function backoff(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    if (signal.aborted) { resolve(); return }
+    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve() }, ms)
+    function onAbort() { clearTimeout(timer); resolve() }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+/** Forward upstream status and retry hints so the host can classify the failure. */
+function upstreamHeaders(response: Response): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': response.headers.get('content-type') ?? 'application/json',
+  }
+  for (const name of ['retry-after', 'retry-after-ms', 'x-should-retry', 'x-request-id']) {
+    const value = response.headers.get(name)
+    if (value !== null) headers[name] = value
+  }
+  return headers
 }
 
 export function createLoomyShim(options: LoomyShimOptions): LoomyShim {
@@ -86,20 +125,45 @@ export function createLoomyShim(options: LoomyShimOptions): LoomyShim {
     res.on('close', () => { if (!res.writableEnded) controller.abort() })
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
     try {
-      const credential = options.credential
+      const body = prepareLoomyBody(await readBody(req), { reasoningEffort: options.reasoningEffort?.() })
+      const primary = options.credential
         ? await options.credential()
         : await readLoomyCredential(resolveAuthFile(options.authFile))
-      const response = await client.chatStream(credential, prepareLoomyBody(await readBody(req)), signal)
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
-      if (response.body === null) { res.end('data: [DONE]\n\n'); return }
-      const stream = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
-      let sawDone = false
-      stream.on('data', (chunk: Buffer) => { if (chunk.includes('[DONE]')) sawDone = true })
-      stream.on('error', (error: unknown) => {
-        options.logger?.warn('dsh-loomy-connect: upstream stream failed mid-flight', error)
-        if (!sawDone && res.writable) res.end('data: [DONE]\n\n')
-      })
-      stream.pipe(res)
+      const fromPool = options.credentials === undefined ? [] : await options.credentials().catch(() => [])
+      const chain = fromPool.length > 0 ? fromPool : [primary]
+      let last: { response: Response; body: string } | undefined
+      for (let attempt = 0; attempt < RATE_LIMIT_MAX_ATTEMPTS; attempt++) {
+        if (signal.aborted) return
+        const credential = chain[attempt % chain.length]
+        const response = await client.openChatStream(credential, body, signal)
+        if (response.ok) {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
+          if (response.body === null) { res.end('data: [DONE]\n\n'); return }
+          const stream = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
+          // Never synthesize [DONE] on a mid-stream failure: that would make a
+          // broken upstream stream look like a completed turn to pi-ai. Letting
+          // the socket end abruptly lets the host classify it as a transport or
+          // server failure and retry when no content was committed yet.
+          stream.on('error', (error: unknown) => {
+            options.logger?.warn('dsh-loomy-connect: upstream stream failed mid-flight', error)
+            if (!res.writableEnded) res.destroy(error instanceof Error ? error : new Error(String(error)))
+          })
+          stream.pipe(res)
+          return
+        }
+        const text = await response.text().catch(() => '')
+        last = { response, body: text }
+        if (!isRateLimit(response, text) || attempt === RATE_LIMIT_MAX_ATTEMPTS - 1) break
+        const delay = Math.min(RATE_LIMIT_BASE_DELAY_MS * 2 ** attempt, RATE_LIMIT_MAX_DELAY_MS)
+          * (0.75 + Math.random() * 0.5)
+        await backoff(delay, signal)
+      }
+      // Forward the upstream status, retry hints and error body verbatim. 429
+      // reaches the host as RATE_LIMIT (not 502/SERVER), 5xx as SERVER, and
+      // Retry-After survives so the host retry policy can honor it.
+      const status = last?.response.status ?? 502
+      res.writeHead(status, last === undefined ? { 'Content-Type': 'application/json' } : upstreamHeaders(last.response))
+      res.end(last?.body ?? '{"error":{"message":"Loomy upstream request failed"}}')
     } catch (error: unknown) {
       if (!res.headersSent) json(res, 502, { error: { message: String(error) } })
       else res.end()

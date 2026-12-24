@@ -37,6 +37,7 @@ export const Config = Schema.object({
   authFile: Schema.string().description("Loomy desktop auth file (defaults to the app's own location)"),
   configFile: Schema.string().description("Loomy model configuration file (defaults to the app's own location)"),
   activeUserId: Schema.string().description('Which signed-in Loomy account chat requests run as (empty = newest account)'),
+  reasoningEffort: Schema.string().description('Default reasoning effort for Loomy requests: none (default, fastest), low, medium, high, xhigh, or auto (Loomy default)'),
 })
 
 /** Config as seen inside {@link apply}. */
@@ -44,6 +45,7 @@ export interface ConfigShape {
   authFile?: string
   configFile?: string
   activeUserId?: string
+  reasoningEffort?: string
 }
 
 /**
@@ -131,9 +133,50 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
     cachedCredential = { userId: chosen, at: Date.now(), value }
     return value
   }
+  /**
+   * All signed-in accounts, preferred account first, for 429 rotation in the
+   * loopback shim. Snapshots are read from DSH's store first so a cleared
+   * Loomy renderer cache does not remove the backup accounts; live cache is
+   * the fallback. Cached alongside the active credential for 60s.
+   */
+  let cachedCredentials: { at: number; preferred: string | undefined; value: LoomyCredential[] } | undefined
+  const requestCredentials = async (): Promise<LoomyCredential[]> => {
+    const preferred = activeUserId()
+    if (cachedCredentials !== undefined && cachedCredentials.preferred === preferred
+      && Date.now() - cachedCredentials.at < CREDENTIAL_TTL_MS) return cachedCredentials.value
+    const primary = await requestCredential()
+    const seen = new Set([primary.userId])
+    const others: LoomyCredential[] = []
+    const store = credentialStore()
+    if (store !== undefined) {
+      const snapshots = await listCredentialSnapshots(store).catch(() => [])
+      for (const snapshot of snapshots) {
+        const candidate = snapshotToCredential(snapshot)
+        if (!seen.has(candidate.userId)) { seen.add(candidate.userId); others.push(candidate) }
+      }
+    }
+    if (others.length === 0) {
+      const live = await readAllLoomyCredentials().catch(() => [])
+      for (const candidate of live) {
+        if (!seen.has(candidate.userId)) { seen.add(candidate.userId); others.push(candidate) }
+      }
+    }
+    const all = [primary, ...others]
+    cachedCredentials = { at: Date.now(), preferred, value: all }
+    return all
+  }
+  /** Default reasoning effort; `none` keeps reasoning from eating the output budget. */
+  const reasoningEffort = (): string => source().reasoningEffort ?? 'none'
 
   const catalog = new LoomyCatalog()
-  const shim = createLoomyShim({ catalog, authFile, credential: requestCredential, logger: ctx.logger })
+  const shim = createLoomyShim({
+    catalog,
+    authFile,
+    credential: requestCredential,
+    credentials: requestCredentials,
+    reasoningEffort,
+    logger: ctx.logger,
+  })
 
   /**
    * The per-model image-input overrides, read once at startup and kept in
@@ -246,6 +289,7 @@ export function apply(ctx: Context, config: ConfigShape = {}): void {
       resetLoomyPointsCache()
       resetLoomy2CatalogCache()
       cachedCredential = undefined
+      cachedCredentials = undefined
       await reapply?.()
     },
   }))
@@ -374,7 +418,7 @@ export {
   readLoomySessionFromStorage,
   type LoomyCredential,
 } from './auth.ts'
-export { LOOMY_API_BASE, LoomyUpstreamClient, prepareLoomyBody } from './upstream.ts'
+export { LOOMY_API_BASE, LoomyUpstreamClient, prepareLoomyBody, type PrepareLoomyBodyOptions } from './upstream.ts'
 export { loopbackHost, loopbackOrigin } from './loopback.ts'
 export {
   LOOMY_POINTS_KEY,

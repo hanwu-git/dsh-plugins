@@ -65,7 +65,18 @@ export class LoomyUpstreamClient {
   }
 
   async chatStream(credential: LoomyCredential, body: string, signal?: AbortSignal): Promise<Response> {
-    const response = await fetch(`${LOOMY_API_BASE}/chat/completions`, {
+    const response = await this.openChatStream(credential, body, signal)
+    if (!response.ok) throw new Error(`Loomy request failed (HTTP ${response.status}): ${(await response.text()).slice(0, 400)}`)
+    return response
+  }
+
+  /**
+   * Raw upstream response, leaving status, headers and error body intact for
+   * the loopback shim to forward or retry. Unlike {@link chatStream}, a 429/5xx
+   * does not collapse into a generic 502 here.
+   */
+  async openChatStream(credential: LoomyCredential, body: string, signal?: AbortSignal): Promise<Response> {
+    return fetch(`${LOOMY_API_BASE}/chat/completions`, {
       method: 'POST',
       headers: {
         Accept: 'text/event-stream',
@@ -73,22 +84,47 @@ export class LoomyUpstreamClient {
         Authorization: `Bearer ${credential.session}`,
         token: credential.session,
         'X-User-Id': credential.userId,
+        Origin: 'https://loomy.xunfei.cn',
       },
       body,
       ...(signal === undefined ? {} : { signal }),
     })
-    if (!response.ok) throw new Error(`Loomy request failed (HTTP ${response.status}): ${(await response.text()).slice(0, 400)}`)
-    return response
   }
 }
 
-/** Preserve tool calls; add the options Loomy sends for agent conversations. */
-export function prepareLoomyBody(source: string): string {
+export interface PrepareLoomyBodyOptions {
+  /**
+   * Default reasoning effort for requests that name none (`none` / `low` /
+   * `medium` / `high` / `xhigh`). `auto` or an unknown value leaves Loomy's own
+   * default untouched. Applied here because pi-ai omits the field when the
+   * caller selects no effort, while Loomy's default reasoning can consume more
+   * than half of the output budget on agent sessions.
+   */
+  reasoningEffort?: string
+}
+
+const REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+
+/** Normalize pi-ai's Chat Completions body to the shape Loomy's own client sends. */
+export function prepareLoomyBody(source: string, options: PrepareLoomyBodyOptions = {}): string {
   try {
     const value: unknown = JSON.parse(source)
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return source
     const body = value as Record<string, unknown>
     body.stream = true
+    // pi-ai's openai-completions defaults to max_completion_tokens + store +
+    // stream_options; Loomy's gateway speaks the original OpenAI spelling.
+    if (typeof body.max_completion_tokens === 'number' && body.max_tokens === undefined) {
+      body.max_tokens = body.max_completion_tokens
+      delete body.max_completion_tokens
+    }
+    delete body.store
+    delete body.stream_options
+    const effort = options.reasoningEffort
+    if (typeof effort === 'string' && REASONING_EFFORTS.has(effort)
+      && body.reasoning_effort === undefined && body.reasoningEffort === undefined) {
+      body.reasoning_effort = effort
+    }
     if (typeof body.reasoning_effort === 'string') body.reasoningEffort = body.reasoning_effort
     // Loomy's service accepts OpenAI messages but expects system rather than
     // the newer developer role used by some OpenAI-compatible clients.

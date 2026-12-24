@@ -62,6 +62,18 @@ function modelFields(model: LoomyModel, baseUrl: string, overrides: ImageOverrid
     input: supportsImages ? ['text', 'image'] : ['text'],
     reasoning: model.reasoning,
     ...(model.reasoning ? { thinkingLevelMap: thinking as ThinkingLevelMap } : {}),
+    // pi-ai detects compat from the provider name and base URL. Loomy runs on
+    // localhost in DSH and speaks original OpenAI Chat Completions, so declare
+    // the wire shape explicitly instead of inheriting OpenAI defaults
+    // (max_completion_tokens, store, developer role, stream_options).
+    compat: {
+      maxTokensField: 'max_tokens',
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      supportsUsageInStreaming: false,
+      supportsReasoningEffort: true,
+      supportsStrictMode: false,
+    },
     // pi-ai needs real numbers here for its truncation math, so unknown values
     // fall back to Loomy's observed floor; the card, by contrast, shows the
     // honest `未提供` when the catalog could not learn the real size.

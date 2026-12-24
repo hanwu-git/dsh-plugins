@@ -431,29 +431,54 @@ var LoomyUpstreamClient = class {
 		return response.text();
 	}
 	async chatStream(credential, body, signal) {
-		const response = await fetch(`${LOOMY_API_BASE}/chat/completions`, {
+		const response = await this.openChatStream(credential, body, signal);
+		if (!response.ok) throw new Error(`Loomy request failed (HTTP ${response.status}): ${(await response.text()).slice(0, 400)}`);
+		return response;
+	}
+	/**
+	* Raw upstream response, leaving status, headers and error body intact for
+	* the loopback shim to forward or retry. Unlike {@link chatStream}, a 429/5xx
+	* does not collapse into a generic 502 here.
+	*/
+	async openChatStream(credential, body, signal) {
+		return fetch(`${LOOMY_API_BASE}/chat/completions`, {
 			method: "POST",
 			headers: {
 				Accept: "text/event-stream",
 				"Content-Type": "application/json",
 				Authorization: `Bearer ${credential.session}`,
 				token: credential.session,
-				"X-User-Id": credential.userId
+				"X-User-Id": credential.userId,
+				Origin: "https://loomy.xunfei.cn"
 			},
 			body,
 			...signal === void 0 ? {} : { signal }
 		});
-		if (!response.ok) throw new Error(`Loomy request failed (HTTP ${response.status}): ${(await response.text()).slice(0, 400)}`);
-		return response;
 	}
 };
-/** Preserve tool calls; add the options Loomy sends for agent conversations. */
-function prepareLoomyBody(source) {
+const REASONING_EFFORTS = /* @__PURE__ */ new Set([
+	"none",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh"
+]);
+/** Normalize pi-ai's Chat Completions body to the shape Loomy's own client sends. */
+function prepareLoomyBody(source, options = {}) {
 	try {
 		const value = JSON.parse(source);
 		if (typeof value !== "object" || value === null || Array.isArray(value)) return source;
 		const body = value;
 		body.stream = true;
+		if (typeof body.max_completion_tokens === "number" && body.max_tokens === void 0) {
+			body.max_tokens = body.max_completion_tokens;
+			delete body.max_completion_tokens;
+		}
+		delete body.store;
+		delete body.stream_options;
+		const effort = options.reasoningEffort;
+		if (typeof effort === "string" && REASONING_EFFORTS.has(effort) && body.reasoning_effort === void 0 && body.reasoningEffort === void 0) body.reasoning_effort = effort;
 		if (typeof body.reasoning_effort === "string") body.reasoningEffort = body.reasoning_effort;
 		if (Array.isArray(body.messages)) {
 			for (const item of body.messages) if (typeof item === "object" && item !== null && item.role === "developer") item.role = "system";
@@ -1193,6 +1218,14 @@ function modelFields(model, baseUrl, overrides) {
 		input: supportsImages ? ["text", "image"] : ["text"],
 		reasoning: model.reasoning,
 		...model.reasoning ? { thinkingLevelMap: thinking } : {},
+		compat: {
+			maxTokensField: "max_tokens",
+			supportsStore: false,
+			supportsDeveloperRole: false,
+			supportsUsageInStreaming: false,
+			supportsReasoningEffort: true,
+			supportsStrictMode: false
+		},
 		contextWindow: model.contextWindow ?? 128e3,
 		maxTokens: model.maxTokens ?? 16384,
 		cost: noCost
@@ -1439,6 +1472,10 @@ function resolveAuthFile(value) {
 }
 const REQUEST_BODY_LIMIT = 67108864;
 const REQUEST_TIMEOUT_MS = 12e5;
+/** Attempts per chat request when Loomy's shared pool returns 429 / rate_limit_error. */
+const RATE_LIMIT_MAX_ATTEMPTS = 3;
+const RATE_LIMIT_BASE_DELAY_MS = 800;
+const RATE_LIMIT_MAX_DELAY_MS = 3e3;
 function json$1(res, status, value) {
 	const body = JSON.stringify(value);
 	res.writeHead(status, {
@@ -1468,6 +1505,48 @@ async function readBody(req) {
 		chunks.push(buffer);
 	}
 	return Buffer.concat(chunks).toString("utf8");
+}
+/** Loomy reports rate limiting both as HTTP 429 and as an in-body rate_limit_error. */
+function isRateLimit(response, body) {
+	if (response.status === 429) return true;
+	try {
+		const doc = JSON.parse(body);
+		return doc.error?.code === 429 || doc.error?.type === "rate_limit_error";
+	} catch {
+		return false;
+	}
+}
+/** Abort-aware exponential backoff with jitter. */
+function backoff(ms, signal) {
+	return new Promise((resolve) => {
+		if (signal.aborted) {
+			resolve();
+			return;
+		}
+		const timer = setTimeout(() => {
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		function onAbort() {
+			clearTimeout(timer);
+			resolve();
+		}
+		signal.addEventListener("abort", onAbort, { once: true });
+	});
+}
+/** Forward upstream status and retry hints so the host can classify the failure. */
+function upstreamHeaders(response) {
+	const headers = { "Content-Type": response.headers.get("content-type") ?? "application/json" };
+	for (const name of [
+		"retry-after",
+		"retry-after-ms",
+		"x-should-retry",
+		"x-request-id"
+	]) {
+		const value = response.headers.get(name);
+		if (value !== null) headers[name] = value;
+	}
+	return headers;
 }
 function createLoomyShim(options) {
 	const secret = randomBytes(32).toString("base64url");
@@ -1508,28 +1587,45 @@ function createLoomyShim(options) {
 		});
 		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 		try {
-			const credential = options.credential ? await options.credential() : await readLoomyCredential(resolveAuthFile(options.authFile));
-			const response = await client.chatStream(credential, prepareLoomyBody(await readBody(req)), signal);
-			res.writeHead(200, {
-				"Content-Type": "text/event-stream",
-				"Cache-Control": "no-cache",
-				Connection: "keep-alive",
-				"X-Accel-Buffering": "no"
-			});
-			if (response.body === null) {
-				res.end("data: [DONE]\n\n");
-				return;
+			const body = prepareLoomyBody(await readBody(req), { reasoningEffort: options.reasoningEffort?.() });
+			const primary = options.credential ? await options.credential() : await readLoomyCredential(resolveAuthFile(options.authFile));
+			const fromPool = options.credentials === void 0 ? [] : await options.credentials().catch(() => []);
+			const chain = fromPool.length > 0 ? fromPool : [primary];
+			let last;
+			for (let attempt = 0; attempt < RATE_LIMIT_MAX_ATTEMPTS; attempt++) {
+				if (signal.aborted) return;
+				const credential = chain[attempt % chain.length];
+				const response = await client.openChatStream(credential, body, signal);
+				if (response.ok) {
+					res.writeHead(200, {
+						"Content-Type": "text/event-stream",
+						"Cache-Control": "no-cache",
+						Connection: "keep-alive",
+						"X-Accel-Buffering": "no"
+					});
+					if (response.body === null) {
+						res.end("data: [DONE]\n\n");
+						return;
+					}
+					const stream = Readable.fromWeb(response.body);
+					stream.on("error", (error) => {
+						options.logger?.warn("dsh-loomy-connect: upstream stream failed mid-flight", error);
+						if (!res.writableEnded) res.destroy(error instanceof Error ? error : new Error(String(error)));
+					});
+					stream.pipe(res);
+					return;
+				}
+				const text = await response.text().catch(() => "");
+				last = {
+					response,
+					body: text
+				};
+				if (!isRateLimit(response, text) || attempt === 2) break;
+				await backoff(Math.min(RATE_LIMIT_BASE_DELAY_MS * 2 ** attempt, RATE_LIMIT_MAX_DELAY_MS) * (.75 + Math.random() * .5), signal);
 			}
-			const stream = Readable.fromWeb(response.body);
-			let sawDone = false;
-			stream.on("data", (chunk) => {
-				if (chunk.includes("[DONE]")) sawDone = true;
-			});
-			stream.on("error", (error) => {
-				options.logger?.warn("dsh-loomy-connect: upstream stream failed mid-flight", error);
-				if (!sawDone && res.writable) res.end("data: [DONE]\n\n");
-			});
-			stream.pipe(res);
+			const status = last?.response.status ?? 502;
+			res.writeHead(status, last === void 0 ? { "Content-Type": "application/json" } : upstreamHeaders(last.response));
+			res.end(last?.body ?? "{\"error\":{\"message\":\"Loomy upstream request failed\"}}");
 		} catch (error) {
 			if (!res.headersSent) json$1(res, 502, { error: { message: String(error) } });
 			else res.end();
@@ -1773,7 +1869,8 @@ const inject = ["llm"];
 const Config = Schema.object({
 	authFile: Schema.string().description("Loomy desktop auth file (defaults to the app's own location)"),
 	configFile: Schema.string().description("Loomy model configuration file (defaults to the app's own location)"),
-	activeUserId: Schema.string().description("Which signed-in Loomy account chat requests run as (empty = newest account)")
+	activeUserId: Schema.string().description("Which signed-in Loomy account chat requests run as (empty = newest account)"),
+	reasoningEffort: Schema.string().description("Default reasoning effort for Loomy requests: none (default, fastest), low, medium, high, xhigh, or auto (Loomy default)")
 });
 /**
 * Settings namespace owning this provider's configuration section.
@@ -1847,11 +1944,54 @@ function apply(ctx, config = {}) {
 		};
 		return value;
 	};
+	/**
+	* All signed-in accounts, preferred account first, for 429 rotation in the
+	* loopback shim. Snapshots are read from DSH's store first so a cleared
+	* Loomy renderer cache does not remove the backup accounts; live cache is
+	* the fallback. Cached alongside the active credential for 60s.
+	*/
+	let cachedCredentials;
+	const requestCredentials = async () => {
+		const preferred = activeUserId();
+		if (cachedCredentials !== void 0 && cachedCredentials.preferred === preferred && Date.now() - cachedCredentials.at < CREDENTIAL_TTL_MS) return cachedCredentials.value;
+		const primary = await requestCredential();
+		const seen = /* @__PURE__ */ new Set([primary.userId]);
+		const others = [];
+		const store = credentialStore();
+		if (store !== void 0) {
+			const snapshots = await listCredentialSnapshots(store).catch(() => []);
+			for (const snapshot of snapshots) {
+				const candidate = snapshotToCredential(snapshot);
+				if (!seen.has(candidate.userId)) {
+					seen.add(candidate.userId);
+					others.push(candidate);
+				}
+			}
+		}
+		if (others.length === 0) {
+			const live = await readAllLoomyCredentials().catch(() => []);
+			for (const candidate of live) if (!seen.has(candidate.userId)) {
+				seen.add(candidate.userId);
+				others.push(candidate);
+			}
+		}
+		const all = [primary, ...others];
+		cachedCredentials = {
+			at: Date.now(),
+			preferred,
+			value: all
+		};
+		return all;
+	};
+	/** Default reasoning effort; `none` keeps reasoning from eating the output budget. */
+	const reasoningEffort = () => source().reasoningEffort ?? "none";
 	const catalog = new LoomyCatalog();
 	const shim = createLoomyShim({
 		catalog,
 		authFile,
 		credential: requestCredential,
+		credentials: requestCredentials,
+		reasoningEffort,
 		logger: ctx.logger
 	});
 	/**
@@ -1954,6 +2094,7 @@ function apply(ctx, config = {}) {
 			resetLoomyPointsCache();
 			resetLoomy2CatalogCache();
 			cachedCredential = void 0;
+			cachedCredentials = void 0;
 			await reapply?.();
 		}
 	}));

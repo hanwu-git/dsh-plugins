@@ -1,5 +1,13 @@
 # Loomy 模型接入 更新日志
 
+## 0.5.4 (2026-12-24)
+- **限流友好重传**：Loomy 共享池 `iflytek-spark-loomy-2` 高峰触发 `429 / rate_limit_error`（「模型服务当前繁忙，请稍候」）时，本机网关按 800ms/1600ms 指数抖动最多重试 3 次，并在已拉取的多个 Loomy 账号间轮换；三次均失败时原样透传 429 与 `Retry-After`（不再降级为 502），宿主 `dsh-llm-retry` 可正确识别 `RATE_LIMIT` 并按提示退避。
+- **流中断语义保真**：上游 SSE 中途断流不再补发 `data: [DONE]` 伪成功帧，避免把断流当成正常回合结束；宿主可将其识别为 `TRANSPORT`/`SERVER` 并在未提交输出时重试。
+- **请求体对齐官方形态**：声明 `compat`（`maxTokensField: 'max_tokens'`、`supportsStore: false`、`supportsUsageInStreaming: false`、`supportsDeveloperRole: false`），`prepareLoomyBody` 将 `max_completion_tokens` 归一为 `max_tokens`、剔除 `store`/`stream_options`，并补 `Origin: https://loomy.xunfei.cn`。
+- **推理档位可配置**：新增 `reasoningEffort` 配置项，默认 `none`（实测 `deepseek-v4.1-flash-1214` 推理 token 从 161/295 降至 0/133，正文同为 243 字；`low` 仍占 53%），可选 `low`/`medium`/`high`/`xhigh` 或 `auto`（跟随 Loomy 默认）；显式请求优先于默认值。
+- 说明：上游吞吐本身约 19 output token/s（历史波动 15–30s/次）且限流严格，连接器优化只减少硬失败与推理预算挤占，不提升上游池速率。
+- 验证：`pnpm run check`（typecheck + build）、`verify-optimizations.mjs` 21/21、`verify-overrides.mjs` 19/19、`verify-chat-test.mjs` 12/12；真实上游冷启 429→退避重传→恢复 200（`reasoning_tokens` 缺失=0、正文 174 字、5.8s）。
+
 ## 0.5.3 (2026-12-21)
 - 设置卡「模型」页签新增「图片」列（对齐豆包卡模式）：每个对话模型一行小勾选，勾选 = 该模型接收图片输入。
 - 语义（老韩确认）：默认跟随 Loomy 官方 `inputTypes` 声明；手动勾选/取消即覆盖官方声明并立即生效——模型选择器目录与实际请求都按覆盖后的值走。

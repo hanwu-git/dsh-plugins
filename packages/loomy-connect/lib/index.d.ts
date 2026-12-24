@@ -168,6 +168,10 @@ interface LoomyShimOptions {
   authFile?: LoomyAuthFile;
   /** Supplies the credential for each request; defaults to the newest Loomy account. */
   credential?: () => Promise<LoomyCredential>;
+  /** All signed-in accounts, preferred account first; rotated on upstream 429. */
+  credentials?: () => Promise<LoomyCredential[]>;
+  /** Default reasoning effort applied when the request names none. */
+  reasoningEffort?: () => string | undefined;
   logger?: {
     warn(...args: unknown[]): void;
   };
@@ -407,9 +411,25 @@ declare class LoomyUpstreamClient {
    */
   desktopModels(credential: LoomyCredential, signal?: AbortSignal): Promise<string>;
   chatStream(credential: LoomyCredential, body: string, signal?: AbortSignal): Promise<Response>;
+  /**
+   * Raw upstream response, leaving status, headers and error body intact for
+   * the loopback shim to forward or retry. Unlike {@link chatStream}, a 429/5xx
+   * does not collapse into a generic 502 here.
+   */
+  openChatStream(credential: LoomyCredential, body: string, signal?: AbortSignal): Promise<Response>;
 }
-/** Preserve tool calls; add the options Loomy sends for agent conversations. */
-declare function prepareLoomyBody(source: string): string;
+interface PrepareLoomyBodyOptions {
+  /**
+   * Default reasoning effort for requests that name none (`none` / `low` /
+   * `medium` / `high` / `xhigh`). `auto` or an unknown value leaves Loomy's own
+   * default untouched. Applied here because pi-ai omits the field when the
+   * caller selects no effort, while Loomy's default reasoning can consume more
+   * than half of the output budget on agent sessions.
+   */
+  reasoningEffort?: string;
+}
+/** Normalize pi-ai's Chat Completions body to the shape Loomy's own client sends. */
+declare function prepareLoomyBody(source: string, options?: PrepareLoomyBodyOptions): string;
 //#endregion
 //#region src/loopback.d.ts
 /**
@@ -641,16 +661,19 @@ declare const Config: Schema<Schemastery.ObjectS<{
   authFile: Schema<string, string>;
   configFile: Schema<string, string>;
   activeUserId: Schema<string, string>;
+  reasoningEffort: Schema<string, string>;
 }>, Schemastery.ObjectT<{
   authFile: Schema<string, string>;
   configFile: Schema<string, string>;
   activeUserId: Schema<string, string>;
+  reasoningEffort: Schema<string, string>;
 }>>;
 /** Config as seen inside {@link apply}. */
 interface ConfigShape {
   authFile?: string;
   configFile?: string;
   activeUserId?: string;
+  reasoningEffort?: string;
 }
 /**
  * Settings namespace owning this provider's configuration section.
@@ -663,4 +686,4 @@ interface ConfigShape {
 declare const LOOMY_SETTINGS_NS = "loomy";
 declare function apply(ctx: Context, config?: ConfigShape): void;
 //#endregion
-export { type ClaimResult, Config, ConfigShape, type ImageOverrideMap, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_IMAGE_OVERRIDES_FILE_ENV, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCheckInState, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebAction, type LoomyWebCheckIn, type LoomyWebClaimResult, type LoomyWebPoints, type LoomyWebStatus, type LoomyWebTestResult, type LoomyWorkspacePoints, type TestGateway, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultImageOverridesPath, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, overrideSupportsImages, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readImageOverrides, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey, writeImageOverrides };
+export { type ClaimResult, Config, ConfigShape, type ImageOverrideMap, LOOMY2_CATALOG_FILE_ENV, LOOMY_API_BASE, LOOMY_AUTH_SESSION_KEY, LOOMY_CREDENTIAL_ID_PREFIX, LOOMY_CREDENTIAL_SCOPE, LOOMY_IMAGE_OVERRIDES_FILE_ENV, LOOMY_POINTS_KEY, LOOMY_PROVIDER, LOOMY_SETTINGS_NS, LOOMY_STATUS_PATH, LOOMY_WORKSPACE_BASE, type LoomyAdapter, type LoomyAuthFile, LoomyCatalog, type LoomyCheckInState, type LoomyCredential, type LoomyModel, type LoomyPointsSummary, type LoomyShim, type LoomyShimOptions, type LoomyStatusRouteOptions, LoomyUpstreamClient, type LoomyWebAction, type LoomyWebCheckIn, type LoomyWebClaimResult, type LoomyWebPoints, type LoomyWebStatus, type LoomyWebTestResult, type LoomyWorkspacePoints, type PrepareLoomyBodyOptions, type TestGateway, apply, claimDailyPoints, createLoomyAdapter, createLoomyShim, defaultImageOverridesPath, defaultLoomy2CatalogCandidates, defaultLoomy2CatalogPath, defaultLoomyAuthPath, defaultLoomyConfigPath, defaultLoomyLocalStorageDir, extractLoomyAuthSessions, extractLoomyPoints, fetchWorkspacePoints, firstContentDelta, inject, listCredentialSnapshots, loomyCredentialKey, loomyStatusHandler, loomyWebStatus, loopbackHost, loopbackOrigin, name, newestLoomyPoints, overrideSupportsImages, parseLoomy2Catalog, parseLoomyApiModels, parseLoomyAuth, parseLoomyModels, parseLoomyPointsRecord, prepareLoomyBody, readAllLoomyCredentials, readCredentialSnapshot, readImageOverrides, readLoomy2Catalog, readLoomyCredential, readLoomyCredentialFor, readLoomyPoints, readLoomySessionFromStorage, readSnapshotFor, registerLoomyStatusRoute, resetLoomy2CatalogCache, resetLoomyPointsCache, resolveAuthFile, runChatTest, saveCredentialSnapshots, snapshotToCredential, userIdFromCredentialKey, writeImageOverrides };
