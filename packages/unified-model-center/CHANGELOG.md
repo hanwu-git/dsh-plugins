@@ -1,5 +1,10 @@
 # 统一模型中心 更新日志
 
+## 1.6.3 (2026-12-25)
+- 设置页勾选模型、全部显示/隐藏、渠道开关及 ↑↓ 排序改为**本地即时生效**：偏好以 `localStorage`（`umc:prefs:v1` + 既有 `umc:disabled-providers:v1`）为权威源，点击不再等待 Host 配置写盘与两轮全量 Loader 重组，响应从秒级降到毫秒级。
+- 工具条新增「保存到配置」按钮：仅在有未同步改动时可点，一次 `form.mutate` 只提交变动字段写入 `cordis.patch.yml`；失败不回滚本地 UI，仍提示「已生效（本机保存）」。
+- 新增 `umc:prefs-synced:v1` 记录上次已同步快照，刷新页面后未同步提示与保存按钮仍可用；首次升级自动把 Host 配置一次性迁移到本地。`umc:channels-changed` 与 credit-hud 联动保持不变，并监听 `storage` 事件支持同机多窗口同步。
+
 ## 1.6.2 (2026-12-25)
 - 更新监控清单 `WATCHED_PLUGINS` 跟随包名改名：`@local/unified-model-center`、`@local/composer-buttons`、`@local/credit-hud` 改为 `dsh-unified-model-center`、`dsh-composer-buttons`、`dsh-credit-hud`，按 profile `node_modules` 下的新目录读版本。不改会因名称与索引/目录不一致而检测不到新版本。
 - 自检脚本 `scripts/verify-health.mjs` 的模块 id 断言同步改为 `dsh-unified-model-center`。

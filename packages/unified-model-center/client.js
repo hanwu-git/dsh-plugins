@@ -28,7 +28,9 @@ window.__ModuleLoader__.load({
         title: '统一模型中心 · 模型显示',
         intro: '勾选要在模型中心显示的模型，用 ↑↓ 调整顺序（常用区按使用频率自动排在最前）。此处设置只影响「模型中心」弹窗，不改变 DSH 原生选择器或其它连接器的配置。',
         search: '搜索模型…', showAll: '全部显示', hideAll: '全部隐藏', refreshAll: '重新获取全部模型',
-        saved: '已保存', saving: '保存中…', saveFailed: '保存失败：',
+        saved: '已在本地生效', saving: '正在同步到配置…', saveFailed: '同步配置失败：',
+        saveToHost: '保存到配置', saveToHostHint: '勾选与排序已即时生效；点击同步写入 DSH 配置（重启 / 换机仍保留）',
+        savedHost: '已同步到 DSH 配置', unsavedHint: '有改动未同步到 DSH 配置（已在本机生效）',
         savedLocalOnly: '已生效（本机保存）',
         hiddenCount: '已隐藏 {count} 个模型', loading: '正在读取连接器模型…',
         noResults: '没有匹配的模型', noModels: '连接器里没有可用模型（请先在对应客户端登录）', moveUp: '上移', moveDown: '下移',
@@ -54,7 +56,9 @@ window.__ModuleLoader__.load({
         title: 'Unified Model Center · Visibility',
         intro: 'Check the models to show in the model center and use ↑↓ to reorder (frequent ones are auto-pinned on top). This only affects the Model Center popup, not the native picker or other connectors.',
         search: 'Search models…', showAll: 'Show all', hideAll: 'Hide all', refreshAll: 'Re-fetch all models',
-        saved: 'Saved', saving: 'Saving…', saveFailed: 'Save failed: ',
+        saved: 'Applied locally', saving: 'Syncing to config…', saveFailed: 'Config sync failed: ',
+        saveToHost: 'Save to config', saveToHostHint: 'Toggles and order apply instantly; click to sync into the DSH config (persists across restarts / machines)',
+        savedHost: 'Synced to DSH config', unsavedHint: 'Unsynced changes (applied on this machine)',
         savedLocalOnly: 'Applied (saved on this machine)',
         hiddenCount: '{count} models hidden', loading: 'Loading connector models…',
         noResults: 'No matching models', noModels: 'No models available (sign in to the clients first)', moveUp: 'Move up', moveDown: 'Move down',
@@ -485,27 +489,45 @@ window.__ModuleLoader__.load({
       return inflight
     }
 
-    /* ---------------- own settings: hidden / modelOrder / providerOrder ---------------- */
+    /* ---------------- own settings: hidden / modelOrder / providerOrder ----------------
+     * localStorage is the SOURCE OF TRUTH for these UI preferences. Clicking a
+     * checkbox or an ↑↓ button never touches configForms: the Host settings
+     * write does two full Loader recompositions plus a patch write, which made
+     * every toggle feel frozen. `saveToHost()` is the explicit, user-triggered
+     * mirror into the profile config so preferences survive a new machine.
+     */
     const SETTINGS_NS = 'unified-model-center'
     const keyOf = (provider, id) => provider + '::' + String(id)
     const asArray = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : [])
+    const PREFS_KEY = 'umc:prefs:v1'
+    const SYNCED_KEY = 'umc:prefs-synced:v1'
+    const CHANNELS_KEY = 'umc:disabled-providers:v1'
+    const FIELDS = ['hidden', 'modelOrder', 'providerOrder', 'disabledProviders']
+    const DEFAULT_PREFS = { hidden: [], modelOrder: [], providerOrder: [], disabledProviders: [] }
+    const sameArray = (a, b) => {
+      const x = asArray(a), y = asArray(b)
+      return x.length === y.length && x.every((v, i) => v === y[i])
+    }
+    const clonePrefs = p => ({
+      hidden: asArray(p && p.hidden),
+      modelOrder: asArray(p && p.modelOrder),
+      providerOrder: asArray(p && p.providerOrder),
+      disabledProviders: asArray(p && p.disabledProviders),
+    })
+    const samePrefs = (a, b) => FIELDS.every(f => sameArray(a && a[f], b && b[f]))
 
-    // Module-level preferences store. Initialized from configForms by apply(),
-    // and updated live when the settings page mutates them.
-    let prefs = { hidden: [], modelOrder: [], providerOrder: [], disabledProviders: [] }
+    // Module-level preferences store. Initialized by initPrefs() in apply(),
+    // then driven synchronously by local edits and cross-window storage events.
+    let prefs = clonePrefs(DEFAULT_PREFS)
+    let syncedPrefs = clonePrefs(DEFAULT_PREFS)
+    let hostForm
     const prefsListeners = new Set()
+    const syncListeners = new Set()
     /**
      * Channel switches: localStorage is the SOURCE OF TRUTH, not a mirror.
      *
-     * Why not the config store: `disabledProviders` reaches the browser through
-     * the Host config row, and that row is seeded from the bundle's
-     * `cordis.patch.yml`. A profile created before the field existed has no such
-     * key in its stored row, so every `mutate` was silently dropped and the
-     * checkbox snapped back — exactly the reported "click does nothing".
-     * localStorage has no schema to satisfy, survives reloads and restarts, and
-     * is already how the credit panel learns about the same switches.
+     * The key and `umc:channels-changed` event are shared with the credit panel.
      */
-    const CHANNELS_KEY = 'umc:disabled-providers:v1'
     function readStoredChannels() {
       try {
         const raw = localStorage.getItem(CHANNELS_KEY)
@@ -522,6 +544,38 @@ window.__ModuleLoader__.load({
       try { window.dispatchEvent(new CustomEvent('umc:channels-changed', { detail: list })) } catch { /* ignore */ }
       return list
     }
+    function readStoredPrefs() {
+      try {
+        const raw = localStorage.getItem(PREFS_KEY)
+        if (raw === null) return undefined
+        const value = JSON.parse(raw)
+        return value && typeof value === 'object' && !Array.isArray(value) ? clonePrefs(value) : undefined
+      } catch {
+        return undefined
+      }
+    }
+    function writeStoredPrefs(value) {
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify({
+          hidden: asArray(value.hidden),
+          modelOrder: asArray(value.modelOrder),
+          providerOrder: asArray(value.providerOrder),
+        }))
+      } catch { /* private mode: session-only */ }
+    }
+    function readStoredSynced() {
+      try {
+        const raw = localStorage.getItem(SYNCED_KEY)
+        if (raw === null) return undefined
+        const value = JSON.parse(raw)
+        return value && typeof value === 'object' && !Array.isArray(value) ? clonePrefs(value) : undefined
+      } catch {
+        return undefined
+      }
+    }
+    function writeStoredSynced(value) {
+      try { localStorage.setItem(SYNCED_KEY, JSON.stringify(clonePrefs(value))) } catch { /* ignore */ }
+    }
     function setPrefs(value) {
       const fromStore = asArray(value && value.disabledProviders)
       // localStorage wins whenever it holds an entry — including an empty list,
@@ -534,14 +588,71 @@ window.__ModuleLoader__.load({
       } catch {
         disabled = fromStore
       }
-      prefs = {
+      const next = {
         hidden: asArray(value && value.hidden),
         modelOrder: asArray(value && value.modelOrder),
         providerOrder: asArray(value && value.providerOrder),
         disabledProviders: disabled,
       }
+      if (samePrefs(prefs, next)) return false
+      prefs = next
       for (const l of prefsListeners) l()
+      return true
     }
+    function notifySync() { for (const l of syncListeners) l() }
+    function subscribeSync(l) { syncListeners.add(l); return () => syncListeners.delete(l) }
+    function isDirty() { return !samePrefs(prefs, syncedPrefs) }
+    function persistLocally(value) {
+      const next = clonePrefs(value)
+      if (!sameArray(prefs.disabledProviders, next.disabledProviders)) writeStoredChannels(next.disabledProviders)
+      writeStoredPrefs(next)
+      setPrefs(next)
+      notifySync()
+      return prefs
+    }
+    function initPrefs(hostValue) {
+      const stored = readStoredPrefs()
+      if (stored === undefined) {
+        // One-time migration of an existing profile's Host config into localStorage.
+        const base = clonePrefs(hostValue || DEFAULT_PREFS)
+        syncedPrefs = base
+        persistLocally(base)
+        writeStoredSynced(base)
+      } else {
+        setPrefs(stored)
+        // Remember what was last synced so a reload still shows the unsynced hint.
+        syncedPrefs = readStoredSynced() || clonePrefs(prefs)
+      }
+    }
+    async function saveToHost() {
+      if (!hostForm) return { ok: false, error: 'configForms unavailable' }
+      const target = clonePrefs(prefs)
+      const ops = []
+      for (const field of FIELDS) {
+        if (!sameArray(syncedPrefs[field], target[field])) ops.push({ op: 'set', path: [field], value: target[field] })
+      }
+      if (ops.length === 0) return { ok: true, saved: 0, dirty: false }
+      try {
+        const ok = await hostForm.mutate(ops)
+        if (ok === false) throw new Error('rejected')
+        const merged = clonePrefs(syncedPrefs)
+        for (const op of ops) merged[op.path[0]] = op.value.slice()
+        syncedPrefs = merged
+        writeStoredSynced(merged)
+        notifySync()
+        return { ok: true, saved: ops.length, dirty: isDirty() }
+      } catch (e) {
+        return { ok: false, error: e && e.message || String(e) }
+      }
+    }
+    try {
+      window.addEventListener('storage', (e) => {
+        if (!e || (e.key !== PREFS_KEY && e.key !== CHANNELS_KEY && e.key !== SYNCED_KEY)) return
+        setPrefs(readStoredPrefs() || clonePrefs(DEFAULT_PREFS))
+        syncedPrefs = readStoredSynced() || syncedPrefs
+        notifySync()
+      })
+    } catch { /* ignore */ }
     function subscribePrefs(l) { prefsListeners.add(l); return () => prefsListeners.delete(l) }
     function getPrefs() { return prefs }
 
@@ -693,6 +804,10 @@ window.__ModuleLoader__.load({
       .umc-set-btn{border:0.5px solid var(--dsw-alias-border-l3,#4a4a55);border-radius:var(--dsw-radius-sm,6px);
         padding:5px 11px;background:transparent;color:var(--dsw-alias-label-primary,#e8e8ea);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
       .umc-set-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16))}
+      .umc-set-btn:disabled{opacity:.45;cursor:default}
+      .umc-set-btn.primary{background:var(--dsw-alias-brand-primary,#4f8cff);border-color:transparent;color:#fff}
+      .umc-set-btn.primary:hover:not(:disabled){filter:brightness(1.08);background:var(--dsw-alias-brand-primary,#4f8cff)}
+      .umc-set-btn.primary:disabled{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16));color:var(--dsw-alias-label-tertiary,#6e6e78)}
       .umc-set-search{flex:1 1 200px;max-width:320px;height:30px;box-sizing:border-box;
         border:0.5px solid var(--dsw-alias-border-l4,#55555f);border-radius:var(--dsw-radius-md,8px);
         padding:0 10px;outline:none;background:var(--dsw-alias-bg-l1,rgba(0,0,0,.2));color:var(--dsw-alias-label-primary,#e8e8ea);font:inherit;font-size:12px}
@@ -965,86 +1080,74 @@ window.__ModuleLoader__.load({
     }
 
     function ModelCenterSettingsPage(props) {
-      const { t, readPrefs, writePrefs, subscribePrefs } = props
+      const { t } = props
       const store = useSyncExternalStore(subscribe, getSnapshot)
       const hStore = useSyncExternalStore(subscribeHealth, getHealth)
       const [groups, setGroups] = useState(undefined)
       const [query, setQuery] = useState('')
       const [msg, setMsg] = useState(null)
       const [busySave, setBusySave] = useState(false)
+      const [dirty, setDirty] = useState(isDirty)
       const [probing, setProbing] = useState(null)
       const [probeNote, setProbeNote] = useState(null)
-      const prefsRef = React.useRef({ hidden: [], modelOrder: [], providerOrder: [], disabledProviders: [] })
+      const prefsRef = React.useRef(clonePrefs(getPrefs()))
+      const suppressRebuild = React.useRef(false)
 
       useEffect(() => { ensureStyles() }, [])
 
       const rebuild = useCallback(() => {
-        const p = readPrefs()
+        if (suppressRebuild.current) return
+        const p = getPrefs()
         prefsRef.current = p
         setGroups(buildEditorGroups(store.providers, p))
-      }, [readPrefs])
+      }, [store.providers])
 
       useEffect(() => {
         void ensureData(false)
         void ensureHealth(false)
         const unsubPrefs = subscribePrefs(rebuild)
-        return () => { unsubPrefs() }
+        const unsubSync = subscribeSync(() => setDirty(isDirty()))
+        return () => { unsubPrefs(); unsubSync() }
       }, [rebuild])
 
       // Rebuild the editor whenever the underlying model data changes.
       useEffect(() => { rebuild() }, [store.providers, rebuild])
 
-      const persist = useCallback(async (next, options) => {
-        const keepOnFailure = options && options.keepOnFailure === true
+      /** Instant local apply: no RPC, no Host config write, no waiting. */
+      const applyGroups = (next) => {
         const prefs = serializeGroups(next, prefsRef.current.hidden)
+        prefsRef.current = prefs
+        suppressRebuild.current = true
+        try { persistLocally(prefs) } finally { suppressRebuild.current = false }
+        setGroups(next)
+      }
+      const doSave = async () => {
         setBusySave(true)
         try {
-          const ok = await writePrefs(prefs)
-          if (ok === false) throw new Error('rejected')
-          prefsRef.current = prefs
-          setGroups(cloneGroups(next))
-          setMsg({ kind: 'ok', text: t('saved') })
+          const res = await saveToHost()
+          if (!res.ok) throw new Error(res.error)
+          setMsg({ kind: 'ok', text: res.saved ? t('savedHost') : t('saved') })
         } catch (e) {
-          if (keepOnFailure) {
-            // Channel switches already took effect through localStorage; the
-            // config store is only a mirror here, so a rejected write must not
-            // undo what the user just did.
-            prefsRef.current = { ...prefsRef.current, disabledProviders: prefs.disabledProviders }
-            setGroups(cloneGroups(next))
-            setMsg({ kind: 'ok', text: t('savedLocalOnly') })
-            return
-          }
-          // Roll back to the saved state on failure.
-          setGroups(buildEditorGroups(store.providers, prefsRef.current))
-          setMsg({ kind: 'err', text: t('saveFailed') + ' ' + (e && e.message || e) })
+          setMsg({ kind: 'err', text: t('saveFailed') + ' ' + (e && e.message || e) + ' · ' + t('savedLocalOnly') })
         } finally {
           setBusySave(false)
         }
-      }, [writePrefs, t, store.providers])
+      }
 
       const toggle = (gi, mi) => {
         const next = cloneGroups(groups)
         next[gi].models[mi].visible = !next[gi].models[mi].visible
-        persist(next)
+        applyGroups(next)
       }
       const setAll = (visible) => {
         const next = cloneGroups(groups)
         for (const g of next) for (const m of g.models) m.visible = visible
-        persist(next)
+        applyGroups(next)
       }
       const toggleProvider = (gi) => {
         const next = cloneGroups(groups)
         next[gi].enabled = next[gi].enabled === false
-        // Apply locally first and unconditionally: the switch is a display
-        // preference, so it must take effect even when the Host config row
-        // cannot accept the field (an older profile, or a read-only store).
-        const disabled = next.filter(g => g.enabled === false).map(g => g.id)
-        writeStoredChannels(disabled)
-        setPrefs({ ...getPrefs(), disabledProviders: disabled })
-        setGroups(next)
-        prefsRef.current = { ...prefsRef.current, disabledProviders: disabled }
-        // Then try to persist through the config store; failure is not fatal.
-        void persist(next, { keepOnFailure: true })
+        applyGroups(next)
       }
       const runProbe = async (g) => {
         if (g.id !== 'doubao' && g.id !== 'loomy') return
@@ -1067,14 +1170,14 @@ window.__ModuleLoader__.load({
         const target = gi + dir
         if (target < 0 || target >= next.length) return
         const tmp = next[gi]; next[gi] = next[target]; next[target] = tmp
-        persist(next)
+        applyGroups(next)
       }
       const moveModel = (gi, mi, dir) => {
         const next = cloneGroups(groups)
         const arr = next[gi].models, target = mi + dir
         if (target < 0 || target >= arr.length) return
         const tmp = arr[mi]; arr[mi] = arr[target]; arr[target] = tmp
-        persist(next)
+        applyGroups(next)
       }
 
       if (store.loading || groups === undefined) {
@@ -1095,11 +1198,18 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'umc-set-btn', onClick: () => setAll(true) }, t('showAll')),
           h('button', { type: 'button', className: 'umc-set-btn', onClick: () => setAll(false) }, t('hideAll')),
           h('button', { type: 'button', className: 'umc-set-btn', onClick: () => { void Promise.all([ensureData(true), ensureHealth(true)]).then(() => setMsg({ kind: 'ok', text: t('refreshed') })) } }, t('refreshAll')),
+          h('button', {
+            type: 'button', className: 'umc-set-btn primary',
+            disabled: !dirty || busySave,
+            title: t('saveToHostHint'),
+            onClick: () => void doSave(),
+          }, busySave ? t('saving') : t('saveToHost')),
         ),
         msg ? h('p', { className: 'umc-set-msg' + (msg.kind === 'err' ? ' err' : '') }, msg.text) : null,
         probeNote ? h('p', { className: 'umc-set-msg' }, probeNote) : null,
         h('p', { className: 'umc-set-msg' },
-          t('hiddenCount', { count: String(hiddenCount) }) + (busySave ? ' · ' + t('saving') : '')),
+          t('hiddenCount', { count: String(hiddenCount) })
+            + (busySave ? ' · ' + t('saving') : dirty ? ' · ' + t('unsavedHint') : '')),
         visibleCount === 0 && groups.length === 0
           ? h('p', { className: 'umc-set-intro' }, t('noModels'))
           : h(React.Fragment, null,
@@ -1543,18 +1653,19 @@ window.__ModuleLoader__.load({
           console.error('[unified-model-center] locale unavailable, using built-in zh:', e)
         }
 
-        // Own preferences from our config form; subscribe so the popup and the
-        // settings page both follow live edits.
+        // Own preferences live in localStorage so clicks never wait on the
+        // Host config write. The config form is a one-time migration source
+        // and an explicit save target via "保存到配置", never a live override.
         try {
-          const form = ctx.configForms.get(SETTINGS_NS)
-          const read = () => {
-            const v = (form.getSnapshot().value) || {}
-            setPrefs({ hidden: v.hidden, modelOrder: v.modelOrder, providerOrder: v.providerOrder })
-          }
-          read()
-          ctx.effect(() => form.subscribe(read), 'unified-model-center: prefs subscribe')
+          hostForm = ctx.configForms.get(SETTINGS_NS)
+          const hostValue = () => clonePrefs(hostForm.getSnapshot().value || {})
+          initPrefs(hostValue())
+          ctx.effect(() => hostForm.subscribe(() => {
+            if (readStoredPrefs() === undefined) initPrefs(hostValue())
+          }), 'unified-model-center: prefs migration')
         } catch (e) {
           console.error('[unified-model-center] configForms unavailable:', e)
+          initPrefs(undefined)
         }
 
         try {
@@ -1572,19 +1683,7 @@ window.__ModuleLoader__.load({
 
         // Settings page under the gear menu (bottom-left), with a nav icon.
         try {
-          const form = ctx.configForms.get(SETTINGS_NS)
-          const readPrefs = () => {
-            const v = (form.getSnapshot().value) || {}
-            return { hidden: asArray(v.hidden), modelOrder: asArray(v.modelOrder), providerOrder: asArray(v.providerOrder), disabledProviders: asArray(v.disabledProviders) }
-          }
-          const writePrefs = (p) => form.mutate([
-            { op: 'set', path: ['hidden'], value: p.hidden },
-            { op: 'set', path: ['modelOrder'], value: p.modelOrder },
-            { op: 'set', path: ['providerOrder'], value: p.providerOrder },
-            { op: 'set', path: ['disabledProviders'], value: p.disabledProviders },
-          ])
-          const subscribe = (listener) => form.subscribe(listener)
-          const injected = () => ({ t, readPrefs, writePrefs, subscribePrefs: subscribe })
+          const injected = () => ({ t })
           ctx.effect(() => ctx.configForms.whileServed([SETTINGS_NS], () => {
             console.info('[unified-model-center] settings namespace served, registering page')
             return ctx.slots.inject('settings.section', () => {
