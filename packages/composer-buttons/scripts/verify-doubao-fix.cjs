@@ -49,7 +49,7 @@ async function main() {
   const patchText = fs.readFileSync(path.join(PKG, 'cordis.patch.yml'), 'utf8')
   const indexText = fs.readFileSync(ENTRY, 'utf8')
 
-  check('package version 0.3.1', () => assert.equal(pkg.version, '0.3.1'))
+  check('package version 0.3.2', () => assert.equal(pkg.version, '0.3.2'))
   check('files includes scripts/*.ps1', () => assert.ok(pkg.files.includes('scripts/*.ps1')))
   check('bundled script exists', () => assert.ok(fs.statSync(SCRIPT).size > 4000))
   check('script log path uses $PSScriptRoot', () => {
@@ -77,7 +77,7 @@ async function main() {
   })
   check('index spawns powershell.exe, never pwsh', () => {
     assert.ok(indexText.includes("spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'"))
-    assert.ok(indexText.includes("& powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '"))
+    assert.ok(indexText.includes("'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '"))
     assert.ok(!indexText.includes('pwsh'))
   })
 
@@ -221,12 +221,14 @@ async function main() {
     const fixBody = indexText.slice(indexText.indexOf('async function launchDoubaoFix'))
     assert.ok(fixBody.includes('writeWmiEscape('))
     assert.ok(!fixBody.includes('launchHelper(wrapper)'))
+    // No nested powershell.exe: that would allocate a visible console window and
+    // DSH relaunched from it would inherit the console's process group.
+    assert.ok(!fixBody.includes('powershell.exe'))
     assert.ok(indexText.includes('return writeWmiEscape(stage2Body, { exePath })'))
   })
   await checkAsync('WMI stage1 hands off to WmiPrvSE and stage2 runs -AutoRestart', async () => {
     const f1 = await mod.writeWmiEscape([
-      "& powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '" + SCRIPT + "' -AutoRestart",
-      'exit $LASTEXITCODE',
+      "& '" + SCRIPT + "' -AutoRestart",
     ], { label: 'fix-' })
     const stage1 = fs.readFileSync(f1, 'utf8')
     const stage2 = fs.readFileSync(path.join(path.dirname(f1), 'restart-kill.ps1'), 'utf8')
@@ -234,6 +236,7 @@ async function main() {
     assert.ok(stage1.includes("'fix-s1-wmi-ok'"))
     assert.ok(stage2.includes("'fix-s2-start'"))
     assert.ok(stage2.includes('-AutoRestart'))
+    assert.ok(!stage2.includes('powershell.exe'))
     fs.rmSync(path.dirname(f1), { recursive: true, force: true })
   })
 

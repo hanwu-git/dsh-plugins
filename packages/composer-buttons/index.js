@@ -506,12 +506,15 @@ export function runDoubaoCheck(script = DOUBAO_SCRIPT, timeoutMs = DOUBAO_CHECK_
  * Launch `-AutoRestart` through the SAME two-stage WMI escape as the restart
  * button. The fix script kills DSH's main process; a single-stage helper would
  * be killed with the DSH Windows Job before it could relaunch DSH.
+ * Stage 2 invokes the script directly (no nested powershell.exe): a nested
+ * console allocates a visible Windows Terminal window, and DSH relaunched from
+ * inside that console inherits its process group — closing the window then
+ * kills DSH too.
  */
 async function launchDoubaoFix(script = DOUBAO_SCRIPT) {
   const f1 = await writeWmiEscape([
     "$ErrorActionPreference = 'Continue'",
-    "& powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '" + script + "' -AutoRestart",
-    'exit $LASTEXITCODE',
+    "& '" + script + "' -AutoRestart",
   ], { label: 'fix-' })
   return launchHelper(f1)
 }

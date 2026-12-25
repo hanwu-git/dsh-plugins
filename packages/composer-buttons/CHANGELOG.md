@@ -1,5 +1,10 @@
 # 输入框按钮组 更新日志
 
+## 0.3.2 (2026-12-26) — 修复按钮不再残留可见控制台窗口
+- **问题**：0.3.1 的「修复」在隐藏 WMI stage 2 里又嵌套启动了一个 `powershell.exe -File doubao-dock-unstuck.ps1 -AutoRestart`，这层分配了可见的 Windows Terminal 控制台；脚本内 `Start-Process $DshExe` 从该控制台拉起 DSH，导致新 DSH 继承其控制台/进程组，关闭黑窗口会连带关闭 DSH。
+- **修复**：stage 2 直接 `& '<script>' -AutoRestart`（去掉嵌套 `powershell.exe`），与「重启」按钮同构：只有一层隐藏的 WMI stage 2，无可见窗口，DSH 不再挂在可关闭的控制台下。
+- 验证：`verify-doubao-fix.cjs` 新增「fix 链路无嵌套 powershell.exe / stage2 无 powershell.exe」断言，31/31 通过；`verify-buttons` 40/40、`release-check` 31/31 通过。
+
 ## 0.3.1 (2026-12-25) — 修复按钮的 DSH 重启复用重启按钮的两阶段 WMI 逃逸
 - **根因**：「修复」(`POST /composer-buttons/doubao-fix`) 原来只用单阶段 `cmd.exe → powershell.exe` 调 `doubao-dock-unstuck.ps1 -AutoRestart`；脚本杀掉 DSH 主进程时，Windows Job 级联终止仍在 Job 内的助手，导致 state.json 清了但 DSH 没能重新拉起。「重启」按钮之所以好用，是因为它先把 stage 2 交给 WMI (`Win32_Process.Create`)，由 `WmiPrvSE.exe`（系统服务）在 DSH Job 之外执行。
 - **修复**：抽出 `writeWmiEscape(stage2Body, { label, exePath })`，重启按钮与修复按钮共用同一套两阶段 WMI 逃逸；修复的 stage 2 在 Job 外执行 `-AutoRestart`，并在 `composer-buttons-phases.txt` 写 `fix-s1-*`/`fix-s2-*` 诊断标记。
