@@ -21,10 +21,10 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mn-verify-'));
 process.env.DSH_HOME = scratch;
 console.log('DSH_HOME=' + scratch);
 
-const PLUGIN = 'file:///D:/obj/DHSws/dsh-memory-nodes/index.js';
-const plugin = await import(PLUGIN);
-const store = await import('file:///D:/obj/DHSws/dsh-memory-nodes/src/store.js');
-const compile = await import('file:///D:/obj/DHSws/dsh-memory-nodes/src/compile.js');
+const HERE = new URL('./', import.meta.url).href;
+const plugin = await import(new URL('./index.js', HERE).href);
+const store = await import(new URL('./src/store.js', HERE).href);
+const compile = await import(new URL('./src/compile.js', HERE).href);
 const { createMemoryService } = plugin;
 const WORKSPACE = path.join(scratch, 'ws-demo'); // fake workspace path
 
@@ -99,6 +99,22 @@ const textChunks = (text) => [
   check('C7 truncation marker present', injected.includes('…[已截断]'));
   const empty = compile.buildInjectText(null, 8192);
   check('C8 empty compiled → placeholder text', empty.includes('暂无编译内容'));
+  const falsePositive = '## 概览\n新建 skill `doubao-task-orchestrator` 固化编排。\n' + SECTIONS_SLICE();
+  check('C9 sk-orchestrator not flagged as credential', compile.validateCompiled(falsePositive, 4096).ok === true
+    && !compile.sanitizeCompiled(falsePositive).includes('[REDACTED]'));
+  const realSecret = compile.sanitizeCompiled(FIVE('key sk-abcdefghijklmnop123456'));
+  check('C10 real sk-key is redacted', realSecret.includes('[REDACTED]') && !realSecret.includes('sk-abcdefghijklmnop'));
+  const oversized = FIVE('项目事实条目。'.repeat(30));
+  const compacted = compile.compactCompiled(oversized, 4096);
+  check('C11 compact keeps five sections within budget',
+    Buffer.byteLength(compacted, 'utf8') <= 4096 && compile.validateCompiled(compacted, 4096).ok === true,
+    String(Buffer.byteLength(compacted, 'utf8')));
+  check('C12 compact handles freeform text', compile.compactCompiled('自由条目\n' + '长句'.repeat(3000), 512).startsWith('自由条目'));
+}
+
+function SECTIONS_SLICE() {
+  return ['关键事实', '偏好与约定', '进行中事项', '历史坑']
+    .map(s => `## ${s}\n内容。`).join('\n');
 }
 
 // ---------- 3. service: registration shape ----------
@@ -113,6 +129,7 @@ let service, captured, llmOutput = [];
   check('R1c context orders 300/305', captured.contexts.map(c => c.order).join(',') === '300,305');
   check('R1d interpolate false', captured.contexts.every(c => c.interpolate === false));
   eq('R2 two tools registered', captured.tools.length, 2);
+  check('R2c default inject budget is 4096', service.config.compiledInjectBytes === 4096, String(service.config.compiledInjectBytes));
   eq('R2b tool names', captured.tools.map(t => t.name), ['memory_write', 'memory_read']);
   eq('R3 one session/event listener', captured.listeners.filter(l => l.event === 'session/event').length, 1);
 }
@@ -132,6 +149,7 @@ let service, captured, llmOutput = [];
   };
   const nodesResult = await call({ action: 'nodes' });
   check('R5 nodes action ok', nodesResult.ok === true && Array.isArray(nodesResult.value.nodes) && nodesResult.value.nodes.length >= 1, JSON.stringify(nodesResult.value?.nodes?.length));
+  check('R5c nodes include budget and full compiled', nodesResult.value.budget === 4096 && 'compiled' in nodesResult.value.nodes[0]);
   check('R5b platform node present with summary shape', nodesResult.value.nodes.some(n => n.node === 'platform' && typeof n.rawCount === 'number'));
   const badResult = await call({ action: 'bogus' });
   check('R6 unknown action rejected', badResult.ok === false && /unknown action/.test(badResult.error.message));
@@ -169,6 +187,40 @@ let service, captured, llmOutput = [];
   check('T5 write render mentions platform', /平台级/.test(rendered[0].text));
 }
 
+// ---------- 5b. manual editing / raw CRUD / project deletion RPC ----------
+{
+  const route = captured.routes[0];
+  const call = async (payload) => {
+    const request = new Request('http://local/api/dsh-memory-nodes/rpc', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'client-request', rpcId: 'r3', method: 'dsh-memory-nodes/rpc', payload }),
+    });
+    return (await (await route.fetch(request)).json()).result;
+  };
+  const save = await call({ action: 'saveCompiled', node: 'platform', markdown: FIVE('手工精简后的平台记忆。') });
+  check('M1 saveCompiled ok', save.ok === true && save.value.meta.updatedBy === 'manual', JSON.stringify(save.error));
+  check('M2 saved compiled on disk', store.readCompiledSync(store.PLATFORM, null).includes('手工精简后的平台记忆'));
+  const add = await call({ action: 'addRaw', node: 'platform', kind: 'fact', text: '手工新增一条记录' });
+  check('M3 addRaw ok', add.ok === true && add.value.record.seq > 0, JSON.stringify(add.value));
+  const seq = add.value.record.seq;
+  const list = await call({ action: 'raw', node: 'platform' });
+  check('M4 raw lists added record', list.ok === true && list.value.records.some(r => r.seq === seq));
+  const del = await call({ action: 'deleteRaw', node: 'platform', seq });
+  check('M5 deleteRaw ok', del.ok === true && del.value.deleted === true);
+  const list2 = await call({ action: 'raw', node: 'platform' });
+  check('M6 deleted raw gone', !list2.value.records.some(r => r.seq === seq));
+  const badNode = await call({ action: 'saveCompiled', node: 'bogus', markdown: 'x' });
+  check('M7 invalid node rejected', badNode.ok === false && /unknown node/.test(badNode.error.message));
+  const DEAD_WS = path.join(scratch, 'ws-obsolete');
+  store.rememberWorkspaceSync(DEAD_WS);
+  await store.appendRaw(store.PROJECT, DEAD_WS, { kind: 'fact', text: '待删除项目记录' });
+  const delProj = await call({ action: 'deleteProject', workspacePath: DEAD_WS });
+  check('M8 deleteProject removes dir and index', delProj.ok === true && delProj.value.removedFromIndex === true
+    && !fs.existsSync(path.join(store.memoryRoot(), 'projects', delProj.value.id)));
+  const nodesAfter = await call({ action: 'nodes' });
+  check('M9 deleted project absent from nodes', !nodesAfter.value.nodes.some(n => n.workspacePath === path.resolve(DEAD_WS)));
+}
+
 // ---------- 6. compile: route missing → explicit error; route capture; success ----------
 {
   let threw = null;
@@ -188,6 +240,13 @@ let service, captured, llmOutput = [];
   const injected = platformCtx.text();
   check('L6 inject text has wrapper + compiled', injected.includes('<memory-nodes>') && injected.includes('## 概览'));
   eq('L7 cached inject identical', platformCtx.text(), injected);
+  llmOutput.push(FIVE('精简后的平台事实。'));
+  let compactRes = null;
+  let compactErr = null;
+  try { compactRes = await service.compileNode(store.PLATFORM, null, { by: 'manual', force: true }); }
+  catch (e) { compactErr = e; }
+  check('L8 force compact compile with no new raw succeeds', compactRes.ok === true
+    && store.readCompiledSync(store.PLATFORM, null).includes('精简后的平台事实'), compactErr?.message);
 }
 
 // ---------- 7. compile failures preserve prior layer ----------

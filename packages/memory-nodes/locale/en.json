@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Memory nodes",
-    "description": "Platform and project level long-term memory. Injects two compiled memory nodes into every session, gives the model memory write/read tools, and re-compiles raw notes into structured memory on demand from the plugin details page.",
+    "description": "Platform and project level long-term memory. Injects two compact compiled nodes into every session, with manual editing, raw record CRUD, compact re-compilation, and whole-project deletion.",
     "detail": "docs/DETAIL.md"
   }
 }

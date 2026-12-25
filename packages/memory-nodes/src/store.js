@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const DEFAULT_LIMITS = Object.freeze({
-  compiledInjectBytes: 8192,   // design §4.4: per-node injection budget
+  compiledInjectBytes: 4096,   // per-node injection/compile budget (slim default)
   rawMaxBytes: 524288,         // 512 KB rolling trim threshold
   rawMaxLines: 2000,
   historyKeep: 3,
@@ -157,6 +157,51 @@ export async function readRawSince(node, workspacePath, sinceSeq) {
   return lines.filter(r => r.seq > (sinceSeq ?? 0));
 }
 
+/** Full raw list for manual inspection/editing in the settings page. */
+export async function listRawRecords(node, workspacePath) {
+  const { lines } = await readRawLines(path.join(nodeDir(node, workspacePath), 'raw.jsonl'));
+  return lines;
+}
+
+/** Delete one raw record by seq and keep the compiled watermark coherent. */
+export async function deleteRawRecord(node, workspacePath, seq) {
+  const dir = nodeDir(node, workspacePath);
+  const rawPath = path.join(dir, 'raw.jsonl');
+  const { lines } = await readRawLines(rawPath);
+  const kept = lines.filter(r => r.seq !== seq);
+  if (kept.length === lines.length) return false;
+  await atomicReplace(rawPath, kept.map(r => JSON.stringify(r)).join('\n') + (kept.length ? '\n' : ''));
+  const meta = await readMeta(node, workspacePath);
+  if (meta) {
+    const maxSeq = kept.length ? kept[kept.length - 1].seq : 0;
+    const watermark = Math.min(meta.compiledThrough ?? 0, maxSeq);
+    await atomicWriteJson(path.join(dir, META_FILE), {
+      ...meta,
+      compiledThrough: watermark,
+      rawCount: kept.length,
+    });
+  }
+  return true;
+}
+
+/** Remove a workspace from index.json and delete its entire project memory directory. */
+export async function deleteProjectWorkspace(workspacePath) {
+  const abs = path.resolve(workspacePath);
+  const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
+  const id = workspaceIdFor(abs);
+  const indexFile = indexPath();
+  let index = { version: 1, workspaces: [] };
+  try { index = JSON.parse(await fsp.readFile(indexFile, 'utf8')); } catch { /* absent */ }
+  const before = (index.workspaces ?? []).length;
+  index.workspaces = (index.workspaces ?? []).filter(w => w.id !== id && w.pathKey !== key);
+  if (index.workspaces.length !== before) {
+    await fsp.mkdir(path.dirname(indexFile), { recursive: true });
+    await atomicWriteJson(indexFile, index);
+  }
+  await fsp.rm(path.join(memoryRoot(), 'projects', id), { recursive: true, force: true });
+  return { id, removedFromIndex: before !== index.workspaces.length };
+}
+
 /* ---------- compiled layer + meta ---------- */
 
 const META_FILE = 'meta.json';
@@ -228,6 +273,7 @@ export async function summarizeNode(node, workspacePath) {
     node,
     workspacePath: node === PROJECT && workspacePath ? path.resolve(workspacePath) : null,
     compiledBytes: compiled === null ? 0 : Buffer.byteLength(compiled, 'utf8'),
+    compiled,
     compiledPreview: compiled === null ? null : compiled.split('\n').slice(0, 40).join('\n'),
     rawCount: lines.length,
     uncompiledCount: lines.filter(r => r.seq > (meta?.compiledThrough ?? 0)).length,
@@ -238,15 +284,21 @@ export async function summarizeNode(node, workspacePath) {
 
 /* ---------- secret hygiene (design §9.2) ---------- */
 
+// Left boundary prevents code identifiers such as `doubao-task-orchestrator`
+// (contains "sk-orchestrator") from being mistaken for API keys.
 const SECRET_PATTERNS = [
-  [/sk-[A-Za-z0-9_-]{16,}/g, '[REDACTED]'],
-  [/ghp_[A-Za-z0-9]{20,}/g, '[REDACTED]'],
-  [/github_pat_[A-Za-z0-9_]{20,}/g, '[REDACTED]'],
-  [/AKIA[0-9A-Z]{16}/g, '[REDACTED]'],
-  [/xox[baprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED]'],
+  [/(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}/g, '[REDACTED]'],
+  [/(?<![A-Za-z0-9_-])ghp_[A-Za-z0-9]{20,}/g, '[REDACTED]'],
+  [/(?<![A-Za-z0-9_-])github_pat_[A-Za-z0-9_]{20,}/g, '[REDACTED]'],
+  [/(?<![A-Za-z0-9_-])AKIA[0-9A-Z]{16}/g, '[REDACTED]'],
+  [/(?<![A-Za-z0-9_-])xox[baprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED]'],
   [/Bearer\s+[A-Za-z0-9._-]{16,}/gi, 'Bearer [REDACTED]'],
   [/(api[-_]?key|token|secret|password|口令|密码|密钥)["'\s:=]+[A-Za-z0-9._-]{12,}/gi, '$1=[REDACTED]'],
 ];
+
+/** Patterns used by the compiler validator (same boundary, high-confidence tokens). */
+export const SECRET_DETECTION = SECRET_PATTERNS.slice(0, 5)
+  .map(([re]) => new RegExp(re.source, re.flags.replace('g', '')));
 
 /** Mask credential-looking strings before they enter raw or compiled layers. */
 export function maskSecrets(text) {

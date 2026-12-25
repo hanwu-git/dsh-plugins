@@ -21,8 +21,9 @@ import {
   PLATFORM, PROJECT, DEFAULT_LIMITS,
   appendRaw, readRawSince, readMeta, writeCompiled, recordCompileError,
   summarizeNode, maskSecrets, rememberWorkspaceSync, readCompiledSync, nodeDir, listWorkspaces,
+  listRawRecords, deleteRawRecord, deleteProjectWorkspace,
 } from './src/store.js';
-import { buildCompilePrompt, validateCompiled, sanitizeCompiled, buildInjectText } from './src/compile.js';
+import { buildCompilePrompt, validateCompiled, validateManual, sanitizeCompiled, compactCompiled, buildInjectText } from './src/compile.js';
 
 export const name = 'memory-nodes';
 
@@ -53,7 +54,7 @@ function normalizeConfig(raw) {
     autoCompile: bool(c.autoCompile, true),
     autoCompileRawDelta: num(c.autoCompileRawDelta, 20, 1),
     autoCompileIntervalHours: num(c.autoCompileIntervalHours, 24, 0.1),
-    compiledInjectBytes: num(c.compiledInjectBytes, 8192, 1024, 65536),
+    compiledInjectBytes: num(c.compiledInjectBytes, 4096, 1024, 65536),
     rawMaxBytes: num(c.rawMaxBytes, DEFAULT_LIMITS.rawMaxBytes, 4096),
     rawMaxLines: num(c.rawMaxLines, DEFAULT_LIMITS.rawMaxLines, 10),
     compileMaxOutputTokens: num(c.compileMaxOutputTokens, 4096, 256, 32768),
@@ -130,7 +131,7 @@ export function createMemoryService(ctx, rawConfig) {
 
   /* ---------- compile engine (design §7) ---------- */
 
-  async function compileNode(node, workspacePath, { by = 'manual', signal } = {}) {
+  async function compileNode(node, workspacePath, { by = 'manual', signal, force = false } = {}) {
     const key = node === PROJECT ? `project:${workspacePath}` : 'platform';
     if (compiling.has(key)) throw new Error('该记忆节点编译正在进行中');
     compiling.add(key);
@@ -141,7 +142,6 @@ export function createMemoryService(ctx, rawConfig) {
       const meta = await readMeta(node, workspacePath);
       const since = meta?.compiledThrough ?? 0;
       const records = await readRawSince(node, workspacePath, since);
-      if (records.length === 0) return { ok: false, skipped: '没有新的原始记录' };
       const route = config.compileProvider && config.compileModel
         ? { provider: config.compileProvider, model: config.compileModel }
         : lastRoute;
@@ -149,11 +149,16 @@ export function createMemoryService(ctx, rawConfig) {
         throw new Error('未确定编译模型：请先进行一次正常会话请求，或在配置中设置 compileProvider 与 compileModel');
       }
       const priorCompiled = readCompiledSync(node, workspacePath);
+      if (!force && records.length === 0) return { ok: false, skipped: '没有新的原始记录' };
+      if (force && records.length === 0 && !priorCompiled?.trim()) {
+        return { ok: false, skipped: '没有可精简的编译内容' };
+      }
       const prompt = buildCompilePrompt({
         nodeLabel: nodeLabel(node, workspacePath),
         priorCompiled,
         records,
         budgetBytes: config.compiledInjectBytes,
+        force,
       });
       const options = {
         provider: route.provider,
@@ -165,15 +170,16 @@ export function createMemoryService(ctx, rawConfig) {
         signal: controller.signal,
       };
       const text = await runLlmText(ctx, options);
-      const markdown = sanitizeCompiled(text);
-      const verdict = validateCompiled(markdown);
+      const markdown = compactCompiled(text, config.compiledInjectBytes);
+      const verdict = validateCompiled(markdown, config.compiledInjectBytes);
       if (!verdict.ok) throw new Error(`编译输出结构不合格：${verdict.reason}`);
       const newMeta = await writeCompiled(node, workspacePath, markdown, {
         updatedBy: by,
         model: `${route.provider}/${route.model}`,
-        compiledThrough: records[records.length - 1].seq,
-        rawCount: records[records.length - 1].seq,
+        compiledThrough: records.length ? records[records.length - 1].seq : (meta?.compiledThrough ?? 0),
+        rawCount: records.length ? records[records.length - 1].seq : (meta?.rawCount ?? 0),
       }, { ...DEFAULT_LIMITS, rawMaxBytes: config.rawMaxBytes, rawMaxLines: config.rawMaxLines });
+      injectCache.delete(nodeDir(node, workspacePath));
       return { ok: true, meta: newMeta };
     } catch (error) {
       if (controller.signal.aborted) throw error;
@@ -247,13 +253,54 @@ export function createMemoryService(ctx, rawConfig) {
           }
           const action = message.payload?.action;
           try {
-            if (action === 'nodes') return reply({ ok: true, value: { nodes: await nodes() } });
+            if (action === 'nodes') {
+              return reply({ ok: true, value: { nodes: await nodes(), budget: config.compiledInjectBytes } });
+            }
+            if (action === 'raw') {
+              const { node, workspacePath } = targetOf(message.payload ?? {});
+              return reply({ ok: true, value: { records: await listRawRecords(node, workspacePath ?? null) } });
+            }
+            if (action === 'saveCompiled') {
+              const { node, workspacePath } = targetOf(message.payload ?? {});
+              const original = sanitizeCompiled(message.payload?.markdown);
+              const markdown = compactCompiled(original, config.compiledInjectBytes);
+              // Manual edits may be freeform; structural sections apply to LLM compiles.
+              const verdict = validateManual(markdown, config.compiledInjectBytes);
+              if (!verdict.ok) throw new Error(`编译层不合格：${verdict.reason}`);
+              const meta = await writeCompiled(node, workspacePath ?? null, sanitizeCompiled(markdown), {
+                updatedBy: 'manual', model: null,
+              }, { ...DEFAULT_LIMITS, rawMaxBytes: config.rawMaxBytes, rawMaxLines: config.rawMaxLines });
+              injectCache.delete(nodeDir(node, workspacePath ?? null));
+              return reply({ ok: true, value: { meta, bytes: Buffer.byteLength(markdown, 'utf8'), compacted: markdown !== original } });
+            }
+            if (action === 'addRaw') {
+              const { node, workspacePath } = targetOf(message.payload ?? {});
+              const record = await appendRaw(node, workspacePath ?? null, {
+                kind: message.payload?.kind,
+                text: maskSecrets(String(message.payload?.text ?? '')),
+              });
+              if (config.autoCompile) scheduleAuto();
+              return reply({ ok: true, value: { record } });
+            }
+            if (action === 'deleteRaw') {
+              const { node, workspacePath } = targetOf(message.payload ?? {});
+              const seq = Number(message.payload?.seq);
+              if (!Number.isInteger(seq) || seq <= 0) throw new Error('seq 无效');
+              const deleted = await deleteRawRecord(node, workspacePath ?? null, seq);
+              return reply({ ok: true, value: { deleted, seq } });
+            }
+            if (action === 'deleteProject') {
+              const workspacePath = message.payload?.workspacePath;
+              if (typeof workspacePath !== 'string' || !workspacePath.trim()) throw new Error('缺少 workspacePath');
+              const result = await deleteProjectWorkspace(workspacePath);
+              for (const dir of [...injectCache.keys()]) injectCache.delete(dir);
+              return reply({ ok: true, value: result });
+            }
             if (action === 'compile') {
-              const { node, workspacePath } = message.payload ?? {};
-              if (node !== PLATFORM && node !== PROJECT) {
-                return reply({ ok: false, error: { code: 'memory-nodes/bad-node', message: `unknown node: ${node}`, details: {} } });
-              }
-              const result = await compileNode(node, node === PROJECT ? workspacePath : null, { by: 'manual' });
+              const { node, workspacePath } = targetOf(message.payload ?? {});
+              const result = await compileNode(node, workspacePath ?? null, {
+                by: 'manual', force: message.payload?.force === true,
+              });
               return reply({ ok: true, value: result });
             }
             return reply({ ok: false, error: { code: 'memory-nodes/bad-action', message: `unknown action: ${action}`, details: {} } });
@@ -263,6 +310,17 @@ export function createMemoryService(ctx, rawConfig) {
         },
       }), 'dsh-memory-nodes: rpc route');
     });
+  }
+
+  /** Validate node + workspacePath pair for all RPC actions. */
+  function targetOf(payload) {
+    const node = payload?.node;
+    if (node !== PLATFORM && node !== PROJECT) throw new Error(`unknown node: ${node}`);
+    const workspacePath = node === PROJECT ? payload.workspacePath : null;
+    if (node === PROJECT && (typeof workspacePath !== 'string' || !workspacePath.trim())) {
+      throw new Error('项目级记忆需要 workspacePath');
+    }
+    return { node, workspacePath };
   }
 
   function register() {

@@ -3,7 +3,7 @@
  *
  * Mirrors the dsh-loomy-settings proven pattern: React + theme tokens only, one
  * first-class Settings section, data through ctx.connection.rpc.call to the
- * Host's /api/dsh-memory-nodes/rpc route (design v1.0 §8).
+ * Host's /api/dsh-memory-nodes/rpc route (design v1.0 §8, v1.2 manual editing).
  */
 window.__ModuleLoader__.load({
   id: 'dsh-memory-nodes',
@@ -14,14 +14,15 @@ window.__ModuleLoader__.load({
 
     const NS = 'settings.memoryNodes'
     const RPC_ENDPOINT = 'dsh-memory-nodes/rpc'
+    const KINDS = ['observe', 'decision', 'preference', 'fact', 'pitfall']
+    const KIND_LABEL = { observe: '观察', decision: '决策', preference: '偏好', fact: '事实', pitfall: '坑' }
 
     const zh = {
       nav: '记忆节点',
       title: '长期记忆节点',
-      intro: '平台级与项目级两个记忆节点的当前状态。编译层自动注入每个会话；原始记录由模型经 memory_write 沉淀，可在此手动触发二次编译。',
+      intro: '平台级与项目级两个记忆节点的当前状态。编译层自动注入每个会话；可手工编辑精简、增删原始记录，并可一键二次编译或按项目删除。',
       loading: '正在读取…',
       refresh: '刷新',
-      refreshing: '刷新中…',
       platformTitle: '平台级记忆节点',
       platformIntro: '跨项目通用事实：用户偏好、通用约定、稳定结论。',
       projectTitle: '项目级记忆节点',
@@ -32,28 +33,47 @@ window.__ModuleLoader__.load({
       compiledBytes: '编译层字节',
       rawCount: '原始记录',
       uncompiled: '待编译',
-      lastCompiled: '最近编译：{time}',
-      compiledByManual: '手动',
+      lastCompiled: '最近更新：{time}',
+      compiledByManual: '手工/手动',
       compiledByAuto: '自动',
       compiledModel: '模型：{model}',
       neverCompiled: '尚未编译 —— 写入原始记录后可触发首次编译。',
-      previewTitle: '编译层预览（前 40 行）',
-      previewEmpty: '暂无编译内容。',
       compile: '立即编译',
+      compileConcise: '精简编译',
       compiling: '编译中…',
       compileDone: '编译完成。',
       compileSkipped: '没有新的原始记录，跳过编译。',
-      compileFailed: '编译失败：{message}',
+      compileFailed: '操作失败：{message}',
       loadFailed: '读取失败：{message}',
       unknownMeta: '未知',
+      editorTitle: '编译层（可直接编辑）',
+      editorHint: '删除过期条目或手工补充；保存时自动脱敏并控制在预算内。',
+      save: '保存编辑',
+      saved: '编译层已保存。',
+      savedCompacted: '编译层已保存（超出预算，已自动精简）。',
+      reset: '撤销修改',
+      byteCounter: '{used} / {budget} B',
+      overBudget: '超出预算，保存时将自动精简',
+      rawToggle: '原始记录（{count} 条）',
+      rawEmpty: '暂无原始记录。',
+      rawDelete: '删除',
+      rawDeleted: '已删除原始记录 #{seq}。',
+      rawAdd: '添加记录',
+      rawAdded: '已添加原始记录 #{seq}。',
+      rawKind: '类型',
+      rawText: '记录内容（不超过 2000 字符）',
+      deleteProject: '删除项目记忆',
+      deleteProjectConfirm: '确认删除「{name}」的全部项目记忆（编译层、原始记录、历史存档与索引）？此操作不可恢复。',
+      deleteProjectYes: '确认删除',
+      deleteProjectNo: '取消',
+      deleteProjectDone: '已删除项目「{name}」的全部记忆。',
     }
     const en = {
       nav: 'Memory nodes',
       title: 'Long-term memory nodes',
-      intro: 'Current state of the platform and project memory nodes. Compiled layers are injected into every session; the model settles raw records through memory_write, and you can trigger a re-compilation here.',
+      intro: 'Current state of the platform and project memory nodes. Compiled layers are injected into every session; edit or trim them directly, manage raw records, re-compile, or delete a whole project.',
       loading: 'Reading…',
       refresh: 'Refresh',
-      refreshing: 'Refreshing…',
       platformTitle: 'Platform memory node',
       platformIntro: 'Cross-project facts: user preferences, shared conventions, stable conclusions.',
       projectTitle: 'Project memory nodes',
@@ -64,20 +84,40 @@ window.__ModuleLoader__.load({
       compiledBytes: 'Compiled bytes',
       rawCount: 'Raw records',
       uncompiled: 'Uncompiled',
-      lastCompiled: 'Last compiled: {time}',
+      lastCompiled: 'Last updated: {time}',
       compiledByManual: 'manual',
       compiledByAuto: 'auto',
       compiledModel: 'Model: {model}',
       neverCompiled: 'Not compiled yet — records can be compiled after the first write.',
-      previewTitle: 'Compiled preview (first 40 lines)',
-      previewEmpty: 'Nothing compiled yet.',
       compile: 'Compile now',
+      compileConcise: 'Compact compile',
       compiling: 'Compiling…',
       compileDone: 'Compilation finished.',
       compileSkipped: 'No new raw records; skipped.',
-      compileFailed: 'Compilation failed: {message}',
+      compileFailed: 'Action failed: {message}',
       loadFailed: 'Read failed: {message}',
       unknownMeta: 'unknown',
+      editorTitle: 'Compiled layer (editable)',
+      editorHint: 'Remove stale entries or add facts manually; secrets are masked and the budget is enforced on save.',
+      save: 'Save edits',
+      saved: 'Compiled layer saved.',
+      savedCompacted: 'Compiled layer saved (auto-compacted to budget).',
+      reset: 'Discard changes',
+      byteCounter: '{used} / {budget} B',
+      overBudget: 'Over budget — saving will compact automatically',
+      rawToggle: 'Raw records ({count})',
+      rawEmpty: 'No raw records.',
+      rawDelete: 'Delete',
+      rawDeleted: 'Deleted raw record #{seq}.',
+      rawAdd: 'Add record',
+      rawAdded: 'Added raw record #{seq}.',
+      rawKind: 'Kind',
+      rawText: 'Record text (max 2000 chars)',
+      deleteProject: 'Delete project memory',
+      deleteProjectConfirm: 'Delete ALL memory for "{name}" (compiled layer, raw records, history and index)? This cannot be undone.',
+      deleteProjectYes: 'Confirm delete',
+      deleteProjectNo: 'Cancel',
+      deleteProjectDone: 'Deleted all memory for "{name}".',
     }
 
     const CSS = `
@@ -85,11 +125,13 @@ window.__ModuleLoader__.load({
 .dmn-head{display:flex;flex-direction:column;gap:4px}
 .dmn-title{font-size:15px;line-height:24px;font-weight:600}
 .dmn-intro{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
-.dmn-bar{display:flex;align-items:center;gap:10px}
+.dmn-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .dmn-btn{border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm);padding:5px 11px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .dmn-btn:disabled{opacity:.45;cursor:default}
 .dmn-btn:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 @media (hover:hover){.dmn-btn:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dmn-danger{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
+.dmn-confirm{border-radius:var(--dsw-radius-lg);padding:9px 12px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:18px}
 .dmn-error{border-radius:var(--dsw-radius-lg);padding:9px 12px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .dmn-ok{color:var(--dsw-alias-state-success-primary);font-size:12px}
 .dmn-card{border:0.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
@@ -107,8 +149,18 @@ window.__ModuleLoader__.load({
 .dmn-select{border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;padding:5px 9px;max-width:100%;min-width:0;flex:1}
 .dmn-select:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .dmn-select option{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
-.dmn-previewTitle{color:var(--dsw-alias-label-secondary);font-size:11px;margin:0}
-.dmn-pre{margin:0;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-family:var(--ds-font-family-code,monospace);font-size:11px;line-height:17px;padding:10px 12px;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.dmn-previewTitle{color:var(--dsw-alias-label-secondary);font-size:11px;margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dmn-counter{font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
+.dmn-counter.over{color:var(--dsw-alias-state-error-primary)}
+.dmn-editor{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,monospace);font-size:11px;line-height:17px;padding:10px 12px;min-height:220px;max-height:420px;overflow:auto;resize:vertical;width:100%;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere}
+.dmn-editor:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dmn-rawList{display:flex;flex-direction:column;gap:6px;max-height:280px;overflow:auto}
+.dmn-rawItem{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);padding:7px 10px;display:flex;gap:8px;align-items:flex-start}
+.dmn-rawBody{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dmn-rawHead{font-size:11px;color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code,monospace)}
+.dmn-rawText{font-size:11px;line-height:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.dmn-addRow{display:flex;flex-direction:column;gap:6px;border-top:0.5px solid var(--dsw-alias-border-l2);padding-top:8px}
+.dmn-addInput{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;line-height:16px;padding:6px 8px;min-height:52px;resize:vertical;width:100%;box-sizing:border-box}
 `
 
     const fmtTime = (iso) => {
@@ -118,6 +170,7 @@ window.__ModuleLoader__.load({
         : String(iso)
     }
     const fmtBytes = (n) => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`)
+    const utf8Bytes = (s) => (typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(s).length : unescape(encodeURIComponent(s)).length)
 
     function SectionIcon({ size }) {
       return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
@@ -128,22 +181,69 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function NodeCard({ t, entry, busy, onCompile }) {
+    function NodeCard({ t, entry, budget, busy, onCompile, onSave, rawApi, onDeleteRaw, onDeleteProject }) {
       const isPlatform = entry.node === 'platform'
+      const key = entry.node + (entry.workspacePath ?? '')
       const meta = entry.meta
       const byLabel = meta?.updatedBy === 'auto' ? t('compiledByAuto') : t('compiledByManual')
+      const original = entry.compiled ?? ''
+      const [draft, setDraft] = useState(original)
+      const [showRaw, setShowRaw] = useState(false)
+      const [rawRecords, setRawRecords] = useState(null)
+      const [newKind, setNewKind] = useState('fact')
+      const [newText, setNewText] = useState('')
+      const [confirmDelete, setConfirmDelete] = useState(false)
+
+      useEffect(() => { setDraft(entry.compiled ?? '') }, [entry.compiled, entry.meta?.updatedAt])
+      useEffect(() => { setConfirmDelete(false) }, [key])
+
+      const loadRaw = useCallback(async () => {
+        try {
+          const res = await rawApi.list(entry)
+          setRawRecords(res.records ?? [])
+        } catch { setRawRecords([]) }
+      }, [rawApi.list, entry])
+
+      useEffect(() => {
+        if (showRaw) void loadRaw()
+      }, [showRaw, entry.rawCount, loadRaw])
+
+      const dirty = draft !== original
+      const used = utf8Bytes(draft)
+      const over = used > budget
+
       return h('section', { className: 'dmn-card' },
         h('div', { className: 'dmn-cardHead' },
           h('div', null,
             h('p', { className: 'dmn-cardTitle' }, isPlatform ? t('platformTitle') : t('projectTitle')),
             h('p', { className: 'dmn-cardIntro' }, isPlatform ? t('platformIntro') : t('projectIntro')),
           ),
-          h('button', {
-            type: 'button', className: 'dmn-btn', disabled: busy,
-            onClick: () => onCompile(entry),
-          }, busy ? t('compiling') : t('compile')),
+          h('div', { className: 'dmn-bar' },
+            h('button', {
+              type: 'button', className: 'dmn-btn', disabled: busy,
+              onClick: () => onCompile(entry, false),
+            }, busy ? t('compiling') : t('compile')),
+            h('button', {
+              type: 'button', className: 'dmn-btn', disabled: busy,
+              onClick: () => onCompile(entry, true),
+            }, t('compileConcise')),
+            !isPlatform ? h('button', {
+              type: 'button', className: 'dmn-btn dmn-danger', disabled: busy,
+              onClick: () => setConfirmDelete(v => !v),
+            }, t('deleteProject')) : null,
+          ),
         ),
         !isPlatform && entry.workspacePath ? h('p', { className: 'dmn-ws' }, t('workspaceLabel', { path: entry.workspacePath })) : null,
+        confirmDelete ? h('div', { className: 'dmn-confirm' },
+          h('span', null, t('deleteProjectConfirm', { name: entry.workspacePath })),
+          h('div', { className: 'dmn-bar' },
+            h('button', {
+              type: 'button', className: 'dmn-btn dmn-danger', disabled: busy,
+              onClick: async () => { await onDeleteProject(entry); setConfirmDelete(false) },
+            }, t('deleteProjectYes')),
+            h('button', { type: 'button', className: 'dmn-btn', onClick: () => setConfirmDelete(false) }, t('deleteProjectNo')),
+          ),
+        ) : null,
         h('div', { className: 'dmn-kv' },
           h('div', { className: 'dmn-stat' },
             h('span', { className: 'dmn-statLabel' }, t('compiledBytes')),
@@ -162,26 +262,90 @@ window.__ModuleLoader__.load({
               + (meta.model ? ` · ${t('compiledModel', { model: meta.model })}` : ''))
           : h('p', { className: 'dmn-meta' }, t('neverCompiled')),
         meta?.lastError ? h('div', { className: 'dmn-error', role: 'alert' }, t('compileFailed', { message: meta.lastError })) : null,
-        h('p', { className: 'dmn-previewTitle' }, t('previewTitle')),
-        entry.compiledPreview
-          ? h('pre', { className: 'dmn-pre' }, entry.compiledPreview)
-          : h('pre', { className: 'dmn-pre' }, t('previewEmpty')),
+        h('p', { className: 'dmn-previewTitle' },
+          t('editorTitle'),
+          h('span', { className: 'dmn-counter' + (over ? ' over' : '') },
+            t('byteCounter', { used, budget }) + (over ? ' · ' + t('overBudget') : '')),
+        ),
+        h('p', { className: 'dmn-cardIntro' }, t('editorHint')),
+        h('textarea', {
+          className: 'dmn-editor', value: draft, spellCheck: false,
+          'aria-label': t('editorTitle'),
+          onChange: (e) => setDraft(e.target.value),
+        }),
+        h('div', { className: 'dmn-bar' },
+          h('button', {
+            type: 'button', className: 'dmn-btn', disabled: busy || !dirty,
+            onClick: () => onSave(entry, draft),
+          }, t('save')),
+          dirty ? h('button', {
+            type: 'button', className: 'dmn-btn', disabled: busy,
+            onClick: () => setDraft(original),
+          }, t('reset')) : null,
+        ),
+        h('div', { className: 'dmn-bar' },
+          h('button', {
+            type: 'button', className: 'dmn-btn', disabled: busy,
+            onClick: () => setShowRaw(v => !v),
+          }, t('rawToggle', { count: entry.rawCount ?? 0 })),
+        ),
+        showRaw ? h('div', null,
+          rawRecords === null ? h('p', { className: 'dmn-intro' }, t('loading')) : null,
+          rawRecords && rawRecords.length === 0 ? h('p', { className: 'dmn-intro' }, t('rawEmpty')) : null,
+          rawRecords && rawRecords.length > 0 ? h('div', { className: 'dmn-rawList' },
+            rawRecords.map(r => h('div', { className: 'dmn-rawItem', key: r.seq },
+              h('div', { className: 'dmn-rawBody' },
+                h('span', { className: 'dmn-rawHead' },
+                  `#${r.seq} · ${r.ts ? fmtTime(r.ts) : ''} · ${KIND_LABEL[r.kind] ?? r.kind}`),
+                h('span', { className: 'dmn-rawText' }, r.text),
+              ),
+              h('button', {
+                type: 'button', className: 'dmn-btn dmn-danger', disabled: busy,
+                onClick: () => onDeleteRaw(entry, r.seq),
+              }, t('rawDelete')),
+            )),
+          ) : null,
+          h('div', { className: 'dmn-addRow' },
+            h('div', { className: 'dmn-selectRow' },
+              h('label', { className: 'dmn-selectLabel' }, t('rawKind')),
+              h('select', {
+                className: 'dmn-select', value: newKind,
+                onChange: (e) => setNewKind(e.target.value),
+              }, KINDS.map(k => h('option', { key: k, value: k }, KIND_LABEL[k]))),
+            ),
+            h('textarea', {
+              className: 'dmn-addInput', value: newText, spellCheck: false,
+              placeholder: t('rawText'), 'aria-label': t('rawText'),
+              onChange: (e) => setNewText(e.target.value),
+            }),
+            h('div', { className: 'dmn-bar' },
+              h('button', {
+                type: 'button', className: 'dmn-btn', disabled: busy || !newText.trim(),
+                onClick: async () => {
+                  await rawApi.add(entry, newKind, newText)
+                  setNewText('')
+                },
+              }, t('rawAdd')),
+            ),
+          ),
+        ) : null,
       )
     }
 
     function MemoryNodesPage({ t, api }) {
       const [nodes, setNodes] = useState(undefined)
+      const [budget, setBudget] = useState(4096)
       const [loadError, setLoadError] = useState(undefined)
       const [busyKey, setBusyKey] = useState(null)
       const [notice, setNotice] = useState(undefined)
       const [actionError, setActionError] = useState(undefined)
-      // Selected project workspace path; '' = auto-pick the first project.
       const [selectedProject, setSelectedProject] = useState('')
 
       const load = useCallback(async () => {
         try {
           const value = await api.nodes()
           setNodes(value.nodes ?? [])
+          if (value.budget) setBudget(value.budget)
           setLoadError(undefined)
         } catch (e) {
           setLoadError(e instanceof Error ? e.message : String(e))
@@ -190,24 +354,63 @@ window.__ModuleLoader__.load({
 
       useEffect(() => { void load() }, [load])
 
-      const compileOne = useCallback(async (entry) => {
-        const key = entry.node + (entry.workspacePath ?? '')
+      const runAction = useCallback(async (entry, fn) => {
+        const key = entry ? entry.node + (entry.workspacePath ?? '') : 'global'
         setBusyKey(key)
         setNotice(undefined)
         setActionError(undefined)
         try {
-          const result = await api.compile(entry.node, entry.workspacePath)
-          setNotice(result?.ok ? t('compileDone') : t('compileSkipped'))
-          await load()
+          return await fn()
         } catch (e) {
           setActionError(e instanceof Error ? e.message : String(e))
+          return undefined
         } finally { setBusyKey(null) }
-      }, [api, load, t])
+      }, [])
+
+      const compileOne = useCallback(async (entry, force) => {
+        await runAction(entry, async () => {
+          const result = await api.compile(entry.node, entry.workspacePath, force)
+          setNotice(result?.ok ? t('compileDone') : t('compileSkipped'))
+          await load()
+        })
+      }, [api, load, runAction, t])
+
+      const saveCompiled = useCallback(async (entry, markdown) => {
+        await runAction(entry, async () => {
+          const result = await api.saveCompiled(entry.node, entry.workspacePath, markdown)
+          setNotice(result?.compacted ? t('savedCompacted') : t('saved'))
+          await load()
+        })
+      }, [api, load, runAction, t])
+
+      const listRaw = useCallback((entry) => api.raw(entry.node, entry.workspacePath), [api])
+      const addRaw = useCallback(async (entry, kind, text) => {
+        await runAction(entry, async () => {
+          const result = await api.addRaw(entry.node, entry.workspacePath, kind, text)
+          if (result?.record?.seq) setNotice(t('rawAdded', { seq: result.record.seq }))
+          await load()
+        })
+      }, [api, load, runAction, t])
+      const rawApi = React.useMemo(() => ({ list: listRaw, add: addRaw }), [listRaw, addRaw])
+
+      const deleteRaw = useCallback(async (entry, seq) => {
+        await runAction(entry, async () => {
+          await api.deleteRaw(entry.node, entry.workspacePath, seq)
+          setNotice(t('rawDeleted', { seq }))
+          await load()
+        })
+      }, [api, load, runAction, t])
+
+      const deleteProject = useCallback(async (entry) => {
+        await runAction(entry, async () => {
+          await api.deleteProject(entry.workspacePath)
+          setNotice(t('deleteProjectDone', { name: entry.workspacePath }))
+          await load()
+        })
+      }, [api, load, runAction, t])
 
       const platformNodes = (nodes ?? []).filter(entry => entry.node === 'platform')
       const projectNodes = (nodes ?? []).filter(entry => entry.node !== 'platform')
-      // Auto-pick the first project while the current selection is absent
-      // (initial load, or the selected workspace disappeared after a refresh).
       const effectiveProject = projectNodes.some(p => p.workspacePath === selectedProject) || projectNodes.length === 0
         ? selectedProject
         : (projectNodes[0]?.workspacePath ?? '')
@@ -228,10 +431,10 @@ window.__ModuleLoader__.load({
         nodes === undefined ? h('p', { className: 'dmn-intro' }, t('loading')) : null,
         platformNodes.map(entry => h(NodeCard, {
           key: entry.node + (entry.workspacePath ?? ''),
-          t,
-          entry,
+          t, entry, budget,
           busy: busyKey === entry.node + (entry.workspacePath ?? ''),
-          onCompile: compileOne,
+          onCompile: compileOne, onSave: saveCompiled,
+          rawApi, onDeleteRaw: deleteRaw, onDeleteProject: deleteProject,
         })),
         projectNodes.length > 0 ? h('section', { className: 'dmn-card' },
           h('div', { className: 'dmn-cardHead' },
@@ -253,10 +456,10 @@ window.__ModuleLoader__.load({
             }, p.workspacePath ?? ''))),
           ),
           activeProject ? h(NodeCard, {
-            t,
-            entry: activeProject,
+            t, entry: activeProject, budget,
             busy: busyKey === activeProject.node + (activeProject.workspacePath ?? ''),
-            onCompile: compileOne,
+            onCompile: compileOne, onSave: saveCompiled,
+            rawApi, onDeleteRaw: deleteRaw, onDeleteProject: deleteProject,
           }) : null,
         ) : (nodes !== undefined ? h('p', { className: 'dmn-intro' }, t('projectEmpty')) : null),
       )
@@ -268,20 +471,20 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-memory-nodes: dictionaries')
         const t = ctx.locale.bind(NS)
         const api = {
-          async nodes() {
-            const result = await ctx.connection.rpc.call('/api', RPC_ENDPOINT, { action: 'nodes' })
-            if (!result.ok) throw new Error(result.error?.message || result.error?.code || 'nodes failed')
-            return result.value
-          },
-          async compile(node, workspacePath) {
-            const payload = workspacePath ? { action: 'compile', node, workspacePath } : { action: 'compile', node }
+          async call(payload) {
             const result = await ctx.connection.rpc.call('/api', RPC_ENDPOINT, payload)
-            if (!result.ok) throw new Error(result.error?.message || result.error?.code || 'compile failed')
+            if (!result.ok) throw new Error(result.error?.message || result.error?.code || 'rpc failed')
             return result.value
           },
+          nodes() { return this.call({ action: 'nodes' }) },
+          raw(node, workspacePath) { return this.call({ action: 'raw', node, workspacePath }) },
+          compile(node, workspacePath, force) { return this.call({ action: 'compile', node, workspacePath, force }) },
+          saveCompiled(node, workspacePath, markdown) { return this.call({ action: 'saveCompiled', node, workspacePath, markdown }) },
+          addRaw(node, workspacePath, kind, text) { return this.call({ action: 'addRaw', node, workspacePath, kind, text }) },
+          deleteRaw(node, workspacePath, seq) { return this.call({ action: 'deleteRaw', node, workspacePath, seq }) },
+          deleteProject(workspacePath) { return this.call({ action: 'deleteProject', workspacePath }) },
         }
 
-        // One first-class settings.section page + its nav icon (loomy-settings pattern).
         ctx.effect(() => ctx.slots.inject('settings.section', () => {
           const disposers = []
           const id = 'memory-nodes'
