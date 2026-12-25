@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.4",
-          "publishTimestamp": 1798212883,
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.6.4",
-          "publishTimestamp": 1798212883,
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -96,16 +96,16 @@
         "directory": "packages/memory-nodes"
       },
       "dist-tags": {
-        "latest": "1.2.3"
+        "latest": "1.2.4"
       },
       "versions": [
         {
-          "version": "1.2.3",
-          "publishTimestamp": 1798212883,
+          "version": "1.2.4",
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1798212883,
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.2",
-          "publishTimestamp": 1798212883,
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1798212883,
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/verify-new"
           },
           "engines": {
@@ -241,11 +241,11 @@
       "versions": [
         {
           "version": "0.4.1",
-          "publishTimestamp": 1798212883,
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/skill-manager"
           },
           "engines": {
@@ -276,11 +276,11 @@
       "versions": [
         {
           "version": "0.2.1",
-          "publishTimestamp": 1798212883,
+          "publishTimestamp": 1798213472,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "ef292c5c8366aec29ef3f6c462f03127d04b6157",
+            "commit": "ae4ac3ce1e309cd17f1e3c9bed5595ccbaa47937",
             "path": "packages/session-docs"
           },
           "engines": {
