@@ -58,7 +58,7 @@ function normalizeConfig(raw) {
     rawMaxBytes: num(c.rawMaxBytes, DEFAULT_LIMITS.rawMaxBytes, 4096),
     rawMaxLines: num(c.rawMaxLines, DEFAULT_LIMITS.rawMaxLines, 10),
     compileMaxOutputTokens: num(c.compileMaxOutputTokens, 4096, 256, 32768),
-    compileTimeoutMs: num(c.compileTimeoutMs, 180000, 5000),
+    compileTimeoutMs: num(c.compileTimeoutMs, 60000, 5000),
   };
 }
 
@@ -138,6 +138,7 @@ export function createMemoryService(ctx, rawConfig) {
     const controller = new AbortController();
     controllers.add(controller);
     signal?.addEventListener('abort', () => controller.abort(), { once: true });
+    let timeout = null;
     try {
       const meta = await readMeta(node, workspacePath);
       const since = meta?.compiledThrough ?? 0;
@@ -169,7 +170,13 @@ export function createMemoryService(ctx, rawConfig) {
         purpose: 'memory-compile',
         signal: controller.signal,
       };
-      const text = await runLlmText(ctx, options);
+      const timed = new Promise((_, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`记忆编译超时（${config.compileTimeoutMs} ms）`));
+        }, config.compileTimeoutMs);
+      });
+      const text = await Promise.race([runLlmText(ctx, options), timed]);
       const markdown = compactCompiled(text, config.compiledInjectBytes);
       const verdict = validateCompiled(markdown, config.compiledInjectBytes);
       if (!verdict.ok) throw new Error(`编译输出结构不合格：${verdict.reason}`);
@@ -186,6 +193,7 @@ export function createMemoryService(ctx, rawConfig) {
       await recordCompileError(node, workspacePath, error?.message ?? String(error)).catch(() => {});
       throw error;
     } finally {
+      if (timeout) clearTimeout(timeout);
       controllers.delete(controller);
       compiling.delete(key);
     }
