@@ -21,6 +21,49 @@ window.__ModuleLoader__.load({
     const LOCALE_NS = 'settings.unifiedModelCenter'
     const UPDATE_CHECK_PATH = '/plugins/unified-model-center/check-updates'
     const UPDATE_IGNORE_KEY = 'umc:update-ignore:v1'
+    const NOOP_PROJECTION = () => undefined
+
+    /* The native Agent Teams switch is hidden together with the model picker.
+       Reuse DSH's own 'agent-team' locale and remote endpoint so the copy and
+       persistence semantics stay identical to the native menu. */
+    const TEAM_LOCALE_KEYS = {
+      label: 'command.title', on: 'mode.on', off: 'mode.off',
+      description: 'mode.description', failed: 'mode.failed',
+      disableTitle: 'disable.title', disableDescription: 'disable.description',
+      disableWarning: 'disable.warning', disableCancel: 'disable.cancel',
+      disableConfirm: 'disable.confirm',
+    }
+    const TEAM_TEXT = {
+      label: '智能体团队协作', on: '开启', off: '关闭',
+      description: '通过共享任务板协调多个智能体的分工与进度，复杂任务表现更佳，token 开销也相应更高。',
+      failed: '无法确认智能体团队协作设置已保存，请重试：{message}',
+      disableTitle: '确认关闭智能体团队协作？',
+      disableDescription: '对话过程中关闭智能体团队协作，将停止共享任务工具和团队协调指令。',
+      disableWarning: '关闭后可能影响缓存复用、增加后续 token 用量与开销，并影响当前任务的协作效果。',
+      disableCancel: '取消', disableConfirm: '确认关闭',
+      unavailable: '智能体团队协作服务暂不可用',
+    }
+    let teamScope = undefined
+    let getRuntimeRemote = () => undefined
+    function tt(tTeam, key, vars) {
+      if (typeof tTeam === 'function') {
+        const k = TEAM_LOCALE_KEYS[key]
+        const v = k ? tTeam(k, vars) : undefined
+        if (typeof v === 'string' && v !== k) return v
+      }
+      let text = TEAM_TEXT[key] || key
+      if (vars) for (const name of Object.keys(vars)) {
+        text = text.split('{' + name + '}').join(String(vars[name]))
+      }
+      return text
+    }
+    function saveTeamMode(sessionId, enabled) {
+      const api = (teamScope && teamScope.remote && teamScope.remote.agentTeams) || getRuntimeRemote()
+      if (!api || typeof api.setEnabled !== 'function') {
+        return Promise.reject(new Error(TEAM_TEXT.unavailable))
+      }
+      return api.setEnabled(sessionId, enabled)
+    }
 
     const LOCALE = {
       zh: {
@@ -707,7 +750,7 @@ window.__ModuleLoader__.load({
       .umc-trigger .umc-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#35c46a);flex:0 0 auto}
       .umc-trigger .umc-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .umc-trigger .umc-caret{color:var(--dsw-alias-label-tertiary,#9a9aa2);font-size:9px;flex:0 0 auto}
-      .umc-pop{position:fixed;width:min(560px,calc(100vw - 24px));height:min(470px,calc(100vh - 24px));display:flex;flex-direction:column;
+      .umc-pop{position:fixed;width:min(560px,calc(100vw - 24px));height:min(510px,calc(100vh - 24px));display:flex;flex-direction:column;
         background:var(--dsw-alias-bg-layer-2,#202024);border:1px solid var(--dsw-alias-border-l2,#3d3d45);
         border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.6);overflow:hidden;z-index:100000;color:var(--dsw-alias-label-primary,#e8e8ea)}
       .umc-search{padding:10px 12px 8px;flex:0 0 auto}
@@ -764,6 +807,39 @@ window.__ModuleLoader__.load({
       .umc-foot .umc-msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .umc-foot .umc-msg.err{color:var(--dsw-alias-state-error-primary,#ff8080)}
       .umc-foot .umc-msg.ok{color:var(--dsw-alias-state-success-primary,#6ee79b)}
+      /* ---- Agent Teams option (integrated from the hidden native model menu) ---- */
+      .umc-team{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--dsw-alias-border-l1,#2e2e35);
+        background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.12));flex:0 0 auto;cursor:pointer;transition:background .13s}
+      .umc-team:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16))}
+      .umc-team-copy{flex:1 1 auto;min-width:0}
+      .umc-team-line{display:flex;align-items:center;gap:7px;font-size:12px}
+      .umc-team-label{font-weight:600;color:var(--dsw-alias-label-primary,#e8e8ea)}
+      .umc-team-state{font-size:10px;border-radius:999px;padding:1px 7px;line-height:1.5;
+        background:rgba(128,128,128,.18);color:var(--dsw-alias-label-secondary,#c9c9d2)}
+      .umc-team.on .umc-team-state{background:rgba(53,196,106,.16);color:var(--dsw-alias-state-success-primary,#6ee79b)}
+      .umc-team-desc{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-tertiary,#6e6e78);
+        margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .umc-team-err{font-size:10.5px;line-height:1.4;color:var(--dsw-alias-state-error-primary,#ff8080);margin-top:3px}
+      .umc-team-switch{flex:0 0 auto;width:34px;height:19px;border-radius:999px;padding:2px;
+        border:1px solid var(--dsw-alias-border-l3,#4a4a55);background:rgba(128,128,128,.32);
+        cursor:pointer;transition:.15s;box-sizing:border-box}
+      .umc-team-switch.on{background:var(--dsw-alias-brand-primary,#4f8cff);border-color:transparent}
+      .umc-team-switch:disabled{opacity:.5;cursor:default}
+      .umc-team-knob{display:block;width:13px;height:13px;border-radius:50%;
+        background:var(--dsw-alias-label-primary,#e8e8ea);transition:transform .15s}
+      .umc-team-switch.on .umc-team-knob{background:var(--dsw-alias-bg-base,#101014);transform:translateX(15px)}
+      .umc-team.confirm{display:block;cursor:default}
+      .umc-team.confirm:hover{background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.12))}
+      .umc-team-title{font-size:12px;font-weight:600;color:var(--dsw-alias-state-warn-primary,#f0b400)}
+      .umc-team.confirm .umc-team-desc{font-size:11px;white-space:normal;margin-top:4px}
+      .umc-team-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+      .umc-team-btn{appearance:none;font:inherit;font-size:11.5px;line-height:1.5;cursor:pointer;
+        border:.5px solid var(--dsw-alias-border-l3,#4a4a55);border-radius:7px;padding:3px 11px;
+        background:transparent;color:var(--dsw-alias-label-primary,#e8e8ea)}
+      .umc-team-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16))}
+      .umc-team-btn.primary{background:var(--dsw-alias-brand-primary,#4f8cff);border-color:transparent;
+        color:var(--dsw-alias-bg-base,#101014)}
+      .umc-team-btn:disabled{opacity:.55;cursor:default}
       .umc-empty{padding:18px;text-align:center;color:var(--dsw-alias-label-tertiary,#6e6e78);font-size:12px}
       /* ---- Tabbit connection strip (inside the model popup) ---- */
       .umc-conn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 8px 6px;padding:7px 10px;
@@ -835,11 +911,14 @@ window.__ModuleLoader__.load({
       .umc-set-empty{font-size:11px;color:var(--dsw-alias-label-tertiary,#6e6e78);padding:6px 12px}
     `
     function ensureStyles() {
-      if (document.getElementById(STYLE_ID)) return
-      const el = document.createElement('style')
+      // A prior plugin instance may have left an older <style> in the DOM
+      // across enable/disable or HMR; refresh it so upgrades always apply.
+      const existing = document.getElementById(STYLE_ID)
+      if (existing && existing.textContent === CSS) return
+      const el = existing || document.createElement('style')
       el.id = STYLE_ID
       el.textContent = CSS
-      document.head.appendChild(el)
+      if (!existing) document.head.appendChild(el)
     }
 
     /* ---------------- native picker suppression ----------------
@@ -945,7 +1024,7 @@ window.__ModuleLoader__.load({
     function placePop(anchor) {
       if (!anchor || typeof window === 'undefined') return { left: 20, top: 120 }
       const r = anchor.getBoundingClientRect()
-      const W = 560, H = 470
+      const W = 560, H = 510
       const left = Math.max(12, Math.min(r.left, window.innerWidth - W - 12))
       let top = r.top - H - 10
       if (top < 12) top = r.bottom + 10
@@ -1036,6 +1115,82 @@ window.__ModuleLoader__.load({
     }
     function fmtPercent(v) {
       return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100)
+    }
+
+    /* ---------------- agent-team toggle (from hidden native model menu) ---------------- */
+    function TeamModeBar({ sessionId, team, modelSelection, locked, tTeam }) {
+      const [pending, setPending] = useState(false)
+      const [confirm, setConfirm] = useState(false)
+      const [error, setError] = useState(null)
+      const enabled = !!team.enabled
+      const blocked = pending || !!locked || modelSelection === undefined
+      const save = useCallback(async (next) => {
+        if (pending || !!locked || modelSelection === undefined) return
+        setPending(true)
+        setError(null)
+        try {
+          const res = await saveTeamMode(sessionId, next)
+          if (res && res.ok === false) {
+            setError(tt(tTeam, 'failed', { message: (res.error && res.error.message) || 'unknown' }))
+          } else {
+            setConfirm(false)
+          }
+        } catch (e) {
+          setError(tt(tTeam, 'failed', { message: (e && e.message) || String(e) }))
+        } finally {
+          setPending(false)
+        }
+      }, [pending, locked, modelSelection, sessionId, tTeam])
+      const request = useCallback((next) => {
+        if (blocked) return
+        // Mirror the native TeamModePane: turning Team off after the session
+        // has used a model requires an explicit confirmation.
+        if (!next && modelSelection !== undefined && modelSelection.lastUsed !== null) {
+          setError(null)
+          setConfirm(true)
+          return
+        }
+        void save(next)
+      }, [blocked, modelSelection, save])
+
+      if (confirm) {
+        return h('div', { className: 'umc-team confirm', 'data-umc-team-confirm': '' },
+          h('div', { className: 'umc-team-title' }, tt(tTeam, 'disableTitle')),
+          h('div', { className: 'umc-team-desc' },
+            tt(tTeam, 'disableDescription'), ' ', tt(tTeam, 'disableWarning')),
+          error ? h('div', { className: 'umc-team-err', role: 'alert' }, error) : null,
+          h('div', { className: 'umc-team-actions' },
+            h('button', {
+              type: 'button', className: 'umc-team-btn', disabled: pending,
+              onMouseDown: e => e.stopPropagation(),
+              onClick: e => { e.stopPropagation(); setConfirm(false) },
+            }, tt(tTeam, 'disableCancel')),
+            h('button', {
+              type: 'button', className: 'umc-team-btn primary', disabled: pending,
+              onMouseDown: e => e.stopPropagation(),
+              onClick: e => { e.stopPropagation(); void save(false) },
+            }, pending ? '…' : tt(tTeam, 'disableConfirm'))))
+      }
+
+      return h('div', {
+        className: 'umc-team' + (enabled ? ' on' : ''),
+        'data-umc-team': '',
+        onClick: () => { request(!enabled) },
+      },
+        h('div', { className: 'umc-team-copy' },
+          h('div', { className: 'umc-team-line' },
+            h('span', { className: 'umc-team-label' }, tt(tTeam, 'label')),
+            h('span', { className: 'umc-team-state' }, tt(tTeam, enabled ? 'on' : 'off'))),
+          error ? h('div', { className: 'umc-team-err', role: 'alert' }, error)
+            : h('div', { className: 'umc-team-desc', title: tt(tTeam, 'description') }, tt(tTeam, 'description'))),
+        h('button', {
+          type: 'button', role: 'switch', 'aria-checked': enabled,
+          'aria-label': tt(tTeam, 'label'), title: tt(tTeam, 'description'),
+          className: 'umc-team-switch' + (enabled ? ' on' : ''),
+          disabled: blocked,
+          onMouseDown: e => e.stopPropagation(),
+          onClick: e => { e.stopPropagation(); request(!enabled) },
+        }, h('span', { className: 'umc-team-knob' })))
     }
 
     /* ---------------- settings page: which models show / order ---------------- */
@@ -1323,6 +1478,18 @@ window.__ModuleLoader__.load({
       // The refresh button uses copy too; fall back to built-in zh if the
       // injected translate is missing so the control can never crash away.
       const t = props.t || ((key) => (LOCALE.zh[key] ?? key))
+      const tTeam = props.tTeam
+      // Standard session-scoped slot props: projection and session selectors
+      // come from the slot owner and stay bound to the active session.
+      const useProj = typeof props.useProjection === 'function' ? props.useProjection : NOOP_PROJECTION
+      const useSess = typeof props.useSession === 'function' ? props.useSession : NOOP_PROJECTION
+      const useSessionsList = typeof props.useSessions === 'function' ? props.useSessions : NOOP_PROJECTION
+      const teamProjection = useProj('agentTeam')
+      const modelSelectionProjection = useProj('modelSelection')
+      const addressedChild = useSess(s => s && s.subagent != null)
+      const listedChild = useSessionsList(s => s && s.byId && s.byId[sessionId] && s.byId[sessionId].origin === 'subagent')
+      // Only root sessions expose the Team switch, exactly like the native menu.
+      const showTeam = !addressedChild && !listedChild && teamProjection !== undefined
       const store = useSyncExternalStore(subscribe, getSnapshot)
       const prefs = useSyncExternalStore(subscribePrefs, getPrefs)
       const [open, setOpen] = useState(false)
@@ -1604,6 +1771,10 @@ window.__ModuleLoader__.load({
                   }, refreshing === p.id ? '…' : '↻')))),
               h(ConnectionStrip, { provider: activeProvider }),
               h('div', { className: 'umc-list' }, body),
+              showTeam ? h(TeamModeBar, {
+                sessionId, team: teamProjection, modelSelection: modelSelectionProjection,
+                locked: props.locked, tTeam,
+              }) : null,
               h('div', { className: 'umc-foot' },
                 h('span', { className: 'umc-msg' + (notice ? ' ' + notice.kind : '') },
                   notice ? notice.text : '悬停标签切换连接 · 点击模型即切换'),
@@ -1646,11 +1817,29 @@ window.__ModuleLoader__.load({
         try { modelDirectories = ctx.get('modelDirectories') } catch (e) { modelDirectories = undefined }
 
         let t = (key) => (LOCALE.zh[key] ?? key)
+        let tTeam = undefined
         try {
           ctx.effect(() => ctx.locale.register(LOCALE_NS, LOCALE), 'unified-model-center: locale')
           t = ctx.locale.bind(LOCALE_NS)
+          try { tTeam = ctx.locale.bind('agent-team') } catch (e) { tTeam = undefined }
         } catch (e) {
           console.error('[unified-model-center] locale unavailable, using built-in zh:', e)
+        }
+
+        // Agent Teams remote endpoint; inject the nested namespace too so the
+        // callback fires only after api-remotes has mounted agentTeams.
+        getRuntimeRemote = () => {
+          try {
+            return ctx.get('remote.agentTeams') || (ctx.get('remote') && ctx.get('remote').agentTeams)
+          } catch (e) { return undefined }
+        }
+        try {
+          ctx.inject(['remote', 'remote.agentTeams'], (scope) => {
+            teamScope = scope
+            return () => { teamScope = undefined }
+          })
+        } catch (e) {
+          console.warn('[unified-model-center] agent-team remote unavailable:', e)
         }
 
         // Own preferences live in localStorage so clicks never wait on the
@@ -1675,7 +1864,7 @@ window.__ModuleLoader__.load({
             order: 95,
             // session-scoped slot: the host passes binding.key (sessionId) as
             // the FIRST positional argument to inject. Capture it here.
-            inject: (sessionId) => ({ sessionId, modelDirectories, t }),
+            inject: (sessionId) => ({ sessionId, modelDirectories, t, tTeam }),
           }, UnifiedModelControl))
         } catch (e) {
           console.error('[unified-model-center] slot registration failed:', e)
