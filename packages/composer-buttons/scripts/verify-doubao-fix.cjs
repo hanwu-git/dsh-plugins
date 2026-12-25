@@ -1,5 +1,5 @@
 /**
- * Offline verification for composer-buttons 0.3.0 Doubao check/fix buttons.
+ * Offline verification for composer-buttons Doubao check/fix buttons.
  *
  * Run with the schemastery resolution hook (needed when importing the package
  * straight from the source repo):
@@ -49,7 +49,7 @@ async function main() {
   const patchText = fs.readFileSync(path.join(PKG, 'cordis.patch.yml'), 'utf8')
   const indexText = fs.readFileSync(ENTRY, 'utf8')
 
-  check('package version 0.3.0', () => assert.equal(pkg.version, '0.3.0'))
+  check('package version 0.3.1', () => assert.equal(pkg.version, '0.3.1'))
   check('files includes scripts/*.ps1', () => assert.ok(pkg.files.includes('scripts/*.ps1')))
   check('bundled script exists', () => assert.ok(fs.statSync(SCRIPT).size > 4000))
   check('script log path uses $PSScriptRoot', () => {
@@ -77,7 +77,7 @@ async function main() {
   })
   check('index spawns powershell.exe, never pwsh', () => {
     assert.ok(indexText.includes("spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'"))
-    assert.ok(indexText.includes("& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '"))
+    assert.ok(indexText.includes("& powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '"))
     assert.ok(!indexText.includes('pwsh'))
   })
 
@@ -214,6 +214,28 @@ async function main() {
       assert.equal(res.statusCode, 403)
     })
   }
+
+  // ---- WMI two-stage escape shared with the working restart button ----
+  check('fix reuses the restart button WMI escape helper', () => {
+    assert.ok(indexText.includes('async function launchDoubaoFix'))
+    const fixBody = indexText.slice(indexText.indexOf('async function launchDoubaoFix'))
+    assert.ok(fixBody.includes('writeWmiEscape('))
+    assert.ok(!fixBody.includes('launchHelper(wrapper)'))
+    assert.ok(indexText.includes('return writeWmiEscape(stage2Body, { exePath })'))
+  })
+  await checkAsync('WMI stage1 hands off to WmiPrvSE and stage2 runs -AutoRestart', async () => {
+    const f1 = await mod.writeWmiEscape([
+      "& powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '" + SCRIPT + "' -AutoRestart",
+      'exit $LASTEXITCODE',
+    ], { label: 'fix-' })
+    const stage1 = fs.readFileSync(f1, 'utf8')
+    const stage2 = fs.readFileSync(path.join(path.dirname(f1), 'restart-kill.ps1'), 'utf8')
+    assert.ok(stage1.includes('Invoke-CimMethod -ClassName Win32_Process -MethodName Create'))
+    assert.ok(stage1.includes("'fix-s1-wmi-ok'"))
+    assert.ok(stage2.includes("'fix-s2-start'"))
+    assert.ok(stage2.includes('-AutoRestart'))
+    fs.rmSync(path.dirname(f1), { recursive: true, force: true })
+  })
 
   console.log(`--- SUMMARY ${passed}/${passed + failed} passed`)
   console.log(failed === 0 ? 'ALL-CHECKS-PASSED' : 'CHECKS-FAILED')

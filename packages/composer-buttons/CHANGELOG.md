@@ -1,5 +1,10 @@
 # 输入框按钮组 更新日志
 
+## 0.3.1 (2026-12-25) — 修复按钮的 DSH 重启复用重启按钮的两阶段 WMI 逃逸
+- **根因**：「修复」(`POST /composer-buttons/doubao-fix`) 原来只用单阶段 `cmd.exe → powershell.exe` 调 `doubao-dock-unstuck.ps1 -AutoRestart`；脚本杀掉 DSH 主进程时，Windows Job 级联终止仍在 Job 内的助手，导致 state.json 清了但 DSH 没能重新拉起。「重启」按钮之所以好用，是因为它先把 stage 2 交给 WMI (`Win32_Process.Create`)，由 `WmiPrvSE.exe`（系统服务）在 DSH Job 之外执行。
+- **修复**：抽出 `writeWmiEscape(stage2Body, { label, exePath })`，重启按钮与修复按钮共用同一套两阶段 WMI 逃逸；修复的 stage 2 在 Job 外执行 `-AutoRestart`，并在 `composer-buttons-phases.txt` 写 `fix-s1-*`/`fix-s2-*` 诊断标记。
+- 验证：`verify-doubao-fix.cjs` **31/31**、新增 WMI 两阶段与 `-AutoRestart` 断言；`verify-buttons` 40/40、`release-check` 31/31 全过。
+
 ## 0.3.0 (2026-12-24) — 检查/修复按钮适配 PowerShell 5.1 + 豆包端口自愈
 - **根因修复：按钮在无 PowerShell 7 的机器上必然失败**。两条豆包路由与脚本用法原来硬编码 `pwsh`，本机只有 Windows 自带的 PowerShell 5.1，点「检查/修复」即「检查启动失败」。`index.js` 两条调用链与 `scripts/doubao-dock-unstuck.ps1` 用法说明全部改为 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`。
 - **脚本新增「豆包在跑但没开 9222 调试端口」自愈**（原盲区）：`Get-BridgeState`（TcpClient 1.5s 探测端口 + DoubaoWork 进程检测）在 `-CheckOnly` 增发 `dbridge: {port,process}` 行；helper mjs 加 `node:net` 端口预探测，端口未开时提前返回 `port-closed` 而非误报 unavailable；`-AutoRestart` 清锁前若豆包在跑且端口未开，`Restart-DoubaoWithPort` 自动结束全部 DoubaoWork 进程并以 `--remote-debugging-port=9222` 重新拉起（15s 轮询端口就绪）。
