@@ -8,7 +8,7 @@
  * index.js through same-origin fetch; nothing is computed locally.
  */
 window.__ModuleLoader__.load({
-  id: '@local/verify-new',
+  id: 'dsh-verify-new',
   factory(require) {
     const React = require('react')
     const { useCallback, useEffect, useMemo, useRef, useState } = React

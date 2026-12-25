@@ -10,7 +10,7 @@
  * verdict and asks for confirmation.
  */
 window.__ModuleLoader__.load({
-  id: '@local/skill-manager',
+  id: 'dsh-skill-manager-ui',
   factory(require) {
     const React = require('react')
     const { useCallback, useEffect, useMemo, useRef, useState } = React

@@ -19,7 +19,7 @@
  * - restart: confirmed POST to the Host's detached-helper route.
  */
 window.__ModuleLoader__.load({
-  id: '@local/composer-buttons',
+  id: 'dsh-composer-buttons',
   factory(require) {
     const React = require('react')
     const { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } = React
@@ -1745,7 +1745,7 @@ window.__ModuleLoader__.load({
         // 1. Plugins page row config.
         ctx.effect(() => ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
           name: 'plugins.row.config',
-          key: '@local/composer-buttons#composer-buttons-host',
+          key: 'dsh-composer-buttons#composer-buttons-host',
           locale: NS,
           inject: withForm(),
         }, (props) => h(CardBoundary, null, h(RowConfigPage, props)))), '@local/composer-buttons: row config page')

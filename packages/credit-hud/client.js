@@ -36,7 +36,7 @@
  * Nothing is cached on disk and no route is written: the panel only reads.
  */
 window.__ModuleLoader__.load({
-  id: '@local/credit-hud',
+  id: 'dsh-credit-hud',
   factory(require) {
     const React = require('react')
     const { useEffect, useMemo, useRef, useState } = React

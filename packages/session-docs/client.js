@@ -9,7 +9,7 @@
  * slot's openFile preview when the desktop host is unavailable.
  */
 window.__ModuleLoader__.load({
-  id: '@local/session-docs',
+  id: 'dsh-session-docs',
   factory(require) {
     const React = require('react')
     const { useCallback, useEffect, useRef, useState } = React

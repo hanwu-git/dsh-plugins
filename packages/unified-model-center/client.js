@@ -8,7 +8,7 @@
  * connector plugin cannot break it.
  */
 window.__ModuleLoader__.load({
-  id: '@local/unified-model-center',
+  id: 'dsh-unified-model-center',
   factory(require) {
     const React = require('react')
     const reactDom = require('react-dom')
