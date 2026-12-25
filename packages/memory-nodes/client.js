@@ -52,7 +52,15 @@ window.__ModuleLoader__.load({
       loadFailed: '读取失败：{message}',
       unknownMeta: '未知',
       editorTitle: '编译层（可直接编辑）',
-      editorHint: '删除过期条目或手工补充；保存时自动脱敏并控制在预算内。',
+      editorHint: '此处即注入每次会话的生效记忆；删除过期条目或手工补充后保存即可，自动脱敏并控制在预算内。',
+      help: '使用引导',
+      helpTitle: '怎么用这个控件（实用引导）',
+      guide1: '① 生效范围：只有上面这个编辑框的内容会在保存后注入每次会话；下面的「原始记录」只是流水素材，不直接进模型。',
+      guide2: '② 只想删掉一条已生效结论：在编辑框删掉那一行 → 点「保存编辑」。不用编译，也不用删原始记录。',
+      guide3: '③ 想连源头一起清掉：展开「原始记录」删对应条目。删原始记录不会自动修改编辑框，两处各管各的。',
+      guide4: '④ 有「待编译」新记录时点「立即编译」，让模型合并去重；没有新记录、只是嫌太长时点「精简编译」，压缩到 4096 B 内。',
+      guide5: '⑤ 注意：「立即编译」以现有编译层＋未编译原始记录为输入，新素材重提旧事时可能把手工删掉的结论补回；先删源头再编译更稳。',
+      guideClose: '收起',
       save: '保存编辑',
       saved: '编译层已保存。',
       savedCompacted: '编译层已保存（超出预算，已自动精简）。',
@@ -108,7 +116,15 @@ window.__ModuleLoader__.load({
       loadFailed: 'Read failed: {message}',
       unknownMeta: 'unknown',
       editorTitle: 'Compiled layer (editable)',
-      editorHint: 'Remove stale entries or add facts manually; secrets are masked and the budget is enforced on save.',
+      editorHint: 'This box is what gets injected into every session after saving; edit freely, secrets are masked and the budget is enforced.',
+      help: 'Usage guide',
+      helpTitle: 'How to use this control',
+      guide1: '① What takes effect: only this editor box is injected into every session after saving. Raw records below are source notes, never injected directly.',
+      guide2: '② To remove one active fact: delete that line in the editor and click "Save edits". No compile and no raw deletion needed.',
+      guide3: '③ To remove the source too: expand "Raw records" and delete the matching entry. Deleting a raw record does NOT edit the compiled box automatically.',
+      guide4: '④ Use "Compile now" when there are pending records to merge; use "Compact compile" with no new records to compress the compiled layer into the 4096 B budget.',
+      guide5: '⑤ Note: "Compile now" reads the current compiled layer + pending raw records, so a new note repeating an old fact may restore a line you manually deleted; delete the source first.',
+      guideClose: 'Close',
       save: 'Save edits',
       saved: 'Compiled layer saved.',
       savedCompacted: 'Compiled layer saved (auto-compacted to budget).',
@@ -139,6 +155,9 @@ window.__ModuleLoader__.load({
 .dmn-btn{border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm);padding:5px 11px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .dmn-btn:disabled{opacity:.45;cursor:default}
 .dmn-btn:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dmn-help{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border-radius:50%;font-size:11px;font-weight:700;line-height:1}
+.dmn-guide{border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary)}
+.dmn-guideTitle{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
 @media (hover:hover){.dmn-btn:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}}
 .dmn-danger{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .dmn-confirm{border-radius:var(--dsw-radius-lg);padding:9px 12px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:18px}
@@ -206,6 +225,7 @@ window.__ModuleLoader__.load({
       const [newKind, setNewKind] = useState('fact')
       const [newText, setNewText] = useState('')
       const [confirmDelete, setConfirmDelete] = useState(false)
+      const [showGuide, setShowGuide] = useState(false)
 
       useEffect(() => { setDraft(entry.compiled ?? '') }, [entry.compiled, entry.meta?.updatedAt])
       useEffect(() => { setConfirmDelete(false) }, [key])
@@ -240,6 +260,11 @@ window.__ModuleLoader__.load({
               type: 'button', className: 'dmn-btn', disabled: busy, title: t('compileConciseTip'),
               onClick: () => onCompile(entry, true),
             }, t('compileConcise')),
+            h('button', {
+              type: 'button', className: 'dmn-btn dmn-help', title: t('help'), 'aria-label': t('help'),
+              'aria-expanded': showGuide,
+              onClick: () => setShowGuide(v => !v),
+            }, '?'),
             !isPlatform ? h('button', {
               type: 'button', className: 'dmn-btn dmn-danger', disabled: busy,
               onClick: () => setConfirmDelete(v => !v),
@@ -247,6 +272,13 @@ window.__ModuleLoader__.load({
           ),
         ),
         !isPlatform && entry.workspacePath ? h('p', { className: 'dmn-ws' }, t('workspaceLabel', { path: entry.workspacePath })) : null,
+        showGuide ? h('div', { className: 'dmn-guide' },
+          h('span', { className: 'dmn-guideTitle' }, t('helpTitle')),
+          [t('guide1'), t('guide2'), t('guide3'), t('guide4'), t('guide5')].map((line, i) => h('span', { key: i }, line)),
+          h('div', { className: 'dmn-bar' },
+            h('button', { type: 'button', className: 'dmn-btn', onClick: () => setShowGuide(false) }, t('guideClose')),
+          ),
+        ) : null,
         confirmDelete ? h('div', { className: 'dmn-confirm' },
           h('span', null, t('deleteProjectConfirm', { name: entry.workspacePath })),
           h('div', { className: 'dmn-bar' },
