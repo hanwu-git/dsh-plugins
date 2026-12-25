@@ -26,7 +26,7 @@
 **三、运维管理类**
 
 5. **dsh-verify-new** — v0.3.0 — 插件验新：版本检查 + AI 升级分析
-6. **dsh-skill-manager** — v0.4.1 — 技能管理：全量技能列表与删除
+6. **dsh-skill-manager-ui** — v0.4.1 — 技能管理：全量技能列表与删除
 
 **四、记忆能力类**
 
@@ -141,7 +141,7 @@
 
 **配置项**：`reportsDir`、`cacheTtlMin`、`requestDelayMs`、`analyzeTimeoutMs`；插件勾选与模型选择在面板内管理。
 
-### 6. dsh-skill-manager（技能管理）v0.4.1
+### 6. dsh-skill-manager-ui（技能管理）v0.4.1
 
 **功能**：在「设置 → 技能管理」列出当前 DSH 能调用的全部技能（名称、类别、中文概括、原始说明、`SKILL.md` 路径），并允许删除自己安装的技能。
 

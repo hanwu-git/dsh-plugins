@@ -1,8 +1,16 @@
 {
-  "name": "@local/skill-manager",
+  "name": "dsh-skill-manager-ui",
   "version": "0.4.1",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/skill-manager"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "List every skill this DSH can invoke — name, category and purpose — in Settings, and delete the ones you installed. Entry: Settings → 技能管理.",
   "exports": {
     ".": "./index.js",

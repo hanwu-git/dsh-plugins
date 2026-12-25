@@ -4,6 +4,8 @@
 
 [简体中文](README.md) | English
 
+> This project is a fork of [gdrpzym/dsh-loomy-connect](https://github.com/gdrpzym/dsh-loomy-connect): the original design is kept, and it is maintained further here (0.5.x adds an image-input switch, rate-limit-friendly retries and configurable reasoning levels).
+>
 Exposes the text models bundled with the **Loomy** desktop app to [DeepSeek Harness](https://github.com/deepseek-ai) (DSH), without an API key.
 
 The plugin reads Loomy's on-disk sign-in session and model manifest read-only. Nothing is copied, uploaded, or rewritten.

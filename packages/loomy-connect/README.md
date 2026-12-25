@@ -4,6 +4,8 @@
 
 简体中文 | [English](README.en.md)
 
+> 本项目是 [gdrpzym/dsh-loomy-connect](https://github.com/gdrpzym/dsh-loomy-connect) 的分支：保留其全部设计，在其基础上继续维护（0.5.x 起新增图片输入开关、限流友好重传、推理档位可配置等）。
+
 将 **Loomy** 桌面应用内置的文本模型接入 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH），无需 API Key。
 
 插件以只读方式读取 Loomy 落盘的登录态与模型清单，不复制、不上传、不改写任何文件。

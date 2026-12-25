@@ -30,11 +30,15 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gdrpzym/dsh-loomy-connect.git"
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/loomy-connect"
   },
-  "homepage": "https://github.com/gdrpzym/dsh-loomy-connect#readme",
+  "homepage": "https://github.com/hanwu-git/dsh-plugins/tree/main/packages/loomy-connect",
   "bugs": {
-    "url": "https://github.com/gdrpzym/dsh-loomy-connect/issues"
+    "url": "https://github.com/hanwu-git/dsh-plugins/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "dsh-plugin",
