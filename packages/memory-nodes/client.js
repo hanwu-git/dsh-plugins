@@ -37,6 +37,9 @@ window.__ModuleLoader__.load({
       compiledByManual: '手工/手动',
       compiledByAuto: '自动',
       compiledModel: '模型：{model}',
+      compiledThrough: '已编译至 #{seq}',
+      rawCompiled: '已编译',
+      rawPending: '未编译',
       neverCompiled: '尚未编译 —— 写入原始记录后可触发首次编译。',
       compile: '立即编译',
       compileConcise: '精简编译',
@@ -88,6 +91,9 @@ window.__ModuleLoader__.load({
       compiledByManual: 'manual',
       compiledByAuto: 'auto',
       compiledModel: 'Model: {model}',
+      compiledThrough: 'Compiled through #{seq}',
+      rawCompiled: 'compiled',
+      rawPending: 'pending',
       neverCompiled: 'Not compiled yet — records can be compiled after the first write.',
       compile: 'Compile now',
       compileConcise: 'Compact compile',
@@ -158,6 +164,8 @@ window.__ModuleLoader__.load({
 .dmn-rawItem{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);padding:7px 10px;display:flex;gap:8px;align-items:flex-start}
 .dmn-rawBody{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .dmn-rawHead{font-size:11px;color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code,monospace)}
+.dmn-badge{display:inline-block;border-radius:var(--dsw-radius-sm);padding:0 5px;font-size:10px;line-height:16px;font-family:inherit;margin-left:4px;background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-tertiary)}
+.dmn-badge.pending{background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary)) 14%,transparent);color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary))}
 .dmn-rawText{font-size:11px;line-height:16px;white-space:pre-wrap;overflow-wrap:anywhere}
 .dmn-addRow{display:flex;flex-direction:column;gap:6px;border-top:0.5px solid var(--dsw-alias-border-l2);padding-top:8px}
 .dmn-addInput{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;line-height:16px;padding:6px 8px;min-height:52px;resize:vertical;width:100%;box-sizing:border-box}
@@ -186,6 +194,7 @@ window.__ModuleLoader__.load({
       const key = entry.node + (entry.workspacePath ?? '')
       const meta = entry.meta
       const byLabel = meta?.updatedBy === 'auto' ? t('compiledByAuto') : t('compiledByManual')
+      const watermark = Number.isFinite(Number(meta?.compiledThrough)) ? Number(meta.compiledThrough) : 0
       const original = entry.compiled ?? ''
       const [draft, setDraft] = useState(original)
       const [showRaw, setShowRaw] = useState(false)
@@ -259,7 +268,8 @@ window.__ModuleLoader__.load({
           ? h('p', { className: 'dmn-meta' },
               t('lastCompiled', { time: fmtTime(meta.updatedAt) })
               + ` · ${byLabel}`
-              + (meta.model ? ` · ${t('compiledModel', { model: meta.model })}` : ''))
+              + (meta.model ? ` · ${t('compiledModel', { model: meta.model })}` : '')
+              + ` · ${t('compiledThrough', { seq: watermark })}`)
           : h('p', { className: 'dmn-meta' }, t('neverCompiled')),
         meta?.lastError ? h('div', { className: 'dmn-error', role: 'alert' }, t('compileFailed', { message: meta.lastError })) : null,
         h('p', { className: 'dmn-previewTitle' },
@@ -296,7 +306,9 @@ window.__ModuleLoader__.load({
             rawRecords.map(r => h('div', { className: 'dmn-rawItem', key: r.seq },
               h('div', { className: 'dmn-rawBody' },
                 h('span', { className: 'dmn-rawHead' },
-                  `#${r.seq} · ${r.ts ? fmtTime(r.ts) : ''} · ${KIND_LABEL[r.kind] ?? r.kind}`),
+                  `#${r.seq} · ${r.ts ? fmtTime(r.ts) : ''} · ${KIND_LABEL[r.kind] ?? r.kind}`,
+                  h('span', { className: 'dmn-badge' + (r.seq > watermark ? ' pending' : '') },
+                    r.seq > watermark ? t('rawPending') : t('rawCompiled'))),
                 h('span', { className: 'dmn-rawText' }, r.text),
               ),
               h('button', {
