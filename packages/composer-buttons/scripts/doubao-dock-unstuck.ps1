@@ -240,7 +240,15 @@ Log ("Cleared. Backup: " + $cj.backup)
 # --- 5. relaunch DSH and verify ---
 if ($AutoRestart) {
     Log 'Relaunching DeepSeek Harness...'
-    Start-Process -FilePath $DshExe
+    # Launch via WMI so DSH is parented by WmiPrvSE (outside this helper's
+    # console and Windows Job). Otherwise DSH inherits the console handle:
+    # closing the helper's black window sends CTRL_CLOSE_EVENT and kills DSH.
+    $launch = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine = ('"' + $DshExe + '"')
+        CurrentDirectory = (Split-Path -Parent $DshExe)
+    }
+    if ($launch.ReturnValue -ne 0) { Log ("ERROR: WMI relaunch failed rc=" + $launch.ReturnValue); exit 5 }
+    Log ('Relaunched DSH pid ' + $launch.ProcessId)
     Start-Sleep -Seconds 15
     $after = (& $node $tmpMjs read $StatePath | Select-Object -Last 1)
     Log ("verify-after-restart: " + $after)

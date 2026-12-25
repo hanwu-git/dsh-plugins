@@ -49,7 +49,7 @@ async function main() {
   const patchText = fs.readFileSync(path.join(PKG, 'cordis.patch.yml'), 'utf8')
   const indexText = fs.readFileSync(ENTRY, 'utf8')
 
-  check('package version 0.3.2', () => assert.equal(pkg.version, '0.3.2'))
+  check('package version 0.3.3', () => assert.equal(pkg.version, '0.3.3'))
   check('files includes scripts/*.ps1', () => assert.ok(pkg.files.includes('scripts/*.ps1')))
   check('bundled script exists', () => assert.ok(fs.statSync(SCRIPT).size > 4000))
   check('script log path uses $PSScriptRoot', () => {
@@ -74,6 +74,11 @@ async function main() {
     assert.ok(scriptText.includes("out.check = 'port-closed'"))
     assert.ok(scriptText.includes('@($aj.barriers).Count'))
     assert.ok(!scriptText.includes('2>$null'))
+  })
+  check('script relaunches DSH detached via WMI (no console inheritance)', () => {
+    assert.ok(scriptText.includes('Invoke-CimMethod -ClassName Win32_Process -MethodName Create'))
+    assert.ok(scriptText.includes('Relaunched DSH pid'))
+    assert.ok(!scriptText.includes('Start-Process -FilePath $DshExe'))
   })
   check('index spawns powershell.exe, never pwsh', () => {
     assert.ok(indexText.includes("spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'"))
@@ -237,6 +242,8 @@ async function main() {
     assert.ok(stage2.includes("'fix-s2-start'"))
     assert.ok(stage2.includes('-AutoRestart'))
     assert.ok(!stage2.includes('powershell.exe'))
+    assert.ok(stage2.includes('GetConsoleWindow'))
+    assert.ok(stage2.includes('ShowWindow'))
     fs.rmSync(path.dirname(f1), { recursive: true, force: true })
   })
 

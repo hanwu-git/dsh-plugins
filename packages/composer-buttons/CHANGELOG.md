@@ -1,5 +1,10 @@
 # 输入框按钮组 更新日志
 
+## 0.3.3 (2026-12-26) — 修复按钮彻底消除黑框且 DSH 不再依附控制台
+- **问题**：0.3.2 去掉嵌套 powershell 后，WMI 创建的隐藏 stage 2 在 Windows 11 Terminal 下仍分配了可见控制台黑框；脚本用 `Start-Process $DshExe` 拉起 DSH 时，DSH 继承该控制台句柄，关框即杀 DSH。
+- **双保险修复**：① `doubao-dock-unstuck.ps1` 的 `-AutoRestart` 改由 `Invoke-CimMethod Win32_Process.Create` 拉起 DSH（父进程为 `WmiPrvSE`，彻底脱离控制台与 Windows Job）；② stage 2 启动时用 Win32 `GetConsoleWindow` + `ShowWindow(hWnd, 0)` 显式隐藏可能弹出的控制台窗口，日志仍写文件与 `composer-buttons-phases.txt`。
+- 验证：`verify-doubao-fix.cjs` **32/32**（新增 WMI 拉起 DSH 与控制台隐藏断言）、`verify-buttons` 40/40、`release-check` 31/31，PS 5.1 对脚本及生成的 stage 2 均解析 0 错误。
+
 ## 0.3.2 (2026-12-26) — 修复按钮不再残留可见控制台窗口
 - **问题**：0.3.1 的「修复」在隐藏 WMI stage 2 里又嵌套启动了一个 `powershell.exe -File doubao-dock-unstuck.ps1 -AutoRestart`，这层分配了可见的 Windows Terminal 控制台；脚本内 `Start-Process $DshExe` 从该控制台拉起 DSH，导致新 DSH 继承其控制台/进程组，关闭黑窗口会连带关闭 DSH。
 - **修复**：stage 2 直接 `& '<script>' -AutoRestart`（去掉嵌套 `powershell.exe`），与「重启」按钮同构：只有一层隐藏的 WMI stage 2，无可见窗口，DSH 不再挂在可关闭的控制台下。

@@ -345,6 +345,14 @@ export async function writeWmiEscape(stage2Body, { label = '', exePath = null } 
     "$phases = Join-Path $env:TEMP 'composer-buttons-phases.txt'",
     "$stamp = { param($s) Add-Content -Path $phases -Value ((Get-Date -Format o) + ' ' + $s) }",
     "& $stamp '" + label + "s2-start'",
+    // Windows Terminal can still show a console for a WMI-created PowerShell
+    // despite -WindowStyle Hidden. Hide the console window explicitly; logs
+    // still go to file via Write-Host / phases.txt.
+    'try {',
+    "  Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ComposerButtonsConsole { [DllImport(\"kernel32.dll\")] public static extern IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); }' -ErrorAction Stop",
+    '  $h = [ComposerButtonsConsole]::GetConsoleWindow()',
+    '  if ($h -ne [IntPtr]::Zero) { [void][ComposerButtonsConsole]::ShowWindow($h, 0) }',
+    '} catch { }',
     '# Let the caller finish sending the HTTP response before the processes die.',
     'Start-Sleep -Milliseconds 800',
     "& $stamp '" + label + "s2-after-sleep'",
