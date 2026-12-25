@@ -1,8 +1,16 @@
 {
   "name": "dsh-memory-nodes",
   "version": "1.1.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/memory-nodes"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Platform and project level long-term memory nodes for the DeepSeek Harness",
   "exports": {
     ".": "./index.js",

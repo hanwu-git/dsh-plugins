@@ -1,8 +1,16 @@
 {
-  "name": "@local/session-docs",
+  "name": "dsh-session-docs",
   "version": "0.2.1",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/session-docs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Adds a session-wide delivered-files list at the end of each completed turn, beside the official delivery cards. Files come from successful present declarations, sorted by modification time.",
   "exports": {
     ".": "./index.js",

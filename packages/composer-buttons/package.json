@@ -1,8 +1,16 @@
 {
-  "name": "@local/composer-buttons",
+  "name": "dsh-composer-buttons",
   "version": "0.3.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/composer-buttons"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "One row of configurable composer buttons — prompt polish, continue, retry, page refresh, app restart — each with a description and an on/off switch in the plugin settings.",
   "exports": {
     ".": "./index.js",

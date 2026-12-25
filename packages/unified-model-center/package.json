@@ -1,8 +1,16 @@
 {
-  "name": "@local/unified-model-center",
+  "name": "dsh-unified-model-center",
   "version": "1.6.1",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/unified-model-center"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Unified model picker that groups every connected provider in one horizontal-tab popup, independent of connector plugin upgrades.",
   "exports": {
     ".": "./index.js",

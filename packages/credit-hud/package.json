@@ -1,8 +1,16 @@
 {
-  "name": "@local/credit-hud",
+  "name": "dsh-credit-hud",
   "version": "0.3.2",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/credit-hud"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Left-bottom credit balance HUD: one entry in the sidebar footer that opens a floating panel listing the current credit balance of every connected platform.",
   "exports": {
     ".": "./index.js",

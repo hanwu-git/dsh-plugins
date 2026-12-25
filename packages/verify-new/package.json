@@ -1,8 +1,16 @@
 {
-  "name": "@local/verify-new",
+  "name": "dsh-verify-new",
   "version": "0.3.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/verify-new"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Check installed DSH plugins for newer versions, diff the changelog, and decide whether to upgrade; writes a Markdown report. Entry: Settings → Plugins → 验新 tab.",
   "exports": {
     ".": "./index.js",

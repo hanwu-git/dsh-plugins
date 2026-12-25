@@ -16,17 +16,17 @@
 **一、模型接入类**
 
 1. **dsh-loomy-connect** — v0.5.4 — Loomy 桌面应用模型接入（模型 Provider）
-2. **@local/unified-model-center** — v1.6.1 — 统一模型中心：跨平台模型选择器
+2. **dsh-unified-model-center** — v1.6.1 — 统一模型中心：跨平台模型选择器
 
 **二、界面增强类**
 
-3. **@local/credit-hud** — v0.3.2 — 积分浮窗：各平台额度一览
-4. **@local/composer-buttons** — v0.3.0 — 输入框按钮组：润色/继续/重试/刷新/重启/检查/修复
+3. **dsh-credit-hud** — v0.3.2 — 积分浮窗：各平台额度一览
+4. **dsh-composer-buttons** — v0.3.0 — 输入框按钮组：润色/继续/重试/刷新/重启/检查/修复
 
 **三、运维管理类**
 
-5. **@local/verify-new** — v0.3.0 — 插件验新：版本检查 + AI 升级分析
-6. **@local/skill-manager** — v0.4.1 — 技能管理：全量技能列表与删除
+5. **dsh-verify-new** — v0.3.0 — 插件验新：版本检查 + AI 升级分析
+6. **dsh-skill-manager** — v0.4.1 — 技能管理：全量技能列表与删除
 
 **四、记忆能力类**
 
@@ -34,7 +34,7 @@
 
 **五、交付呈现类**
 
-8. **@local/session-docs** — v0.2.1 — 会话累计文档：回合末尾交付/改动文件清单（两列卡片）
+8. **dsh-session-docs** — v0.2.1 — 会话累计文档：回合末尾交付/改动文件清单（两列卡片）
 
 ---
 
@@ -57,7 +57,7 @@
 
 **许可证**：MIT（仅供个人学习和研究使用）。
 
-### 2. @local/unified-model-center（统一模型中心）v1.6.1
+### 2. dsh-unified-model-center（统一模型中心）v1.6.1
 
 **功能**：把所有已连接平台（Loomy / Trae / WorkBuddy / Qoder 国内 / Qoder 国际 / 豆包工作）的模型集中到一个选择器，界面完全独立于连接器插件，连接器升级不影响本插件界面。
 
@@ -85,7 +85,7 @@
 
 ## 二、界面增强类
 
-### 3. @local/credit-hud（积分浮窗）v0.3.2
+### 3. dsh-credit-hud（积分浮窗）v0.3.2
 
 **功能**：在侧边栏左下角增加「积分」入口，点击打开浮窗面板，汇总列出每个已接入平台当前积分/额度余额。
 
@@ -99,7 +99,7 @@
 - **快捷入口（0.3.1 新增）**：左下角新增「设置」入口（排在「积分」上方），一键打开设置面板——优先调用官方 `settings.open` 快捷命令，不可用时回落账号菜单的「设置」行。
 - **LongCat 渠道（0.3.2 新增）**：LongCat 走 `dsh-llm-pi-ai` 的 API Key 直连，公开 API 没有余额/用量接口（计费只在 longcat.chat 网页控制台），因此该行**只报告连接状态**，余额单元格显示「—」，不臆造数字。状态由 Host 只读路由 `/plugins/credit-hud/longcat` 读运行中的 LLM 注册表（`listProviders` + `listModels('longcat')`）得出，文案为「N 个模型可用 · 无额度接口」/「未配置 API Key」/「未声明 longcat 路由」。
 
-### 4. @local/composer-buttons（输入框按钮组）v0.3.0
+### 4. dsh-composer-buttons（输入框按钮组）v0.3.0
 
 **功能**：在输入框上方用一行并排放置可配置的功能按钮，替代原本堆叠的「润色提示词行 + 快捷操作行」（dock 插槽每行独占一行，只有单插件独占整行才能保持横排）。统一描边 SVG 图标（14px/1.8 线宽），中文标签两字。
 
@@ -125,7 +125,7 @@
 
 ## 三、运维管理类
 
-### 5. @local/verify-new（插件验新）v0.3.0
+### 5. dsh-verify-new（插件验新）v0.3.0
 
 **功能**：检查已安装的 DSH 插件是否有新版本，对比版本差异与 CHANGELOG，给出是否建议升级的结论，并生成 Markdown 验新报告。
 
@@ -141,7 +141,7 @@
 
 **配置项**：`reportsDir`、`cacheTtlMin`、`requestDelayMs`、`analyzeTimeoutMs`；插件勾选与模型选择在面板内管理。
 
-### 6. @local/skill-manager（技能管理）v0.4.1
+### 6. dsh-skill-manager（技能管理）v0.4.1
 
 **功能**：在「设置 → 技能管理」列出当前 DSH 能调用的全部技能（名称、类别、中文概括、原始说明、`SKILL.md` 路径），并允许删除自己安装的技能。
 
@@ -186,7 +186,7 @@
 
 ## 五、交付呈现类
 
-### 8. @local/session-docs（会话累计文档）v0.2.1
+### 8. dsh-session-docs（会话累计文档）v0.2.1
 
 **功能**：在 DSH 每个已完成回合的末尾，在官方交付卡片之外，新增一个「本次会话累计文档」清单（适配 DSH `^0.3.0-rc.4+`）。v0.2.0 按用户拍板把范围从「只列 present」扩为「present 交付 + 当前会话改动文件」；v0.2.1 把卡片改为**每行两个**的两列布局。
 

@@ -5,4 +5,4 @@
 # everything else is a browser-side sidebar entry + overlay panel.
 - insert:
     - id: credit-hud
-      name: '@local/credit-hud'
+      name: 'dsh-credit-hud'

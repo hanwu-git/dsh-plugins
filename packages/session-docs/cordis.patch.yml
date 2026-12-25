@@ -1,4 +1,4 @@
 - insert:
     - id: session-docs
-      name: '@local/session-docs'
+      name: 'dsh-session-docs'
       config: {}

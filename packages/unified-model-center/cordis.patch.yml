@@ -1,6 +1,6 @@
 - insert:
     - id: unified-model-center
-      name: '@local/unified-model-center'
+      name: 'dsh-unified-model-center'
       config:
         hidden: []
         modelOrder: []

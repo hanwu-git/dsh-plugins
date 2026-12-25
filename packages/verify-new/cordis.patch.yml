@@ -1,6 +1,6 @@
 - insert:
     - id: verify-new
-      name: '@local/verify-new'
+      name: 'dsh-verify-new'
       config:
         cacheTtlMin: 60
         requestDelayMs: 300
