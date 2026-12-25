@@ -31,10 +31,10 @@ export const Config = z.object({
 /** The five self-built bundles this plugin watches for updates. */
 export const WATCHED_PLUGINS = [
   { name: 'dsh-loomy-connect', dir: 'dsh-loomy-connect', dirAlt: null },
-  { name: '@local/unified-model-center', dir: '@local/unified-model-center', dirAlt: null },
+  { name: 'dsh-unified-model-center', dir: 'dsh-unified-model-center', dirAlt: null },
   { name: 'dsh-memory-nodes', dir: 'dsh-memory-nodes', dirAlt: null },
-  { name: '@local/composer-buttons', dir: '@local/composer-buttons', dirAlt: 'composer-buttons' },
-  { name: '@local/credit-hud', dir: '@local/credit-hud', dirAlt: null },
+  { name: 'dsh-composer-buttons', dir: 'dsh-composer-buttons', dirAlt: null },
+  { name: 'dsh-credit-hud', dir: 'dsh-credit-hud', dirAlt: null },
 ]
 
 export const UPDATE_CHECK_PATH = '/plugins/unified-model-center/check-updates'

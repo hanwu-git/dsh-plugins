@@ -1,5 +1,9 @@
 # 统一模型中心 更新日志
 
+## 1.6.2 (2026-12-25)
+- 更新监控清单 `WATCHED_PLUGINS` 跟随包名改名：`@local/unified-model-center`、`@local/composer-buttons`、`@local/credit-hud` 改为 `dsh-unified-model-center`、`dsh-composer-buttons`、`dsh-credit-hud`，按 profile `node_modules` 下的新目录读版本。不改会因名称与索引/目录不一致而检测不到新版本。
+- 自检脚本 `scripts/verify-health.mjs` 的模块 id 断言同步改为 `dsh-unified-model-center`。
+
 ## 1.6.1 (2026-12-24)
 - 新增 LongCat 渠道（`id: longcat`）：LongCat 通过 `@deepseek-ai/dsh-llm-pi-ai` 以 API Key 直连，没有连接器 HTTP 端点，因此用 `staticModels` 静态清单展示；模型清单与 `cordis.patch.yml` 中该路由的 `models` 声明保持一致（当前为 `LongCat-2.5`、`LongCat-2.6-Flash-Preview`）。
 - `loadOne()` 支持 `staticModels`：命中时直接返回该清单并视为已登录，不再请求不存在的插件路由。

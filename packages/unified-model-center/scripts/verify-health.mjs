@@ -65,7 +65,7 @@ const check = (name, cond, detail = '') => {
   console.log(`[${cond ? 'PASS' : 'FAIL'}] ${name}${detail === '' ? '' : ` — ${detail}`}`)
 }
 
-check('module loaded', !!captured && captured.id === '@local/unified-model-center')
+check('module loaded', !!captured && captured.id === 'dsh-unified-model-center')
 if (!captured) process.exit(1)
 
 // Instantiate the factory with React shim; the factory only defines functions.

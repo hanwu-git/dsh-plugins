@@ -149,7 +149,7 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 插件集的版本更新**无需手动盯梢**：
 
 - **统一模型中心（UMC）内置更新检查器**：DSH 启动 30 秒后自动拉取本仓库线上索引，比对已装版本与最新版本。
-- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`@local/unified-model-center`、`dsh-memory-nodes`、`@local/composer-buttons`、`@local/credit-hud`。**`dsh-tool-picker` 与 `@local/verify-new` 不在监视范围内**——用「验新」标签页手动检查即可。
+- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`dsh-unified-model-center`、`dsh-memory-nodes`、`dsh-composer-buttons`、`dsh-credit-hud`。**`dsh-tool-picker` 与 `dsh-verify-new` 不在监视范围内**——用「验新」标签页手动检查即可。
 - 发现有新版本时自动弹窗，列出插件名、版本变化和更新日志；点击「前往更新」直达插件页，逐个确认升级。
 - 不想被某个版本的提醒打扰，点「忽略此版本」即可，下次出新版仍会提醒。
 
@@ -161,21 +161,22 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 - 插件源码在 `packages/`；每个插件保留自己的 `package.json` / `cordis.patch.yml` / `locale` / `icon`。
 - 索引生成与校验：`node scripts/build-index.mjs` / `node scripts/build-index.mjs --check`（等价于 `pnpm index` / `pnpm index:check`）。
 
-### ⚠️ 生效目录：一半插件并不指向本仓库
+### 生效目录：全部指向本仓库（单一源码）
 
-profile 的 `link:` 依赖决定了改动哪里才生效。**改本仓库不等于改到线上生效的那份**：
+本机 profile 的 `link:` 依赖一律指向本仓库，**改本仓库就是改线上生效的那份**，无需再同步副本：
 
-| 插件 | profile 指向 | 在本仓库内？ |
+| 插件 | profile 依赖键 | profile 指向 |
 |---|---|---|
-| `dsh-loomy-connect` | `D:/obj/dsh-mod-sel/packages/loomy-connect` | ✅ 是 |
-| `@local/composer-buttons` | `D:/obj/dsh-mod-sel/packages/composer-buttons` | ✅ 是 |
-| `@local/verify-new` | `D:/obj/dsh-mod-sel/packages/verify-new` | ✅ 是 |
-| `dsh-memory-nodes` | `D:/obj/DHSws/dsh-memory-nodes` | ❌ 否 |
-| `@local/unified-model-center` | `D:/obj/DHSws/dsh-unified-model-center` | ❌ 否 |
-| `@local/credit-hud` | `D:/obj/DHSws/_migrate/credit-hud` | ❌ 否 |
-| `dsh-tool-picker` | `D:/obj/DHSws/_migrate/dsh-tool-picker` | ❌ 否 |
+| `dsh-loomy-connect` | `dsh-loomy-connect` | `packages/loomy-connect` |
+| `dsh-composer-buttons` | `dsh-composer-buttons` | `packages/composer-buttons` |
+| `dsh-verify-new` | `dsh-verify-new` | `packages/verify-new` |
+| `dsh-session-docs` | `dsh-session-docs` | `packages/session-docs` |
+| `dsh-skill-manager-ui` | `dsh-skill-manager-ui` | `packages/skill-manager` |
+| `dsh-unified-model-center` | `dsh-unified-model-center` | `packages/unified-model-center` |
+| `dsh-credit-hud` | `dsh-credit-hud` | `packages/credit-hud` |
+| `dsh-memory-nodes` | `dsh-memory-nodes` | `packages/memory-nodes` |
 
-改这 4 个插件的本仓库源码后，**必须同步到上表对应的生效目录**才会真正生效；否则改完看不到效果。
+约定：**一个插件只有一个身份**——`dependencies` 的键、`dsh.profile.bundles` 的条目、包内 `package.json` 的 `name` 三者必须完全一致，且只登记一个键；否则插件页会出现一行启用、一行停用的重复项。原 `D:/obj/DHSws/` 下的副本已于 2026-12-25 归档到 `D:/obj/DHSws/_archive/20261225-converge/`，不再参与加载。
 
 ## 发布到插件市场
 
