@@ -837,8 +837,9 @@ window.__ModuleLoader__.load({
         border:.5px solid var(--dsw-alias-border-l3,#4a4a55);border-radius:7px;padding:3px 11px;
         background:transparent;color:var(--dsw-alias-label-primary,#e8e8ea)}
       .umc-team-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16))}
-      .umc-team-btn.primary{background:var(--dsw-alias-brand-primary,#4f8cff);border-color:transparent;
-        color:var(--dsw-alias-bg-base,#101014)}
+      /* --dsw-alias-brand-primary can resolve to near-white in DSH's dark theme;
+         white text on it becomes invisible. Use a fixed high-contrast accent. */
+      .umc-team-btn.primary{background:#4f8cff;border-color:transparent;color:#fff}
       .umc-team-btn:disabled{opacity:.55;cursor:default}
       .umc-empty{padding:18px;text-align:center;color:var(--dsw-alias-label-tertiary,#6e6e78);font-size:12px}
       /* ---- Tabbit connection strip (inside the model popup) ---- */
@@ -867,7 +868,7 @@ window.__ModuleLoader__.load({
       .umc-upd-btn{appearance:none;font:inherit;font-size:12px;line-height:1.5;cursor:pointer;border:.5px solid var(--dsw-alias-border-l3,#4a4a55);
         border-radius:8px;padding:5px 12px;background:transparent;color:var(--dsw-alias-label-primary,#e8e8ea)}
       .umc-upd-btn:hover{background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.16))}
-      .umc-upd-btn.primary{background:var(--dsw-alias-brand-primary,#4f8cff);border-color:transparent;color:#fff}
+      .umc-upd-btn.primary{background:#4f8cff;border-color:transparent;color:#fff}
       /* Hide the native picker anchor when our component explicitly marks it.
          The class is applied by JS only after the anchor is located, so a
          failed detection never hides the user's only picker. */
@@ -881,8 +882,8 @@ window.__ModuleLoader__.load({
         padding:5px 11px;background:transparent;color:var(--dsw-alias-label-primary,#e8e8ea);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
       .umc-set-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16))}
       .umc-set-btn:disabled{opacity:.45;cursor:default}
-      .umc-set-btn.primary{background:var(--dsw-alias-brand-primary,#4f8cff);border-color:transparent;color:#fff}
-      .umc-set-btn.primary:hover:not(:disabled){filter:brightness(1.08);background:var(--dsw-alias-brand-primary,#4f8cff)}
+      .umc-set-btn.primary{background:#4f8cff;border-color:transparent;color:#fff}
+      .umc-set-btn.primary:hover:not(:disabled){filter:brightness(1.08);background:#4f8cff}
       .umc-set-btn.primary:disabled{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16));color:var(--dsw-alias-label-tertiary,#6e6e78)}
       .umc-set-search{flex:1 1 200px;max-width:320px;height:30px;box-sizing:border-box;
         border:0.5px solid var(--dsw-alias-border-l4,#55555f);border-radius:var(--dsw-radius-md,8px);

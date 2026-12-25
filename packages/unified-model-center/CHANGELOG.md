@@ -1,5 +1,8 @@
 # 统一模型中心 更新日志
 
+## 1.6.5 (2026-12-26)
+- 修复设置页「保存到配置」等 primary 按钮在深色主题下发白看不清：DSH 的 `--dsw-alias-brand-primary` 在当前主题解析为近白色，与白字重叠；`.umc-set-btn.primary` / `.umc-upd-btn.primary` / `.umc-team-btn.primary` 改用固定高对比蓝 `#4f8cff` 配白字，禁用态仍用低对比灰。
+
 ## 1.6.4 (2026-12-25)
 - 模型中心弹窗底部集成原生「智能体团队协作」开关：模型中心隐藏原生 `conversation.input.model` 锚点时一并遮住的团队选项现可在选模型时直接开启/关闭，读写同一份 `agentTeam` 投影与 `remote.agentTeams.setEnabled`，文案复用 DSH `agent-team` 语言字典。
 - 完整保留原生语义：仅根会话显示；会话已使用过模型时关闭需二次确认；保存失败行内提示可重试；锁定或投影未就绪时禁用开关。
