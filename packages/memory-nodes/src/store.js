@@ -105,6 +105,10 @@ async function ensureDir(dir) { await fsp.mkdir(dir, { recursive: true }); retur
 
 /* ---------- raw layer ---------- */
 
+// Serialize seq assignment per node directory: concurrent memory_write calls
+// otherwise read the same last seq and append duplicate seq lines.
+const appendQueues = new Map();
+
 /** Append one raw record; returns the stored record with its assigned seq. Masks credentials at the single write choke point. */
 export async function appendRaw(node, workspacePath, { kind, text, sessionId }) {
   if (!text || !String(text).trim()) throw new Error('memory_write: text must be non-empty');
@@ -113,12 +117,21 @@ export async function appendRaw(node, workspacePath, { kind, text, sessionId }) 
   if (!VALID.has(kind)) throw new Error(`memory_write: kind must be one of ${[...VALID].join('|')}`);
   const dir = await ensureDir(nodeDir(node, workspacePath));
   const rawPath = path.join(dir, 'raw.jsonl');
-  const { lines, trimmed } = await readRawLines(rawPath);
-  const seq = (lines.length > 0 ? lines[lines.length - 1].seq : 0) + 1;
-  const record = { seq, ts: new Date().toISOString(), ...(sessionId ? { sessionId } : {}), kind, text: maskSecrets(String(text)) };
-  await fsp.appendFile(rawPath, JSON.stringify(record) + '\n', 'utf8');
-  if (trimmed) await trimRaw(node, workspacePath);
-  return record;
+  const tail = appendQueues.get(dir) ?? Promise.resolve();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  appendQueues.set(dir, tail.then(() => gate));
+  await tail;
+  try {
+    const { lines, trimmed } = await readRawLines(rawPath);
+    const seq = (lines.length > 0 ? Number(lines[lines.length - 1].seq) || 0 : 0) + 1;
+    const record = { seq, ts: new Date().toISOString(), ...(sessionId ? { sessionId } : {}), kind, text: maskSecrets(String(text)) };
+    await fsp.appendFile(rawPath, JSON.stringify(record) + '\n', 'utf8');
+    if (trimmed) await trimRaw(node, workspacePath);
+    return record;
+  } finally {
+    release();
+  }
 }
 
 async function readRawLines(rawPath) {

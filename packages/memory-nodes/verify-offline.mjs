@@ -352,6 +352,18 @@ let service, captured, llmOutput = [];
 
 // ---------- summary ----------
 service.dispose();
+
+// ---------- 13. concurrent appendRaw must not assign duplicate seq ----------
+{
+  const results = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+    store.appendRaw(store.PLATFORM, null, { kind: 'fact', text: '并发写入 ' + i })));
+  const seqs = results.map(r => r.seq);
+  check('Q1 concurrent appends get distinct seqs', new Set(seqs).size === seqs.length, seqs.join(','));
+  const seq = seqs[0];
+  const removed = await store.deleteRawRecord(store.PLATFORM, null, seq);
+  check('Q2 deleteRawRecord removes exact seq', removed === true
+    && !(await store.readRawSince(store.PLATFORM, null, 0)).some(r => r.seq === seq));
+}
 const fails = results.filter(r => !r.ok);
 console.log('--- SUMMARY ' + (results.length - fails.length) + '/' + results.length + ' passed');
 if (fails.length > 0) {

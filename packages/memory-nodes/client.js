@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-memory-nodes',
   factory(require) {
     const React = require('react')
-    const { useEffect, useCallback, useState } = React
+    const { useEffect, useCallback, useState, useRef } = React
     const h = React.createElement
 
     const NS = 'settings.memoryNodes'
@@ -226,20 +226,23 @@ window.__ModuleLoader__.load({
       const [newText, setNewText] = useState('')
       const [confirmDelete, setConfirmDelete] = useState(false)
       const [showGuide, setShowGuide] = useState(false)
+      const [rawTick, setRawTick] = useState(0)
+      const rawReq = useRef(0)
 
       useEffect(() => { setDraft(entry.compiled ?? '') }, [entry.compiled, entry.meta?.updatedAt])
       useEffect(() => { setConfirmDelete(false) }, [key])
 
       const loadRaw = useCallback(async () => {
+        const req = ++rawReq.current
         try {
           const res = await rawApi.list(entry)
-          setRawRecords(res.records ?? [])
-        } catch { setRawRecords([]) }
+          if (req === rawReq.current) setRawRecords(res.records ?? [])
+        } catch { if (req === rawReq.current) setRawRecords([]) }
       }, [rawApi.list, entry])
 
       useEffect(() => {
         if (showRaw) void loadRaw()
-      }, [showRaw, entry.rawCount, loadRaw])
+      }, [showRaw, entry.rawCount, rawTick, loadRaw])
 
       const dirty = draft !== original
       const used = utf8Bytes(draft)
@@ -339,7 +342,7 @@ window.__ModuleLoader__.load({
           rawRecords === null ? h('p', { className: 'dmn-intro' }, t('loading')) : null,
           rawRecords && rawRecords.length === 0 ? h('p', { className: 'dmn-intro' }, t('rawEmpty')) : null,
           rawRecords && rawRecords.length > 0 ? h('div', { className: 'dmn-rawList' },
-            rawRecords.map(r => h('div', { className: 'dmn-rawItem', key: r.seq },
+            rawRecords.map((r, idx) => h('div', { className: 'dmn-rawItem', key: `${r.seq}:${idx}` },
               h('div', { className: 'dmn-rawBody' },
                 h('span', { className: 'dmn-rawHead' },
                   `#${r.seq} · ${r.ts ? fmtTime(r.ts) : ''} · ${KIND_LABEL[r.kind] ?? r.kind}`,
@@ -349,7 +352,10 @@ window.__ModuleLoader__.load({
               ),
               h('button', {
                 type: 'button', className: 'dmn-btn dmn-danger', disabled: busy,
-                onClick: () => onDeleteRaw(entry, r.seq),
+                onClick: async () => {
+                  await onDeleteRaw(entry, r.seq)
+                  setRawTick(v => v + 1)
+                },
               }, t('rawDelete')),
             )),
           ) : null,
@@ -372,6 +378,7 @@ window.__ModuleLoader__.load({
                 onClick: async () => {
                   await rawApi.add(entry, newKind, newText)
                   setNewText('')
+                  setRawTick(v => v + 1)
                 },
               }, t('rawAdd')),
             ),
