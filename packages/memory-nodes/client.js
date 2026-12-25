@@ -43,6 +43,8 @@ window.__ModuleLoader__.load({
       neverCompiled: '尚未编译 —— 写入原始记录后可触发首次编译。',
       compile: '立即编译',
       compileConcise: '精简编译',
+      compileTip: '把「待编译」的原始记录交给模型合并、去重并重写五节编译层；没有新增记录时跳过。',
+      compileConciseTip: '即使没有新记录，也让模型重写并压缩现有编译层至 4096 B 预算内，用于精简过长的记忆。',
       compiling: '编译中…',
       compileDone: '编译完成。',
       compileSkipped: '没有新的原始记录，跳过编译。',
@@ -97,6 +99,8 @@ window.__ModuleLoader__.load({
       neverCompiled: 'Not compiled yet — records can be compiled after the first write.',
       compile: 'Compile now',
       compileConcise: 'Compact compile',
+      compileTip: 'Merge pending raw records into the five-section compiled layer; skipped when there are no new records.',
+      compileConciseTip: 'Rewrite and compress the existing compiled layer into the 4096 B budget even without new records.',
       compiling: 'Compiling…',
       compileDone: 'Compilation finished.',
       compileSkipped: 'No new raw records; skipped.',
@@ -229,11 +233,11 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'dmn-bar' },
             h('button', {
-              type: 'button', className: 'dmn-btn', disabled: busy,
+              type: 'button', className: 'dmn-btn', disabled: busy, title: t('compileTip'),
               onClick: () => onCompile(entry, false),
             }, busy ? t('compiling') : t('compile')),
             h('button', {
-              type: 'button', className: 'dmn-btn', disabled: busy,
+              type: 'button', className: 'dmn-btn', disabled: busy, title: t('compileConciseTip'),
               onClick: () => onCompile(entry, true),
             }, t('compileConcise')),
             !isPlatform ? h('button', {
