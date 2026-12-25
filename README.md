@@ -149,7 +149,7 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 插件集的版本更新**无需手动盯梢**：
 
 - **统一模型中心（UMC）内置更新检查器**：DSH 启动 30 秒后自动拉取本仓库线上索引，比对已装版本与最新版本。
-- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`dsh-unified-model-center`、`dsh-memory-nodes`、`dsh-composer-buttons`、`dsh-credit-hud`。**`dsh-tool-picker` 与 `dsh-verify-new` 不在监视范围内**——用「验新」标签页手动检查即可。
+- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`dsh-unified-model-center`、`dsh-memory-nodes`、`dsh-composer-buttons`、`dsh-credit-hud`。**其余 3 个自研插件（`dsh-session-docs`、`dsh-skill-manager-ui`、`dsh-verify-new`）不在自动监视范围内**——用「验新」标签页手动检查即可。
 - 发现有新版本时自动弹窗，列出插件名、版本变化和更新日志；点击「前往更新」直达插件页，逐个确认升级。
 - 不想被某个版本的提醒打扰，点「忽略此版本」即可，下次出新版仍会提醒。
 
