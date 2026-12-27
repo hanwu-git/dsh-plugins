@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.4",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -66,11 +66,11 @@
       "versions": [
         {
           "version": "1.6.5",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.2.4",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.3.3",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.2",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/verify-new"
           },
           "engines": {
@@ -241,11 +241,11 @@
       "versions": [
         {
           "version": "0.4.1",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/skill-manager"
           },
           "engines": {
@@ -276,12 +276,47 @@
       "versions": [
         {
           "version": "0.2.1",
-          "publishTimestamp": 1798217592,
+          "publishTimestamp": 1798342629,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "03be3df6038547fd6707e8824e4c84c54e1b9d90",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
             "path": "packages/session-docs"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.4"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-todolist-panel",
+      "title": {
+        "en": "Todo panel",
+        "zh": "待办面板"
+      },
+      "description": {
+        "en": "Manage a local todolist.md (defaults to D:\\BD_work\\TODOLIST\\todolist.md, any path can be set in settings) in a floating window or sidebar panel: urgency-sorted list, full 10-field task details, conversational entry with confirmation before backup and write, online-doc status tracking, weekly backups and task reports.",
+        "zh": "管理本地 todolist.md（默认 D:\\BD_work\\TODOLIST\\todolist.md，可在设置里改成任意路径）：左下角浮窗与侧栏面板双模式、按紧急度排序的任务列表、10 字段任务详情、对话式补录（模型只判断与追问，确认后写前备份再落盘）、在线文档状态标注、每周一版备份与任务报告。"
+      },
+      "icon": "icons/todolist-panel.svg",
+      "author": "hanwu-git",
+      "repository": {
+        "url": "https://github.com/hanwu-git/dsh-plugins",
+        "directory": "packages/todolist-panel"
+      },
+      "dist-tags": {
+        "latest": "1.0.0"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1798342629,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/hanwu-git/dsh-plugins",
+            "commit": "48441155c08d607f3939507fe7e17ec225882816",
+            "path": "packages/todolist-panel"
           },
           "engines": {
             "dsh": "^0.3.0-rc.4"
