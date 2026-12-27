@@ -12,8 +12,8 @@
 │   ├── memory-nodes/
 │   ├── composer-buttons/
 │   ├── credit-hud/
-│   ├── tool-picker/
 │   ├── verify-new/
+│   ├── session-docs/        # 会话累计文档：每轮末尾列出本次交付的文件
 │   ├── skill-manager/       # 技能管理：列出并删除已装技能
 │   └── todolist-panel/      # 待办面板：浮窗 + 侧栏双模式管理 todolist.md
 ├── docs/              # 设计文档、资料汇总、原型、开发坑记、发布约定
@@ -31,15 +31,17 @@
 
 | 插件 | 版本 | 发布 | 作用 |
 |---|---|---|---|
-| `@local/unified-model-center` | 1.5.0 | 市场 | 统一模型中心：横排标签宽弹窗，集中所有平台模型（含 Tabbit 国内/国际），点击即切；**同时承担插件集的更新提醒** |
-| `@local/composer-buttons` | 0.2.7 | 市场 | 输入框下一行按钮组：润色提示词 / 继续 / 重试 / 刷新页面 / 重启应用，每个按钮可开关、可自定义说明；重试可带回图片与附件 |
-| `dsh-memory-nodes` | 1.1.0 | 市场 | 平台级 + 项目级长期记忆节点，自动注入每个会话，下拉选项目查看记忆 |
-| `dsh-loomy-connect` | 0.5.1 | 市场 | Loomy 桌面端模型接入 DSH；积分胶囊、倍率弹层、多账号选择 |
-| `@local/credit-hud` | 0.3.1 | 市场 | 左下角积分浮窗，汇总 Trae / WorkBuddy / Qoder / Loomy / Tabbit / 豆包工作 各平台余额 |
-| `dsh-tool-picker` | 0.1.2 | 市场 | 设置中勾选对话可用的工具；未勾选的不再提供给模型，插件本身照常安装 |
-| `@local/verify-new` | 0.3.0 | 市场 | 插件验新：扫描已装插件有无新版本、对比 CHANGELOG、AI 给出升级建议、一键更新到最新版并生成 Markdown 报告 |
-| `@local/skill-manager` | 0.3.0 | 市场 | 技能管理：设置里列出全部技能（名称/类别/中文概括），支持搜索、类别筛选、排序、展开详情，并删除自己安装的技能 |
-| `dsh-todolist-panel` | 1.0.0 | 市场 | 待办面板：浮窗（620px 表格）+ 侧栏（卡片）双模式管理 `todolist.md`，按紧急度排序、10 字段详情、对话补录（缺必填字段自动追问）、在线文档状态标注与增删、可配置周备份时间与任务报告 |
+| `dsh-unified-model-center` | 1.6.6 | 市场 | 统一模型中心：横排标签宽弹窗，集中所有平台模型（含 Tabbit 国内/国际），点击即切；**同时承担插件集的更新提醒** |
+| `dsh-composer-buttons` | 0.3.4 | 市场 | 输入框下一行按钮组：润色提示词 / 继续 / 重试 / 刷新页面 / 重启应用，每个按钮可开关、可自定义说明；重试可带回图片与附件 |
+| `dsh-memory-nodes` | 1.2.5 | 市场 | 平台级 + 项目级长期记忆节点，自动注入每个会话，下拉选项目查看记忆 |
+| `dsh-loomy-connect` | 0.5.5 | 市场 | Loomy 桌面端模型接入 DSH；积分胶囊、倍率弹层、多账号选择 |
+| `dsh-credit-hud` | 0.3.3 | 市场 | 左下角积分浮窗，汇总 Trae / WorkBuddy / Qoder / Loomy / Tabbit / 豆包工作 各平台余额 |
+| `dsh-verify-new` | 0.3.1 | 市场 | 插件验新：扫描已装插件有无新版本、对比 CHANGELOG、AI 给出升级建议、一键更新到最新版并生成 Markdown 报告 |
+| `dsh-skill-manager-ui` | 0.4.2 | 市场 | 技能管理：设置里列出全部技能（名称/类别/中文概括），支持搜索、类别筛选、排序、展开详情，并删除自己安装的技能 |
+| `dsh-session-docs` | 0.2.2 | 市场 | 会话累计文档：每轮回复末尾列出本次会话通过 `present` 交付的文件清单，按修改时间倒序 |
+| `dsh-todolist-panel` | 1.0.1 | 市场 | 待办面板：浮窗（620px 表格）+ 侧栏（卡片）双模式管理 `todolist.md`，按紧急度排序、10 字段详情、对话补录（缺必填字段自动追问）、在线文档状态标注与增删、可配置周备份时间与任务报告 |
+
+9 个插件的 `engines.dsh` 统一为 `>=0.3.0-0 <0.5.0-0`：覆盖 DSH 0.3 系列与 **0.4 大版本下的全部小版本**（0.4.0 ~ 0.4.x，正式版），不含 0.5.0。注意 semver 的预发布规则会排除 `0.4.0-alpha/rc` 这类 0.4 预发布版；若将来要在 0.4 预发布上安装，需改写成两段式 `^0.3.0-rc.4 || ^0.4.0-0`。版本号以各包 `package.json` 为准，本表随发布同步更新。
 
 ## 插件验新（verify-new）
 
@@ -151,7 +153,7 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 插件集的版本更新**无需手动盯梢**：
 
 - **统一模型中心（UMC）内置更新检查器**：DSH 启动 30 秒后自动拉取本仓库线上索引，比对已装版本与最新版本。
-- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`dsh-unified-model-center`、`dsh-memory-nodes`、`dsh-composer-buttons`、`dsh-credit-hud`。**其余 3 个自研插件（`dsh-session-docs`、`dsh-skill-manager-ui`、`dsh-verify-new`）不在自动监视范围内**——用「验新」标签页手动检查即可。
+- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`dsh-unified-model-center`、`dsh-memory-nodes`、`dsh-composer-buttons`、`dsh-credit-hud`。**其余 4 个自研插件（`dsh-session-docs`、`dsh-skill-manager-ui`、`dsh-verify-new`、`dsh-todolist-panel`）不在自动监视范围内**——用「验新」标签页手动检查即可。
 - 发现有新版本时自动弹窗，列出插件名、版本变化和更新日志；点击「前往更新」直达插件页，逐个确认升级。
 - 不想被某个版本的提醒打扰，点「忽略此版本」即可，下次出新版仍会提醒。
 
@@ -183,7 +185,7 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 
 ## 发布到插件市场
 
-1. 在 `packages/*/package.json` 确认 `engines.dsh` 与显示元数据（`locale/{zh,en}.json` 的 `meta.title/description`）。
+1. 在 `packages/*/package.json` 确认 `engines.dsh` 与显示元数据（`locale/{zh,en}.json` 的 `meta.title/description`）。`engines.dsh` 统一写 `>=0.3.0-0 <0.5.0-0`（0.3 起、0.4 全小版本、不含 0.5）。坑：semver 的预发布规则要求「版本号带预发布标记时，范围内必须有一个同号段且带预发布标记的比较器」，所以单段范围会排除 `0.4.0-alpha/rc`；要覆盖 0.4 预发布须改写成 `^0.3.0-rc.4 || ^0.4.0-0`。
 2. 运行 `node scripts/build-index.mjs` 生成 `index.json`（`source.type=git`，指向当前 HEAD 的 40 位 commit，支持发现页一键更新）。
 3. 修 bug 升 patch 版本、加功能升 minor 版本；`scripts/build-index.mjs` 的 `PLUGIN_DIRS` 与 `packages/` 下**要发布的**目录保持同步。
 4. 推送代码与索引；其他 DSH 的 UMC 会在 30 秒内自动检测到新版本并提醒用户更新。

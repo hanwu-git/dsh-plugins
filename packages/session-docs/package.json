@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-docs",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -44,7 +44,7 @@
   },
   "engines": {
     "node": ">=22",
-    "dsh": "^0.3.0-rc.4"
+    "dsh": ">=0.3.0-0 <0.5.0-0"
   },
   "peerDependencies": {
     "zod": ">=4 <5"

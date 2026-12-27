@@ -1,5 +1,9 @@
 # 输入框按钮组 更新日志
 
+## 0.3.4 (2026-12-27)
+- `engines.dsh` 改为 `>=0.3.0-0 <0.5.0-0`：兼容 DSH 0.3 系列与 **0.4 大版本下全部小版本**（0.4.0 ~ 0.4.x），上限不含 0.5.0。
+- 注意 semver 预发布规则：单段范围会排除 `0.4.0-alpha/rc`，若将来需要在 0.4 预发布上安装，需改写成 `^0.3.0-rc.4 || ^0.4.0-0`。
+
 ## 0.3.3 (2026-12-26) — 修复按钮彻底消除黑框且 DSH 不再依附控制台
 - **问题**：0.3.2 去掉嵌套 powershell 后，WMI 创建的隐藏 stage 2 在 Windows 11 Terminal 下仍分配了可见控制台黑框；脚本用 `Start-Process $DshExe` 拉起 DSH 时，DSH 继承该控制台句柄，关框即杀 DSH。
 - **双保险修复**：① `doubao-dock-unstuck.ps1` 的 `-AutoRestart` 改由 `Invoke-CimMethod Win32_Process.Create` 拉起 DSH（父进程为 `WmiPrvSE`，彻底脱离控制台与 Windows Job）；② stage 2 启动时用 Win32 `GetConsoleWindow` + `ShowWindow(hWnd, 0)` 显式隐藏可能弹出的控制台窗口，日志仍写文件与 `composer-buttons-phases.txt`。
