@@ -6,7 +6,7 @@
 
 ```
 .
-├── packages/          # 插件源码（每个目录一个 bundle，共 8 个）
+├── packages/          # 插件源码（每个目录一个 bundle，共 9 个）
 │   ├── loomy-connect/
 │   ├── unified-model-center/
 │   ├── memory-nodes/
@@ -14,7 +14,8 @@
 │   ├── credit-hud/
 │   ├── tool-picker/
 │   ├── verify-new/
-│   └── skill-manager/       # 技能管理：列出并删除已装技能
+│   ├── skill-manager/       # 技能管理：列出并删除已装技能
+│   └── todolist-panel/      # 待办面板：浮窗 + 侧栏双模式管理 todolist.md
 ├── docs/              # 设计文档、资料汇总、原型、开发坑记、发布约定
 ├── icons/             # 市场索引引用的图标（每个已发布插件一个 svg）
 ├── scripts/           # build-index.mjs：生成并校验市场索引
@@ -26,7 +27,7 @@
 
 ## 插件清单
 
-8 个插件互相独立、可按需选装，但**组合使用体验最佳**——推荐全部安装。
+9 个插件互相独立、可按需选装，但**组合使用体验最佳**——推荐全部安装。
 
 | 插件 | 版本 | 发布 | 作用 |
 |---|---|---|---|
@@ -38,6 +39,7 @@
 | `dsh-tool-picker` | 0.1.2 | 市场 | 设置中勾选对话可用的工具；未勾选的不再提供给模型，插件本身照常安装 |
 | `@local/verify-new` | 0.3.0 | 市场 | 插件验新：扫描已装插件有无新版本、对比 CHANGELOG、AI 给出升级建议、一键更新到最新版并生成 Markdown 报告 |
 | `@local/skill-manager` | 0.3.0 | 市场 | 技能管理：设置里列出全部技能（名称/类别/中文概括），支持搜索、类别筛选、排序、展开详情，并删除自己安装的技能 |
+| `dsh-todolist-panel` | 1.0.0 | 市场 | 待办面板：浮窗（620px 表格）+ 侧栏（卡片）双模式管理 `todolist.md`，按紧急度排序、10 字段详情、对话补录（缺必填字段自动追问）、在线文档状态标注与增删、可配置周备份时间与任务报告 |
 
 ## 插件验新（verify-new）
 
@@ -175,6 +177,7 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 | `dsh-unified-model-center` | `dsh-unified-model-center` | `packages/unified-model-center` |
 | `dsh-credit-hud` | `dsh-credit-hud` | `packages/credit-hud` |
 | `dsh-memory-nodes` | `dsh-memory-nodes` | `packages/memory-nodes` |
+| `dsh-todolist-panel` | `dsh-todolist-panel` | `packages/todolist-panel` |
 
 约定：**一个插件只有一个身份**——`dependencies` 的键、`dsh.profile.bundles` 的条目、包内 `package.json` 的 `name` 三者必须完全一致，且只登记一个键；否则插件页会出现一行启用、一行停用的重复项。原 `D:/obj/DHSws/` 下的副本已于 2026-12-25 归档到 `D:/obj/DHSws/_archive/20261225-converge/`，不再参与加载。
 

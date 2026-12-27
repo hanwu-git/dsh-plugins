@@ -1,0 +1,9 @@
+{
+  "meta": {
+    "title": "待办面板",
+    "description": "管理本地 todolist.md（默认 D:\\BD_work\\TODOLIST\\todolist.md，可在设置里改成任意路径）：左下角浮窗与侧栏面板双模式、按紧急度排序的任务列表、10 字段任务详情、对话式补录（模型只判断与追问，确认后写前备份再落盘）、在线文档状态标注、每周一版备份与任务报告。",
+    "detail": "docs/DETAIL.md"
+  },
+  "nav": "待办",
+  "entry": "待办"
+}

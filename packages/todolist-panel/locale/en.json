@@ -1,0 +1,9 @@
+{
+  "meta": {
+    "title": "Todo panel",
+    "description": "Manage a local todolist.md (defaults to D:\\BD_work\\TODOLIST\\todolist.md, any path can be set in settings) in a floating window or sidebar panel: urgency-sorted list, full 10-field task details, conversational entry with confirmation before backup and write, online-doc status tracking, weekly backups and task reports.",
+    "detail": "docs/DETAIL.md"
+  },
+  "nav": "Todos",
+  "entry": "Todos"
+}

@@ -1,0 +1,21 @@
+# 待办面板：默认指向老韩的 todolist.md；设置里改的路径保存在浏览器本地，
+# 并随请求传给 Host，无需重启插件。
+- insert:
+    - id: todolist-panel
+      name: 'dsh-todolist-panel'
+      config:
+        filePath: 'D:\BD_work\TODOLIST\todolist.md'
+        reportDir: 'D:\BD_work\TODOLIST\reports'
+        backupDir: 'D:\BD_work\TODOLIST\.dsh\backup'
+        backupWeekly: true
+        backupWeekday: 1
+        backupHour: 9
+        backupMinute: 0
+        backupKeep: 0
+        backupBeforeWrite: false
+        mode: 'overlay'
+        provider: ''
+        model: ''
+        followSessionModel: true
+        showClosed: false
+        defaultListLimit: 50

@@ -44,6 +44,7 @@ const PLUGIN_DIRS = [
   'verify-new',
   'skill-manager',
   'session-docs',
+  'todolist-panel',
 ]
 
 function gitHead() {

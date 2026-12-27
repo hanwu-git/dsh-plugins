@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>待办面板 UI 草案 v0.2</title>
+<style>
+  :root{
+    --bg:#141518; --panel:#1e2024; --panel2:#26282d; --panel3:#2d3036;
+    --border:#383b42; --border2:#454952;
+    --text:#e7e8eb; --muted:#9aa0a9; --dim:#6f757e;
+    --accent:#4d7cfe; --accent2:#3b64d6;
+    --ok:#3fb950; --warn:#d29922; --danger:#f85149;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:26px 30px 46px; background:var(--bg); color:var(--text);
+    font:13px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .board{display:flex; flex-wrap:wrap; gap:30px 36px; align-items:flex-start}
+  .cap{font-size:13px; color:var(--muted); margin-bottom:8px; display:flex; align-items:baseline; gap:8px}
+  .cap b{color:var(--text); font-size:14px}
+  .cap span{color:var(--dim); font-size:12px}
+  .win{background:var(--panel); border:1px solid var(--border2); border-radius:12px; overflow:hidden;
+       box-shadow:0 18px 48px rgba(0,0,0,.45); position:relative}
+  .hd{display:flex; align-items:center; gap:10px; padding:11px 14px; border-bottom:1px solid var(--border);
+      background:linear-gradient(180deg,#232529,#1e2024)}
+  .hd .t{font-size:15px; font-weight:600; letter-spacing:.2px}
+  .hd .stat{font-size:12px; color:var(--muted); background:var(--panel3); padding:2px 8px; border-radius:20px}
+  .hd .sp{flex:1}
+  .ico{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:var(--panel3);color:var(--muted);font-size:13px}
+  .ico.on{background:var(--accent); color:#fff}
+  .modelbar{display:flex; align-items:center; gap:8px; padding:6px 14px; border-bottom:1px solid var(--border);
+            background:#1b1d21; font-size:11.5px; color:var(--muted)}
+  .chip{display:inline-flex; align-items:center; gap:6px; background:var(--panel3); border:1px solid var(--border);
+        border-radius:6px; padding:1px 8px; color:var(--text); font-size:11.5px}
+  .chip .dot{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+  .link{color:var(--accent); cursor:pointer}
+  .btn{border:1px solid var(--border2); background:var(--panel3); color:var(--text); border-radius:7px;
+       padding:5px 12px; font-size:12px; white-space:nowrap}
+  .btn.pri{background:var(--accent); border-color:var(--accent2); color:#fff; font-weight:500}
+  .btn.ghost{background:transparent}
+  .btn.sm{padding:3px 9px; font-size:11.5px}
+  .foot{display:flex; align-items:center; gap:8px; padding:7px 14px; border-top:1px solid var(--border);
+        font-size:11px; color:var(--dim); background:#191b1e}
+  .foot .path{font-family:Consolas,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1}
+
+  /* ---------- 宽列表：表格 ---------- */
+  .tbl{width:100%; border-collapse:collapse; font-size:12px}
+  .tbl th{position:sticky; top:0; background:#1b1d21; color:var(--dim); font-weight:500; font-size:11px;
+          text-align:left; padding:7px 10px; border-bottom:1px solid var(--border); letter-spacing:.3px}
+  .tbl td{padding:8px 10px; border-bottom:1px solid rgba(255,255,255,.045); vertical-align:middle}
+  .tbl tr:hover td{background:rgba(255,255,255,.035)}
+  .tbl .c-task{width:44%}
+  .tbl .c-proj{width:15%}
+  .tbl .c-crt{width:14%}
+  .tbl .c-due{width:15%}
+  .tbl .c-st{width:12%; text-align:right}
+  .tid{font-family:Consolas,monospace; color:var(--muted); font-size:11.5px}
+  .desc{color:var(--text); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:1px}
+  .sub{font-size:11px; color:var(--dim)}
+  .mono-sm{font-family:Consolas,monospace; font-size:11.5px; color:#c3c7ce}
+  .late{color:#ff9d95}
+  .st{font-size:11px; padding:1px 7px; border-radius:20px; border:1px solid var(--border2); color:var(--muted); white-space:nowrap}
+  .st.wait{color:#9ecbff; border-color:#2b4a7a}
+  .st.done{color:#7ee787; border-color:#235c2c}
+  .st.late{color:#ff9d95; border-color:#7a2f2a; background:rgba(248,81,73,.12)}
+  .grp{display:flex; align-items:center; gap:8px; padding:8px 12px 4px; font-size:11px; letter-spacing:.6px; color:var(--dim)}
+  .grp .n{background:var(--panel3); border-radius:20px; padding:0 6px; color:var(--muted)}
+  .more{padding:9px 12px; font-size:11.5px; color:var(--muted); border-top:1px solid var(--border)}
+
+  /* ---------- 窄列表：卡片 ---------- */
+  .card{padding:9px 12px; border-bottom:1px solid rgba(255,255,255,.05)}
+  .card:hover{background:rgba(255,255,255,.035)}
+  .card .top{display:flex; align-items:flex-start; gap:8px}
+  .card .top .d{flex:1; min-width:0; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .card .meta{display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:4px; font-size:11px; color:var(--dim)}
+  .card .meta b{font-weight:500; color:var(--muted)}
+  .card .flag{font-size:10.5px; padding:0 5px; border-radius:4px; border:1px solid #7a2f2a; color:#ff9d95; background:rgba(248,81,73,.12)}
+
+  /* ---------- 详情 ---------- */
+  .dhead{display:flex; align-items:center; gap:9px; padding:10px 14px; border-bottom:1px solid var(--border); background:#1b1d21}
+  .dhead .back{color:var(--muted); font-size:14px}
+  .dbody{padding:12px 14px}
+  .dtitle{font-size:14.5px; font-weight:600; line-height:1.45; margin-bottom:10px}
+  .grid{display:grid; grid-template-columns:76px 1fr; gap:6px 12px; font-size:12px}
+  .grid .k{color:var(--dim); text-align:right}
+  .grid .v{color:var(--text)}
+  .note{margin-top:10px; background:var(--panel3); border:1px solid var(--border); border-radius:8px; padding:8px 10px;
+        font-size:11.5px; color:#c9cdd4; line-height:1.65}
+  .note .lb{display:block; font-size:10.5px; color:var(--dim); margin-bottom:3px; letter-spacing:.4px}
+  .acts{display:flex; align-items:center; gap:8px; padding:10px 14px; border-top:1px solid var(--border); background:#1b1d21}
+  .acts .sp{flex:1}
+
+  /* ---------- 对话补录 ---------- */
+  .chat{padding:12px 12px 6px; display:flex; flex-direction:column; gap:9px; background:#1a1c20}
+  .msg{max-width:88%; padding:8px 11px; border-radius:10px; font-size:12.5px; line-height:1.6}
+  .msg.me{align-self:flex-end; background:#2b3a5c; border:1px solid #35508a; color:#e8eefc}
+  .msg.ai{align-self:flex-start; background:var(--panel3); border:1px solid var(--border); color:#dfe2e7}
+  .msg .who{display:block; font-size:10px; color:var(--dim); margin-bottom:2px; letter-spacing:.3px}
+  .msg.ai .ok{color:#7ee787}
+  .quick{display:flex; gap:6px; margin-top:6px; flex-wrap:wrap}
+  .quick span{font-size:11px; padding:1px 8px; border-radius:20px; border:1px solid var(--border2); color:var(--muted); background:#242730}
+  .quick span.hot{color:#ffd479; border-color:#6d5320}
+  .typing{color:var(--dim); font-size:11.5px; padding-left:4px}
+
+  /* ---------- 设置 ---------- */
+  .set{padding:2px 0}
+  .srow{display:grid; grid-template-columns:88px 1fr; gap:12px; padding:10px 14px;
+        border-bottom:1px solid rgba(255,255,255,.05); align-items:start}
+  .srow .k{font-size:12px; color:var(--muted); padding-top:2px}
+  .srow .v{font-size:12.5px; color:var(--text); display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .cb{width:14px;height:14px;border-radius:4px;border:1px solid var(--border2);display:inline-grid;place-items:center;
+      font-size:10px;color:#fff;background:var(--accent);border-color:var(--accent)}
+  .cb.off{background:transparent; color:transparent}
+  .mono{font-family:Consolas,monospace; font-size:12px; color:#cfd3da}
+  .sel{background:var(--panel3); border:1px solid var(--border2); border-radius:6px; padding:4px 22px 4px 9px;
+       color:var(--text); position:relative; font-size:12px}
+  .sel::after{content:"▾"; position:absolute; right:8px; color:var(--dim); font-size:10px}
+  .sel.active{background:var(--accent); border-color:var(--accent2); color:#fff; padding-right:9px}
+  .sel.active::after{display:none}
+
+  /* ---------- 报告 ---------- */
+  .sec{padding:11px 14px; border-bottom:1px solid var(--border)}
+  .sec .ttl{font-size:12px; color:var(--muted); margin-bottom:8px}
+  .ctl{display:flex; align-items:center; gap:8px; font-size:12.5px}
+  .prog{height:6px; background:var(--panel3); border-radius:4px; overflow:hidden; margin:9px 0 5px}
+  .prog i{display:block; height:100%; width:64%; background:linear-gradient(90deg,var(--accent),#7aa2ff)}
+  .md{background:#141518; border:1px solid var(--border); border-radius:8px; padding:9px 11px;
+      font-family:Consolas,"Microsoft YaHei",monospace; font-size:11.5px; color:#c9cdd4; line-height:1.7}
+  .md .h{color:#7aa2ff} .md .g{color:#7ee787}
+
+  /* ---------- 模型选择 ---------- */
+  .dlg{background:#202226; border:1px solid var(--border2); border-radius:12px; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,.6)}
+  .search{margin:9px 12px; background:var(--panel3); border:1px solid var(--border2); border-radius:8px;
+          padding:6px 10px; color:var(--dim); font-size:12px}
+  .pg{padding:5px 14px 3px; font-size:11px; color:var(--dim); letter-spacing:.4px}
+  .m{display:flex; align-items:center; gap:9px; padding:6px 14px; font-size:12.5px}
+  .m.sel{background:rgba(77,124,254,.14)}
+  .m .ck{width:14px; color:var(--accent); font-size:12px}
+  .m .nm{flex:1}
+  .m .ctx{font-size:11px; color:var(--dim); font-family:Consolas,monospace}
+  .dlg .acts2{display:flex; align-items:center; gap:10px; padding:9px 14px; border-top:1px solid var(--border)}
+  .dlg .acts2 .sp{flex:1}
+  .note-sm{font-size:11px; color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="board">
+
+  <!-- ① 浮窗 · 列表（宽） -->
+  <section id="s1" style="width:620px">
+    <div class="cap"><b>① 浮窗模式 · 列表</b><span>表格展示：项目 / 创建时间 / 截止时间，按紧急度排序</span></div>
+    <div class="win" style="width:620px">
+      <div class="hd">
+        <div class="t">待办</div>
+        <div class="stat">未完成 5 · 逾期 4</div>
+        <div class="sp"></div>
+        <div class="ico">⟳</div>
+        <div class="ico">📄</div>
+        <div class="ico">⚙</div>
+        <div class="ico">▣</div>
+        <div class="ico">✕</div>
+      </div>
+      <div class="modelbar">
+        <span>模型</span>
+        <span class="chip"><i class="dot"></i>LongCat-Flash · 豆包工作</span>
+        <span class="link">更换</span>
+        <span style="flex:1"></span>
+        <span style="color:#6f757e">按截止时间紧急度排序</span>
+      </div>
+      <div>
+        <div class="grp">逾期 <span class="n">4</span></div>
+        <table class="tbl">
+          <thead>
+            <tr><th class="c-task">任务</th><th class="c-proj">项目名称</th><th class="c-crt">创建时间</th><th class="c-due">截止时间</th><th class="c-st">状态</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="c-task"><span class="tid">T073</span><span class="desc">湖南新华业财穿透二期项目整体方案提交</span></td>
+              <td class="c-proj"><span class="mono-sm">湖南新华</span></td>
+              <td class="c-crt"><span class="mono-sm">07-31</span></td>
+              <td class="c-due"><span class="mono-sm late">08-14 23:59</span><div class="sub late">逾期 134 天</div></td>
+              <td class="c-st"><span class="st wait">待处理</span></td>
+            </tr>
+            <tr>
+              <td class="c-task"><span class="tid">T105</span><span class="desc">河北新华项目：提供项目立项报告</span></td>
+              <td class="c-proj"><span class="mono-sm">河北新华项目</span></td>
+              <td class="c-crt"><span class="mono-sm">11-18</span></td>
+              <td class="c-due"><span class="mono-sm late">12-04 23:59</span><div class="sub late">逾期 22 天</div></td>
+              <td class="c-st"><span class="st wait">待处理</span></td>
+            </tr>
+            <tr>
+              <td class="c-task"><span class="tid">T106</span><span class="desc">江西项目：落实业财一体化的下一步实施计划</span></td>
+              <td class="c-proj"><span class="mono-sm">江西财业一体项目</span></td>
+              <td class="c-crt"><span class="mono-sm">11-30</span></td>
+              <td class="c-due"><span class="mono-sm late">12-04 23:59</span><div class="sub late">逾期 22 天</div></td>
+              <td class="c-st"><span class="st wait">待处理</span></td>
+            </tr>
+            <tr>
+              <td class="c-task"><span class="tid">T107</span><span class="desc">湖南双中台项目：明确需求边界及我方工作量</span></td>
+              <td class="c-proj"><span class="mono-sm">湖南双中台项目</span></td>
+              <td class="c-crt"><span class="mono-sm">11-30</span></td>
+              <td class="c-due"><span class="mono-sm late">12-04 23:59</span><div class="sub late">逾期 22 天</div></td>
+              <td class="c-st"><span class="st wait">待处理</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="grp">无截止 <span class="n">1</span></div>
+        <table class="tbl">
+          <tbody>
+            <tr>
+              <td class="c-task"><span class="tid">T084</span><span class="desc">启动江苏数据新华项目（中长期跟进）</span></td>
+              <td class="c-proj"><span class="mono-sm">江苏数据新华项目</span></td>
+              <td class="c-crt"><span class="mono-sm">09-09</span></td>
+              <td class="c-due"><span class="mono-sm">—</span><div class="sub late">缺截止时间</div></td>
+              <td class="c-st"><span class="st wait">待处理</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="more">显示全部 107 条（含已完成 99 · 已关闭 3）</div>
+      </div>
+      <div class="foot">
+        <span class="path">D:\BD_work\TODOLIST\todolist.md</span>
+        <span>本周备份 12-21 09:00</span>
+        <span class="link">立即备份</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ② 详情（宽） -->
+  <section id="s2" style="width:620px">
+    <div class="cap"><b>② 任务详情</b><span>点任意一行 → 一个界面看完该任务的全部内容</span></div>
+    <div class="win" style="width:620px">
+      <div class="dhead">
+        <span class="back">←</span>
+        <span class="tid" style="font-size:12.5px">T106</span>
+        <span class="st wait">待处理</span>
+        <span class="sp" style="flex:1"></span>
+        <span class="link" style="font-size:11.5px">在会话中打开</span>
+        <span class="ico">✕</span>
+      </div>
+      <div class="dbody">
+        <div class="dtitle">江西项目：落实业财一体化的下一步实施计划</div>
+        <div class="grid">
+          <div class="k">任务ID</div><div class="v"><span class="mono-sm">T106</span></div>
+          <div class="k">项目名称</div><div class="v">江西财业一体项目</div>
+          <div class="k">创建时间</div><div class="v"><span class="mono-sm">2026-11-30 11:32</span></div>
+          <div class="k">计划完成</div><div class="v"><span class="mono-sm">2026-12-04 18:00</span></div>
+          <div class="k">截止时间</div><div class="v"><span class="mono-sm late">2026-12-04 23:59</span> <span class="sub late">已逾期 22 天</span></div>
+          <div class="k">状态</div><div class="v">待处理</div>
+          <div class="k">完成时间</div><div class="v sub">—（未完成）</div>
+          <div class="k">完成方法</div><div class="v sub">—</div>
+        </div>
+        <div class="note">
+          <span class="lb">备注</span>
+          本周新增重点任务；落实江西项目业财一体化的下一步实施计划；截止本周五（2026-12-04）（经问答确认）
+        </div>
+      </div>
+      <div class="acts">
+        <button class="btn sm">改状态</button>
+        <button class="btn sm">改截止时间</button>
+        <button class="btn sm">关闭任务</button>
+        <span class="sp"></span>
+        <button class="btn sm ghost">返回列表</button>
+      </div>
+      <div class="foot">
+        <span class="path">写入前自动备份 · 本周备份 12-21 09:00</span>
+        <span class="link">历史版本</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ③ 对话补录 -->
+  <section id="s3" style="width:620px">
+    <div class="cap"><b>③ 缺字段补录 · 对话框</b><span>不填表格：模型问、你答，说完自动补齐再落盘</span></div>
+    <div class="win" style="width:620px">
+      <div class="hd">
+        <div class="t">待办</div>
+        <div class="stat">新增任务</div>
+        <div class="sp"></div>
+        <div class="ico">✕</div>
+      </div>
+      <div class="chat">
+        <div class="msg me"><span class="who">我</span>新增：湖北新华投标资料准备</div>
+        <div class="msg ai">
+          <span class="who">模型</span>
+          收到，登记为「新增任务」。还差一项必填：<b>截止时间</b>。哪天要？
+          <div class="quick"><span class="hot">今天 12-26</span><span>本周日 12-27</span><span>下周三 12-30</span><span>具体日期…</span></div>
+        </div>
+        <div class="msg me"><span class="who">我</span>下周三</div>
+        <div class="msg ai">
+          <span class="who">模型</span>
+          好，补齐后是这样，确认没问题我就写入：
+          <div style="margin-top:6px; padding:7px 9px; border-radius:8px; background:#141518; border:1px solid #383b42; font-size:11.5px; line-height:1.7">
+            <span class="tid">T108</span>　湖北新华投标资料准备<br>
+            项目：湖北新华　·　截止：<span class="mono-sm">2026-12-30 23:59</span>　·　状态：待处理<br>
+            <span class="sub">写入前会自动备份一次</span>
+          </div>
+          <div class="quick" style="margin-top:8px"><span class="hot">确认写入</span><span>改成 12-31</span><span>项目改成 湖北新华项目</span><span>取消</span></div>
+        </div>
+        <div class="msg ai" style="border-color:#235c2c; background:rgba(63,185,80,.10)">
+          <span class="who">模型</span>
+          <span class="ok">✓ 已写入 T108</span>，文件已更新并备份。列表已刷新。
+        </div>
+        <div class="typing">继续说就行，比如「T106 已完成」「把 T084 截止改到明年 3 月」</div>
+      </div>
+      <div class="foot">
+        <span class="path">对话式补录 · 不出现表单</span>
+        <span style="flex:1"></span>
+        <span class="link">收起</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ④ 侧栏模式 · 列表（窄） -->
+  <section id="s4" style="width:392px">
+    <div class="cap"><b>④ 侧栏模式 · 列表</b><span>同组件窄版：卡片式，字段不丢</span></div>
+    <div class="win" style="width:392px">
+      <div class="hd">
+        <div class="t">待办</div>
+        <div class="stat">未完成 5</div>
+        <div class="sp"></div>
+        <div class="ico">⚙</div>
+        <div class="ico">✕</div>
+      </div>
+      <div class="modelbar">
+        <span class="chip"><i class="dot"></i>LongCat-Flash</span>
+        <span class="link">更换</span>
+        <span style="flex:1"></span>
+        <span style="color:#6f757e">紧急度 ↓</span>
+      </div>
+      <div>
+        <div class="grp">逾期 <span class="n">4</span></div>
+        <div class="card">
+          <div class="top"><span class="tid">T073</span><span class="d">湖南新华业财穿透二期项目整体方案提交</span></div>
+          <div class="meta"><span>项目 <b>湖南新华</b></span><span>创建 <b class="mono-sm">07-31</b></span><span>截止 <b class="mono-sm late">08-14</b></span><span class="flag">逾期 134 天</span></div>
+        </div>
+        <div class="card">
+          <div class="top"><span class="tid">T105</span><span class="d">河北新华项目：提供项目立项报告</span></div>
+          <div class="meta"><span>项目 <b>河北新华项目</b></span><span>创建 <b class="mono-sm">11-18</b></span><span>截止 <b class="mono-sm late">12-04</b></span><span class="flag">逾期 22 天</span></div>
+        </div>
+        <div class="card">
+          <div class="top"><span class="tid">T106</span><span class="d">江西项目：落实业财一体化的下一步实施计划</span></div>
+          <div class="meta"><span>项目 <b>江西财业一体项目</b></span><span>创建 <b class="mono-sm">11-30</b></span><span>截止 <b class="mono-sm late">12-04</b></span><span class="flag">逾期 22 天</span></div>
+        </div>
+        <div class="card">
+          <div class="top"><span class="tid">T107</span><span class="d">湖南双中台项目：明确需求边界及我方工作量</span></div>
+          <div class="meta"><span>项目 <b>湖南双中台项目</b></span><span>创建 <b class="mono-sm">11-30</b></span><span>截止 <b class="mono-sm late">12-04</b></span><span class="flag">逾期 22 天</span></div>
+        </div>
+        <div class="grp">无截止 <span class="n">1</span></div>
+        <div class="card">
+          <div class="top"><span class="tid">T084</span><span class="d">启动江苏数据新华项目（中长期跟进）</span></div>
+          <div class="meta"><span>项目 <b>江苏数据新华项目</b></span><span>创建 <b class="mono-sm">09-09</b></span><span class="flag">缺截止时间</span></div>
+        </div>
+        <div class="more">显示全部 107 条</div>
+      </div>
+      <div class="foot">
+        <span class="path">todolist.md</span>
+        <span class="link">备份</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑤ 侧栏模式 · 详情（窄） -->
+  <section id="s5" style="width:392px">
+    <div class="cap"><b>⑤ 侧栏模式 · 详情</b><span>同一详情页，窄版纵向堆叠</span></div>
+    <div class="win" style="width:392px">
+      <div class="dhead">
+        <span class="back">←</span>
+        <span class="tid" style="font-size:12.5px">T106</span>
+        <span class="st wait">待处理</span>
+        <span style="flex:1"></span>
+        <span class="ico">✕</span>
+      </div>
+      <div class="dbody">
+        <div class="dtitle" style="font-size:13.5px">江西项目：落实业财一体化的下一步实施计划</div>
+        <div class="grid" style="grid-template-columns:64px 1fr; font-size:11.5px; gap:5px 10px">
+          <div class="k">项目名称</div><div class="v">江西财业一体项目</div>
+          <div class="k">创建时间</div><div class="v"><span class="mono-sm">2026-11-30 11:32</span></div>
+          <div class="k">计划完成</div><div class="v"><span class="mono-sm">2026-12-04 18:00</span></div>
+          <div class="k">截止时间</div><div class="v"><span class="mono-sm late">2026-12-04 23:59</span></div>
+          <div class="k">状态</div><div class="v">待处理 <span class="sub late">逾期 22 天</span></div>
+          <div class="k">完成时间</div><div class="v sub">—</div>
+          <div class="k">完成方法</div><div class="v sub">—</div>
+        </div>
+        <div class="note" style="margin-top:9px">
+          <span class="lb">备注</span>
+          本周新增重点任务；落实江西项目业财一体化的下一步实施计划；截止本周五（2026-12-04）（经问答确认）
+        </div>
+      </div>
+      <div class="acts">
+        <button class="btn sm">改状态</button>
+        <button class="btn sm">改截止</button>
+        <span style="flex:1"></span>
+        <button class="btn sm ghost">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑥ 设置 -->
+  <section id="s6" style="width:830px">
+    <div class="cap"><b>⑥ 设置 · 备份与模型</b><span>备份改为每周一版；显示模式记住上次选择</span></div>
+    <div style="display:flex; gap:18px; align-items:flex-start">
+      <div class="win" style="width:430px; flex:none">
+        <div class="hd">
+          <div class="t">设置</div>
+          <div class="sp"></div>
+          <div class="ico">✕</div>
+        </div>
+        <div class="set">
+          <div class="srow">
+            <div class="k">待办文件</div>
+            <div class="v"><span class="mono">D:\BD_work\TODOLIST\todolist.md</span><button class="btn ghost sm">浏览</button></div>
+          </div>
+          <div class="srow">
+            <div class="k">备份</div>
+            <div class="v">
+              <span><i class="cb">✓</i> 每周自动生成一版</span>
+              <span class="sel">周一 09:00</span>
+              <div class="sub">命名 <span class="mono">backup_2026-W52.md</span> · 保留 52 周 · 写入前另存一次临时备份<br>最近一版：2026-12-21 09:00</div>
+            </div>
+          </div>
+          <div class="srow">
+            <div class="k">显示模式</div>
+            <div class="v">
+              <span class="sel active">浮窗</span>
+              <span class="sel" style="padding-right:9px">侧栏</span>
+              <div class="sub">记住上次使用的方式；两种模式数据、操作完全一致</div>
+            </div>
+          </div>
+          <div class="srow">
+            <div class="k">模型</div>
+            <div class="v">
+              <span class="chip"><i class="dot"></i>LongCat-Flash · 豆包工作</span>
+              <button class="btn sm">更换…</button>
+              <div class="sub">用于「对话补录」与「报告归纳」；可设为跟随当前会话模型</div>
+            </div>
+          </div>
+          <div class="srow" style="border-bottom:none">
+            <div class="k">列表</div>
+            <div class="v">
+              <span><i class="cb">✓</i> 逾期置顶</span>
+              <span><i class="cb off">✓</i> 显示已关闭</span>
+              <span><i class="cb">✓</i> 显示创建时间</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="win" style="width:372px; flex:none">
+        <div class="dlg" style="border:none; box-shadow:none">
+          <div class="hd"><div class="t" style="font-size:14px">选择模型</div><div class="sp"></div><div class="ico">✕</div></div>
+          <div class="search">搜索渠道或模型…</div>
+          <div class="pg">豆包工作</div>
+          <div class="m sel"><span class="ck">✓</span><span class="nm">LongCat-Flash</span><span class="ctx">8192</span></div>
+          <div class="m"><span class="ck"></span><span class="nm">DeepSeek-V4.1-Flash</span><span class="ctx">32k</span></div>
+          <div class="m"><span class="ck"></span><span class="nm">GLM-5</span><span class="ctx">32k</span></div>
+          <div class="pg">Trae 国内</div>
+          <div class="m"><span class="ck"></span><span class="nm">Doubao-Seed-1.5-Pro</span><span class="ctx">64k</span></div>
+          <div class="pg">WorkBuddy</div>
+          <div class="m"><span class="ck"></span><span class="nm">Kimi-K2.5</span><span class="ctx">128k</span></div>
+          <div class="acts2">
+            <span class="note-sm">也可「跟随当前会话模型」</span>
+            <span class="sp"></span>
+            <button class="btn ghost sm">取消</button>
+            <button class="btn pri sm">确定</button>
+          </div>
+        </div>
+        <div style="padding:8px 14px; font-size:11px; color:#6f757e; border-top:1px solid #383b42; background:#1b1d21">
+          列表来自模型中心，已停用/隐藏的渠道不出现
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑦ 报告 -->
+  <section id="s7" style="width:620px">
+    <div class="cap"><b>⑦ 任务报告</b><span>选区间 → 生成 md 落盘 → 面板内预览</span></div>
+    <div class="win" style="width:620px">
+      <div class="hd">
+        <div class="t">任务报告</div>
+        <div class="sp"></div>
+        <div class="ico">✕</div>
+      </div>
+      <div class="sec">
+        <div class="ttl">统计区间</div>
+        <div class="ctl">
+          <span class="sel">本周 12-21 ~ 12-27</span>
+          <span class="sel">周报</span>
+          <span style="flex:1"></span>
+          <button class="btn pri">生成报告</button>
+        </div>
+        <div class="sub" style="margin-top:7px">可选：本周 / 上周 / 本月 / 近 30 天 / 自定义起止</div>
+      </div>
+      <div class="sec">
+        <div class="ctl" style="justify-content:space-between">
+          <span style="color:#9aa0a9">正在汇总任务变化…</span>
+          <span style="color:#6f757e;font-size:11px">读取 todolist.md · 调用模型归纳</span>
+        </div>
+        <div class="prog"><i></i></div>
+      </div>
+      <div class="sec" style="border-bottom:none">
+        <div class="ctl" style="justify-content:space-between;margin-bottom:8px">
+          <span style="color:#7ee787">✓ 已生成 reports\2026-W52-周报.md</span>
+          <span><span class="link">打开文件</span> · <span class="link">在会话里读</span></span>
+        </div>
+        <div class="md">
+          <span class="h"># 周报 2026-12-21 ~ 2026-12-27</span><br>
+          完成 <b>12</b> 项 · 新增 <b>4</b> 项 · 关闭 <b>1</b> 项 · 逾期 <b>4</b> 项<br>
+          <br>
+          <span class="h">## 本周完成</span><br>
+          <span class="g">- T101</span> 河北新华 CRM 招标技术文件交付<br>
+          <span class="g">- T103</span> 湖南双中台二期工作量评估提交<br>
+          <span class="h">## 新增</span><br>
+          - T105 河北新华立项报告（截止 12-04）<br>
+          - T106 江西业财一体化实施计划（截止 12-04）<br>
+          <span class="h">## 风险</span><br>
+          - T073 逾期 134 天，建议关闭或重设截止<br>
+          - T084 缺截止时间，待补
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
