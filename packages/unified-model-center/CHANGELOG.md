@@ -1,5 +1,10 @@
 # 统一模型中心 更新日志
 
+## 1.6.7 (2026-12-27)
+- 修复「在 Trae 下选模型却跳到 Loomy 渠道」的跨渠道串扰：模型 id 只在单个 provider 内唯一，Trae 与 Loomy 存在 `deepseek-v4.1-flash-1214`、`qwen3.8-flash` 等同名模型（Trae 与 WorkBuddy 还有 11 个重合 id）。当模型中心 HTTP 目录领先于 Host `ctx.llm` 目录、或目标渠道目录暂时不可用时，原 `doPick` 会退化为「遍历所有 provider 找第一个同名模型」，从而静默切到同名但不同渠道（甚至已被隐藏的 Loomy 模型）上。
+- 为每个渠道声明精确的 DSH provider id 集合（`providerIds`），移除全局按 id 兜底：选择只在被点击渠道自己的 provider 分组内解析；未命中则提示刷新该渠道并重试，**绝不调用 `dir.select` 切到其他渠道**。同时把 `matchesProvider` 的宽松前缀匹配改为精确匹配，避免 Qoder/Trae/Tabbit 的分区域渠道互相误标「当前选中」（WorkBuddy 因模型中心只有一个合并标签，仍同时接受 `workbuddy` 与 `workbuddy-global`）。
+- 新增 `scripts/verify-provider-resolution.mjs` 回归测试，覆盖同名模型、Host 目录滞后、渠道分组缺失、分区域渠道精确匹配与 defaultEffort 保留。
+
 ## 1.6.6 (2026-12-27)
 - `engines.dsh` 改为 `>=0.3.0-0 <0.5.0-0`：兼容 DSH 0.3 系列与 **0.4 大版本下全部小版本**（0.4.0 ~ 0.4.x），上限不含 0.5.0。
 - 注意 semver 预发布规则：单段范围会排除 `0.4.0-alpha/rc`，若将来需要在 0.4 预发布上安装，需改写成 `^0.3.0-rc.4 || ^0.4.0-0`。

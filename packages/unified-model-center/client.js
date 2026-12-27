@@ -141,7 +141,7 @@ window.__ModuleLoader__.load({
     }))
     const PROVIDERS = [
       {
-        id: 'loomy', label: 'Loomy', providerId: 'loomy',
+        id: 'loomy', label: 'Loomy', providerId: 'loomy', providerIds: ['loomy'],
         path: '/plugins/dsh-loomy-connect/status',
         refreshPath: '/plugins/dsh-loomy-connect/status?refresh=1', refreshMethod: 'GET',
         parse: j => (j.models || []).map(m => ({
@@ -154,7 +154,7 @@ window.__ModuleLoader__.load({
         })),
       },
       {
-        id: 'trae', label: 'Trae', providerId: 'trae',
+        id: 'trae', label: 'Trae', providerId: 'trae', providerIds: ['trae'],
         // Trae's usage route exposes only the 4 registered models; the POST
         // refresh route returns the full discovered catalog (35 models).
         path: '/plugins/dsh-connect-trae/models/refresh', method: 'POST',
@@ -171,7 +171,7 @@ window.__ModuleLoader__.load({
         }),
       },
       {
-        id: 'workbuddy', label: 'WorkBuddy', providerId: 'workbuddy',
+        id: 'workbuddy', label: 'WorkBuddy', providerId: 'workbuddy', providerIds: ['workbuddy', 'workbuddy-global'],
         path: '/plugins/dsh-connect-workbuddy/usage',
         refreshPath: '/plugins/dsh-connect-workbuddy/models/refresh', refreshMethod: 'POST',
         parse: j => (j.models || []).map(m => {
@@ -186,7 +186,7 @@ window.__ModuleLoader__.load({
         }),
       },
       {
-        id: 'qoder', label: 'Qoder 国内', providerId: 'qoder',
+        id: 'qoder', label: 'Qoder 国内', providerId: 'qoder', providerIds: ['qoder'],
         path: '/plugins/dsh-connect-qoder/usage?region=cn',
         refreshPath: '/plugins/dsh-connect-qoder/models/refresh?region=cn', refreshMethod: 'POST',
         parse: parseQoderModels,
@@ -197,7 +197,7 @@ window.__ModuleLoader__.load({
       // credit-hud's channel id (qoderGlobal) so this switch hides the matching
       // row in the credit panel.
       {
-        id: 'qoderGlobal', label: 'Qoder 国际', providerId: 'qoder-global',
+        id: 'qoderGlobal', label: 'Qoder 国际', providerId: 'qoder-global', providerIds: ['qoder-global'],
         path: '/plugins/dsh-connect-qoder/usage?region=global',
         refreshPath: '/plugins/dsh-connect-qoder/models/refresh?region=global', refreshMethod: 'POST',
         parse: parseQoderModels,
@@ -209,6 +209,7 @@ window.__ModuleLoader__.load({
         id: 'tabbit' + (region === 'cn' ? 'Cn' : 'Global'),
         label: region === 'cn' ? 'Tabbit 国内' : 'Tabbit 国际',
         providerId: 'tabbit-' + region,
+        providerIds: ['tabbit-' + region],
         path: '/plugins/dsh-connect-tabbit/models',
         refreshPath: '/plugins/dsh-connect-tabbit/models?refresh=1', refreshMethod: 'GET',
         parse: j => (j.models || [])
@@ -225,7 +226,7 @@ window.__ModuleLoader__.load({
           })),
       })),
       {
-        id: 'doubao', label: '豆包工作', providerId: 'doubao',
+        id: 'doubao', label: '豆包工作', providerId: 'doubao', providerIds: ['doubao'],
         // dsh-doubao-dock replaced dsh-connect-doubao; its /state returns the
         // model catalog, per-account quota and health in one payload.
         path: '/plugins/dsh-doubao-dock/state',
@@ -245,13 +246,60 @@ window.__ModuleLoader__.load({
       // Custom OpenAI-compatible provider declared in cordis.patch.yml.
       // No plugin HTTP endpoint exists, so its catalog is static.
       {
-        id: 'longcat', label: 'LongCat', providerId: 'longcat',
+        id: 'longcat', label: 'LongCat', providerId: 'longcat', providerIds: ['longcat'],
         staticModels: [
           { id: 'LongCat-2.5', name: 'LongCat-2.5', rate: null, ctx: 1048576, image: true, effort: null, badge: null },
           { id: 'LongCat-2.6-Flash-Preview', name: 'LongCat-2.6-Flash-Preview', rate: null, ctx: 1048576, image: true, effort: null, badge: null },
         ],
       },
     ]
+
+    /* ---------------- provider identity contract ----------------
+     * A model id is unique only WITHIN a DSH provider, and UMC's HTTP catalogs
+     * are refreshed independently from the Host's `ctx.llm` catalog. Several
+     * connectors ship the exact same slug (`deepseek-v4.1-flash-1214` on both
+     * Trae and Loomy, `glm-5.3-flash` on Trae and WorkBuddy, ...). Therefore a
+     * pick MUST be resolved inside the clicked channel's own provider groups;
+     * a global "first group with this id wins" fallback silently switches the
+     * session to a different — even hidden — channel when the Host catalog
+     * lags behind or the provider is temporarily unavailable.
+     */
+    const providerIdsOf = p => Array.isArray(p && p.providerIds) && p.providerIds.length
+      ? p.providerIds
+      : [String((p && p.providerId) || (p && p.id) || '')]
+    const matchesProvider = (p, provider) => {
+      if (provider == null || !p) return false
+      const id = String(provider)
+      return providerIdsOf(p).includes(id) || id === p.id
+    }
+    /**
+     * Resolve one picked row strictly within the owning channel.
+     * @returns {{ groupId: string, selection: { provider: string, model: string, reasoningEffort?: string } } | null}
+     */
+    function resolveSelection(groups, provider, model) {
+      if (!provider || !model || !Array.isArray(groups)) return null
+      for (const groupId of providerIdsOf(provider)) {
+        const group = groups.find(g => g && g.id === groupId)
+        if (!group) continue
+        const found = (group.models || []).find(m => m && m.id === model.id)
+        if (!found) continue
+        const effort = found.reasoning && found.reasoning.defaultEffort
+        return {
+          groupId,
+          selection: {
+            provider: group.id,
+            model: found.id,
+            ...(effort ? { reasoningEffort: effort } : {}),
+          },
+        }
+      }
+      return null
+    }
+    // Opt-in test hook: absent in normal runs, lets scripts/verify-provider-resolution.mjs
+    // exercise the exact provider-scoped resolution used by the popup.
+    if (typeof window !== 'undefined' && window.__UMC_TEST_HOOK__) {
+      window.__UMC_TEST_HOOK__({ PROVIDERS, providerIdsOf, matchesProvider, resolveSelection })
+    }
 
     const TTL = 60000
 
@@ -1626,35 +1674,22 @@ window.__ModuleLoader__.load({
           const dir = modelDirectories.directoryFor(sessionId)
           await dir.load()
           const state = dir.store.getSnapshot()
-          // Resolve the model by id across every catalog group first. Never
-          // trust the hard-coded providerId — a connector may register a region
-          // variant (e.g. workbuddy-global) or rename its provider.
-          let selection = null
-          const groups = state.groups || []
-          const tryGroup = (groupId) => {
-            const group = groups.find(g => g.id === groupId)
-            if (!group) return false
-            const found = (group.models || []).find(m => m.id === model.id)
-            if (!found) return false
-            const effort = found.reasoning && found.reasoning.defaultEffort
-            selection = { provider: group.id, model: found.id }
-            if (effort) selection.reasoningEffort = effort
-            return true
-          }
-          if (!tryGroup(provider.providerId)) {
-            for (const g of groups) { if (tryGroup(g.id)) break }
-          }
-          if (!selection) {
-            setMsg('err', '该模型不在当前可用目录中：' + model.name)
-            setBusy(false)
+          // Resolve ONLY within the clicked channel's own DSH provider groups.
+          // A bare-id fallback across all groups hijacks same-named models on
+          // another connector (e.g. Trae -> Loomy for
+          // `deepseek-v4.1-flash-1214`).
+          const resolved = resolveSelection(state.groups || [], provider, model)
+          if (!resolved) {
+            setMsg('err', '「' + provider.label + '」当前可用目录中没有 ' + model.name
+              + '，请点该渠道 ↻ 刷新后重试（不会切到其他渠道）')
             return
           }
-          const result = await dir.select(selection)
+          const result = await dir.select(resolved.selection)
           if (result && result.ok === false) {
             setMsg('err', '切换失败：' + ((result.error && result.error.message) || '请重试'))
           } else {
             bumpFreq(provider.id, model.id)
-            setCurrent({ provider: selection.provider, model: selection.model })
+            setCurrent({ provider: resolved.selection.provider, model: resolved.selection.model })
             // A successful pick closes the popup; the trigger label is the
             // immediate confirmation. Failures keep it open with an error.
             setOpen(false)
@@ -1668,20 +1703,6 @@ window.__ModuleLoader__.load({
         }
       }, [busy, modelDirectories, sessionId])
 
-      // A model id is only unique WITHIN one provider: several connectors ship
-      // the same slug (e.g. `deepseek-v4.1-flash` exists on both Trae and
-      // WorkBuddy). Comparing the id alone therefore marked a foreign provider's
-      // row as "current" and painted the wrong row with a check + highlight.
-      // Match the provider too. The host reports its real provider id, which may
-      // be a region variant (`workbuddy-global`), so accept either the catalog
-      // id or the providerId prefix.
-      const providerOf = p => String(p.providerId || p.id)
-      const matchesProvider = (p, provider) => {
-        if (provider == null) return false
-        const id = String(provider)
-        const base = providerOf(p)
-        return id === base || id === p.id || id.startsWith(base + '-') || base.startsWith(id + '-')
-      }
       const isCurrent = (p, m) => current != null && current.model === m.id && matchesProvider(p, current.provider)
 
       // Exact provider+model match against the live catalog; never use the
@@ -1694,7 +1715,7 @@ window.__ModuleLoader__.load({
           if (m) { triggerLabel = '模型中心 · ' + p.label + ' ' + m.name; break }
         }
         if (triggerLabel === '模型中心 · 选择模型') {
-          triggerLabel = '模型中心 · ' + (current.model || '选择模型')
+          triggerLabel = '模型中心 · ' + (current.provider ? current.provider + ' ' : '') + (current.model || '选择模型')
         }
       }
 
