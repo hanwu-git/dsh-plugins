@@ -160,7 +160,7 @@ test('client module id is dsh-guess-next', () => {
 
 test('factory exposes helpers and presents t via injected props', () => {
   const inst = createInstance()
-  for (const key of ['latestTurnOf', 'isLatestTurn', 'selectVisibleOptions', 'GuessNext', 'apply', 'dictionaries', 'PROPOSAL_KEY']) {
+  for (const key of ['turnNumberOf', 'latestTurnOf', 'isLatestTurn', 'selectVisibleOptions', 'GuessNext', 'apply', 'dictionaries', 'PROPOSAL_KEY']) {
     ok(inst.mod[key] !== undefined, 'missing ' + key)
   }
   eq(inst.mod.PROPOSAL_KEY, 'guessNextOptions')
@@ -310,6 +310,25 @@ test('renders all options in model priority order, full width text, first is 最
     eq(button.props.title, '单击：填入输入框可修改 · 双击：直接发送')
     eq(button.props.disabled, false)
   }
+})
+
+test('accepts the TurnLocation owner object as the turn prop', () => {
+  const inst = createInstance()
+  const { turnNumberOf } = inst.mod
+  eq(turnNumberOf(2), 2)
+  eq(turnNumberOf({ turn: 6, status: 'closed', steps: [] }), 6)
+  eq(turnNumberOf({ turn: '6' }), undefined)
+  eq(turnNumberOf(null), undefined)
+  eq(turnNumberOf(undefined), undefined)
+  const { props, actions } = makeProps({ turn: { turn: 2, status: 'closed', steps: [], start: undefined, end: undefined, data: {} } })
+  const tree = inst.render(props)
+  ok(tree, 'rendered for the TurnLocation object')
+  eq(tree.props['data-guess-next'], '2')
+  const buttons = optionButtons(tree)
+  eq(buttons.length, 3)
+  buttons[0].props.onDoubleClick()
+  eq(actions.drafts, [OPTIONS[0].text])
+  eq(actions.submits, 1)
 })
 
 test('single click fills the composer after the disambiguation delay, never submits', () => {

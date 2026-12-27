@@ -108,6 +108,13 @@ window.__ModuleLoader__.load({
       return (key) => dict[key] ?? dictionaries.zh[key] ?? key
     }
 
+    /** Turn number from either a numeric prop or a TurnLocation owner value. */
+    function turnNumberOf(value) {
+      if (typeof value === 'number' && Number.isFinite(value)) return value
+      if (value && typeof value === 'object' && typeof value.turn === 'number' && Number.isFinite(value.turn)) return value.turn
+      return undefined
+    }
+
     /** Latest loaded turn from the 0.4 timeline, falling back to the 0.3 navigation index. */
     function latestTurnOf(snapshot) {
       if (!snapshot || typeof snapshot !== 'object') return undefined
@@ -145,7 +152,10 @@ window.__ModuleLoader__.load({
 
     function GuessNext(props) {
       const t = makeT(props)
-      const turn = props.turn
+      // `conversation.chat.turnTail` owners pass the TurnLocation object as
+      // `turn` (Session-docs reads `props.turn.turn` for the same reason);
+      // accept a bare number too for tests and older hosts.
+      const turn = turnNumberOf(props.turn)
       const useChat = props.useChat
       const useProjection = props.useProjection
       const useInput = props.useInput
@@ -262,6 +272,7 @@ window.__ModuleLoader__.load({
 
     return {
       dictionaries,
+      turnNumberOf,
       latestTurnOf,
       isLatestTurn,
       selectVisibleOptions,
