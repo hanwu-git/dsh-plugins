@@ -390,3 +390,74 @@ export function applyOnlineDocDelete(text, url, now = beijingNow()) {
   if (docs.some(d => d.url === url)) throw new Error('删除在线文档回读校验失败')
   return { text: out, docs, affected: { project: target.project, url, deleted: true } }
 }
+
+/** File name used when a directory is given instead of a full path. */
+export const DEFAULT_FILE_NAME = 'todolist.md'
+
+/**
+ * A complete, empty ledger. Mirrors the section layout of the real
+ * `todolist.md` so a fresh machine starts from the same shape instead of an
+ * authoring task: 数据记录规则 / 日期计算校验清单 / 表格说明 / 任务记录 /
+ * 工作量在线表 / 使用指南 / 备份记录, with zero task rows.
+ */
+export function renderTemplate(now = beijingNow()) {
+  const lines = [
+    '# 待办事项清单 (Todolist)',
+    '',
+    '此文件用于跟踪任务，包含生成时间、计划完成时间、截止日期和项目归属客户等信息。',
+    '',
+    '## 数据记录规则',
+    '',
+    '1. **时区基准**：所有时间基于**北京时间（Asia/Shanghai）**',
+    '2. **时间基准**：所有时间以系统当前时间为准，任务生成时间默认使用用户录入时的系统时间',
+    '3. **日期格式**：统一使用 YYYY-MM-DD HH:MM 格式',
+    '4. **星期计算**：备注中涉及"本周X"/"下周X"的描述，必须基于实际日期准确计算，禁止随意填写',
+    '5. **更新检查**：每次更新任务时，需核对日期和星期描述的一致性',
+    '',
+    '## 日期计算校验清单（更新任务时必须执行）',
+    '',
+    '- [ ] 确认系统当前日期（查看 env 中的 Today\'s date）',
+    '- [ ] 确认今天星期几',
+    '- [ ] 推算目标日期星期几',
+    '- [ ] 验证"本周X"/"下周X"描述准确性',
+    '- [ ] 更新任务时重新核对所有相关日期',
+    '',
+    '## 表格说明',
+    '',
+    '- **任务ID**: 唯一标识符（自动生成）',
+    '- **任务描述**: 任务的具体内容',
+    '- **生成时间**: 任务创建的时间（YYYY-MM-DD HH:MM）',
+    '- **计划完成时间**: 预计完成的时间（YYYY-MM-DD HH:MM）',
+    '- **截止时间 (Deadline)**: 必须完成的最后期限（YYYY-MM-DD HH:MM）',
+    '- **项目归属客户**: 任务所属的客户或项目名称',
+    '- **状态**: 待处理 / 进行中 / 已完成',
+    '- **完成时间**: 实际完成的时间（YYYY-MM-DD HH:MM，仅当状态为已完成时填写）',
+    '- **完成方法**: 任务完成的具体方式（例如：邮件发送、会议确认等）',
+    '- **备注**: 其他补充信息',
+    '',
+    '## 任务记录',
+    '',
+    '| 任务ID | 任务描述 | 生成时间 | 计划完成时间 | 截止时间 | 项目归属客户 | 状态 | 完成时间 | 完成方法 | 备注 |',
+    '| ---- | ---- | ---- | ---- | ---- | ---- | ---- | ---- | ---- | ---- |',
+    '',
+    '## 工作量在线表',
+    '',
+    '| 项目 | 链接 | 说明 | 状态 | 备注 |',
+    '| ---- | ---- | ---- | ---- | ---- |',
+    '',
+    '## 使用指南',
+    '',
+    '1. **添加任务**: 在待办面板「对话补录」里说一句话，确认后写入。',
+    '2. **更新状态**: 说「T001 已完成」，确认后写入。',
+    '3. **修改信息**: 说「把 T001 备注改成 …」，确认后写入。',
+    '',
+    `> 最后更新: ${now.time}（北京时间）`,
+    '',
+    '## 备份记录',
+    '',
+    '| 备份时间 | 备份文件名 |',
+    '| ---- | ---- |',
+    '',
+  ]
+  return lines.join('\n')
+}

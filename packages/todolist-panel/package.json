@@ -1,6 +1,6 @@
 {
   "name": "dsh-todolist-panel",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -24,6 +24,7 @@
     "cordis.patch.yml",
     "src/**/*.js",
     "docs/DETAIL.md",
+    "CHANGELOG.md",
     "locale/*.json",
     "icon.svg",
     "README.md"

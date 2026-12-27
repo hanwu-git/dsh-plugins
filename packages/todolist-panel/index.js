@@ -7,7 +7,7 @@
  * arbitrary file paths or raw Markdown to overwrite the ledger with.
  */
 import { spawn } from 'node:child_process'
-import { copyFile, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 // Nested modules are loaded with a cache-busting query on each activation so
@@ -33,6 +33,8 @@ export const BACKUP_PATH = `${BASE}/backup`
 export const REPORT_PATH = `${BASE}/report`
 export const OPEN_PATH = `${BASE}/open`
 export const ONLINE_DOCS_PATH = `${BASE}/online-docs`
+export const BROWSE_PATH = `${BASE}/browse`
+export const INIT_PATH = `${BASE}/init`
 
 export const inject = ['webServer', 'connection', 'llm']
 
@@ -80,6 +82,50 @@ function safePath(value, fallback) {
   return resolve(text)
 }
 
+/** Reject a user-supplied location that is not a clean absolute path. */
+function requireAbsolutePath(value, label) {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text) throw new Error(`请填写${label}`)
+  if (!isAbsolute(text)) throw new Error(`${label}请填写绝对路径，例如 D:\\BD_work\\TODOLIST`)
+  if (text.includes('..') || /[\0<>|*?"\r\n]/.test(text)) throw new Error(`${label}包含非法字符`)
+  return resolve(text)
+}
+
+/**
+ * Accept either a directory or a file path: a directory resolves to
+ * `<dir>/todolist.md`, a `.md` file is used as-is, and anything else on disk
+ * that is missing is treated as a directory when it has no `.md` suffix.
+ */
+async function resolveLedgerPath(value) {
+  const raw = requireAbsolutePath(value, '目录或文件路径')
+  let info = null
+  try { info = await stat(raw) } catch { info = null }
+  if (info?.isDirectory()) return join(raw, M.store.DEFAULT_FILE_NAME)
+  if (info?.isFile()) return raw
+  if (/[\\/]$/.test(raw) || !/\.md$/i.test(raw)) return join(raw, M.store.DEFAULT_FILE_NAME)
+  return raw
+}
+
+/** Where a directory's ledger would live, plus the Markdown files already there. */
+async function browseDirectory(value) {
+  const dir = requireAbsolutePath(value, '目录')
+  let info = null
+  try { info = await stat(dir) } catch { info = null }
+  if (info && !info.isDirectory()) throw new Error('这是一个文件，请填写它所在的目录')
+  const exists = !!info
+  const names = exists ? await readdir(dir).catch(() => []) : []
+  const mdFiles = names.filter(n => /\.md$/i.test(n)).sort((a, b) => a.localeCompare(b)).slice(0, 50)
+  const target = join(dir, M.store.DEFAULT_FILE_NAME)
+  return {
+    ok: true,
+    dir,
+    exists,
+    mdFiles,
+    target,
+    targetExists: mdFiles.includes(M.store.DEFAULT_FILE_NAME),
+  }
+}
+
 function settingsOf(body, config) {
   const s = body?.settings && typeof body.settings === 'object' ? body.settings : {}
   return {
@@ -123,10 +169,11 @@ async function loadState(ctx, body, config) {
   try {
     text = await readFile(settings.filePath, 'utf8').then(t => t.replace(/^\uFEFF/, ''))
   } catch (error) {
-    const hint = error?.code === 'ENOENT'
+    const missing = error?.code === 'ENOENT'
+    const hint = missing
       ? `找不到待办文件：${settings.filePath}。请在「设置」里改成你自己的 todolist.md 路径，或先建一个同格式的 Markdown 文件。`
       : `读取待办文件失败：${error.message}`
-    return { ok: false, error: hint, filePath: settings.filePath }
+    return { ok: false, missing, error: hint, filePath: settings.filePath }
   }
   const parsed = M.store.parseTodolist(text)
   const check = M.store.validateText(text)
@@ -398,5 +445,29 @@ export async function apply(ctx, config) {
     const child = spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' })
     child.unref()
     return { ok: true, path: target }
+  })
+  post(BROWSE_PATH, (body) => browseDirectory(body?.dir || body?.path || ''))
+  // Create an empty, structurally valid ledger so a fresh machine never has to
+  // author the file by hand. Never overwrites: an existing file is an error.
+  post(INIT_PATH, async (body) => {
+    const now = M.store.beijingNow()
+    const target = await resolveLedgerPath(body?.path || body?.dir || '')
+    if (await stat(target).then(() => true).catch(() => false)) {
+      throw new Error(`该位置已有文件，未覆盖：${target}`)
+    }
+    await mkdir(dirname(target), { recursive: true })
+    const tmp = `${target}.dsh-tmp-${now.stamp}`
+    try {
+      await writeFile(tmp, M.store.renderTemplate(now), 'utf8')
+      const check = M.store.validateText(await readFile(tmp, 'utf8'))
+      if (!check.ok) throw new Error(`模板校验失败：${check.errors[0]}`)
+      await rename(tmp, target)
+    } finally {
+      await unlink(tmp).catch(() => {})
+    }
+    const created = await readFile(target, 'utf8')
+    if (M.store.parseTodolist(created).tasks.length !== 0) throw new Error('模板回读校验失败：不应包含任务行')
+    const settings = settingsOf({ settings: { filePath: target } }, config)
+    return { ok: true, created: target, state: await loadState(ctx, { settings }, config) }
   })
 }

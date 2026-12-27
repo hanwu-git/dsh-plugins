@@ -88,6 +88,11 @@ window.__ModuleLoader__.load({
         appendNote: '追加备注：', appendDesc: '追加描述：',
         batchLabel: '批量处理 {n} 项',
         docsTab: '在线文档', docsHint: '数据源：todolist.md → ## 工作量在线表；新增行自动显示，状态与备注写回表格',
+        missingTitle: '找不到待办文件', missingHint: '填一个目录，点「生成模板文件」就会自动建好一份带完整表头、暂无待办任务的 todolist.md，不用从零手写。',
+        dirLabel: '目录', dirPlaceholder: '例如 D:\\BD_work\\TODOLIST', genTemplate: '生成模板文件',
+        genOk: '已生成：{p}', willCreate: '将创建：{p}', browseDir: '看看这个目录',
+        dirEmpty: '该目录下还没有 Markdown 文件', useThis: '用它', goSettings: '去设置改路径',
+        initFailed: '生成失败：{e}',
         docTrack: '持续跟踪中', docDone: '已完结', docIdle: '待启动', docPause: '暂停',
         docAll: '全部', docCount: '在线文档 {n}', openDoc: '打开文档',
         editInFile: '在 todolist.md 中编辑', docNote: '备注', docUpdated: '已更新 {project} · {status}',
@@ -138,6 +143,11 @@ window.__ModuleLoader__.load({
         appendNote: 'Append note: ', appendDesc: 'Append description: ',
         batchLabel: 'Process {n} tasks',
         docsTab: 'Online docs', docsHint: 'Source: todolist.md → ## 工作量在线表; new rows appear automatically',
+        missingTitle: 'Ledger file not found', missingHint: 'Enter a folder and press "Generate template" — a todolist.md with the full header and no tasks is created for you.',
+        dirLabel: 'Folder', dirPlaceholder: 'e.g. D:\\BD_work\\TODOLIST', genTemplate: 'Generate template',
+        genOk: 'Created: {p}', willCreate: 'Will create: {p}', browseDir: 'Inspect this folder',
+        dirEmpty: 'No Markdown files in this folder yet', useThis: 'Use it', goSettings: 'Change path in settings',
+        initFailed: 'Failed to create: {e}',
         docTrack: 'Tracking', docDone: 'Finished', docIdle: 'Not started', docPause: 'Paused',
         docAll: 'All', docCount: 'Online docs {n}', openDoc: 'Open doc',
         editInFile: 'Edit todolist.md', docNote: 'Note', docUpdated: 'Updated {project} · {status}',
@@ -185,6 +195,8 @@ window.__ModuleLoader__.load({
       error: '',
       view: 'list',
       overlayOpen: false,
+      missing: false,
+      missingPath: '',
       selected: null,
       showAll: false,
       chat: { messages: [], draft: null, drafts: null, quick: [], busy: false, initialText: '' },
@@ -227,7 +239,13 @@ window.__ModuleLoader__.load({
         body: JSON.stringify({ ...body, settings: store.settings, umc: umcPrefs() }),
       }).then(async (res) => {
         const json = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-        if (!res.ok || json.ok === false) throw new Error(json.error || `HTTP ${res.status}`)
+        if (!res.ok || json.ok === false) {
+          // Keep the payload: the empty-ledger state needs `missing` and `filePath`
+          // to offer "generate a template" instead of only reporting the failure.
+          const error = new Error(json.error || `HTTP ${res.status}`)
+          error.payload = json
+          throw error
+        }
         return json
       })
     }
@@ -235,10 +253,16 @@ window.__ModuleLoader__.load({
       patch({ loading: true, error: '' })
       try {
         const next = await request('/state')
-        patch({ state: next, loading: false, modelCatalog: next.catalog || store.modelCatalog })
+        patch({ state: next, loading: false, missing: false, modelCatalog: next.catalog || store.modelCatalog })
         return next
       } catch (error) {
-        patch({ loading: false, error: String(error.message || error) })
+        const payload = error.payload || {}
+        patch({
+          loading: false,
+          error: String(error.message || error),
+          missing: !!payload.missing,
+          missingPath: payload.filePath || store.settings.filePath,
+        })
         return null
       }
     }
@@ -723,6 +747,8 @@ window.__ModuleLoader__.load({
       const s = store.settings
       const set = (obj) => saveSettings(obj)
       const state = store.state
+      const [settingsBusy, setSettingsBusy] = useState(false)
+      const [settingsError, setSettingsError] = useState('')
       const switchMode = (mode) => {
         if (mode === s.mode) return
         saveSettings({ mode })
@@ -746,12 +772,33 @@ window.__ModuleLoader__.load({
         h('div', { className: 'tdp-scroll', style: S.scroll },
           h('div', { style: S.row },
             h('div', { style: { color: C.muted, paddingTop: 2 } }, t('file')),
-            h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-              h('input', {
-                style: { ...S.input, flex: 1, minWidth: 180, fontFamily: C.mono, fontSize: 12 },
-                value: s.filePath, onChange: e => set({ filePath: e.target.value }),
-              }),
-              h(Btn, { small: true, ghost: true, onClick: () => set({ filePath: DEFAULTS.filePath, reportDir: DEFAULTS.reportDir, backupDir: DEFAULTS.backupDir }) }, t('reset')),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, flex: 1 } },
+              h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                h('input', {
+                  style: { ...S.input, flex: 1, minWidth: 180, fontFamily: C.mono, fontSize: 12 },
+                  value: s.filePath, onChange: e => set({ filePath: e.target.value }),
+                }),
+                h(Btn, { small: true, ghost: true, onClick: () => set({ filePath: DEFAULTS.filePath, reportDir: DEFAULTS.reportDir, backupDir: DEFAULTS.backupDir }) }, t('reset')),
+              ),
+              h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                h(Btn, {
+                  small: true, ghost: true, disabled: settingsBusy,
+                  onClick: async () => {
+                    setSettingsBusy(true)
+                    setSettingsError('')
+                    try {
+                      const res = await request('/init', { path: s.filePath })
+                      set({ filePath: res.created })
+                      patch({ missing: false })
+                      await refresh()
+                      notify(t('genOk', { p: res.created }))
+                    } catch (e) { setSettingsError(String(e.message || e)) }
+                    finally { setSettingsBusy(false) }
+                  },
+                }, `＋ ${t('genTemplate')}`),
+                h('span', { style: { ...S.sub, fontSize: 11 } }, t('missingHint')),
+              ),
+              settingsError ? h('div', { style: { fontSize: 11.5, color: C.danger } }, settingsError) : null,
             ),
           ),
           h('div', { style: S.row },
@@ -1286,6 +1333,93 @@ window.__ModuleLoader__.load({
       void refresh()
     }
 
+    /**
+     * Empty-ledger state: the configured file is absent. Offer the two ways out —
+     * generate a valid template at a folder the user names, or change the path.
+     */
+    function MissingLedgerView({ t }) {
+      const s = useStore()
+      const [dir, setDir] = useState(() => {
+        const p = String(s.missingPath || s.settings.filePath || '')
+        // Only strip a trailing file name; a path that is not a .md file is
+        // already the folder the user meant.
+        return /\.md$/i.test(p) ? p.replace(/[\\/][^\\/]*$/, '') : p
+      })
+      const [busy, setBusy] = useState(false)
+      const [probe, setProbe] = useState(null)
+      const [error, setError] = useState('')
+      const target = probe?.target || (dir ? `${dir.replace(/[\\/]+$/, '')}\\todolist.md` : '')
+      const generate = async () => {
+        setBusy(true)
+        setError('')
+        try {
+          const res = await request('/init', { dir })
+          saveSettings({ filePath: res.created })
+          patch({ missing: false, missingPath: '' })
+          await refresh()
+          notify(t('genOk', { p: res.created }))
+        } catch (e) { setError(t('initFailed', { e: e.message })) }
+        finally { setBusy(false) }
+      }
+      const inspect = async () => {
+        setBusy(true)
+        setError('')
+        try {
+          const res = await request('/browse', { dir })
+          setProbe(res)
+        } catch (e) { setError(String(e.message || e)); setProbe(null) }
+        finally { setBusy(false) }
+      }
+      return h('div', { style: { padding: '16px 16px 20px', display: 'flex', flexDirection: 'column', gap: 10 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 7 } },
+          h('span', { style: { width: 8, height: 8, borderRadius: '50%', background: C.danger, flex: '0 0 auto' } }),
+          h('span', { style: { fontWeight: 600, fontSize: 13 } }, t('missingTitle')),
+        ),
+        h('div', { style: { ...S.mono, fontSize: 11.5, color: C.muted, wordBreak: 'break-all' } }, s.missingPath || s.settings.filePath),
+        h('div', { style: { ...S.sub, fontSize: 12, lineHeight: 1.6 } }, t('missingHint')),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          h('span', { style: { color: C.muted, fontSize: 12 } }, t('dirLabel')),
+          h('input', {
+            style: { ...S.input, flex: 1, minWidth: 200, fontFamily: C.mono, fontSize: 12 },
+            value: dir, placeholder: t('dirPlaceholder'),
+            onChange: e => { setDir(e.target.value); setProbe(null) },
+            onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); void inspect() } },
+          }),
+          h(Btn, { small: true, ghost: true, disabled: busy || !dir.trim(), onClick: inspect }, t('browseDir')),
+        ),
+        probe && !probe.exists
+          ? h('div', { style: { ...S.sub, fontSize: 11.5, color: C.danger } }, `目录不存在：${probe.dir}`)
+          : null,
+        probe && probe.exists && probe.mdFiles.length > 0
+          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+            h('div', { style: { fontSize: 11.5, color: C.idle } }, `${t('dirLabel')}：${probe.dir}`),
+            ...probe.mdFiles.map(name => h('div', {
+              key: name, style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 },
+            },
+              h('span', { style: { ...S.mono, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, name),
+              name === 'todolist.md'
+                ? h('span', { style: { ...S.sub, fontSize: 11 } }, '✓')
+                : h(Btn, {
+                  small: true, ghost: true,
+                  onClick: () => {
+                    const full = `${probe.dir.replace(/[\\/]+$/, '')}\\${name}`
+                    saveSettings({ filePath: full })
+                    patch({ missing: false })
+                    void refresh()
+                  },
+                }, t('useThis')),
+            )),
+          )
+          : probe && probe.exists ? h('div', { style: { ...S.sub, fontSize: 11.5 } }, t('dirEmpty')) : null,
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          h(Btn, { small: true, kind: 'pri', disabled: busy || !target, onClick: generate }, `＋ ${t('genTemplate')}`),
+          h(Btn, { small: true, ghost: true, onClick: () => patch({ view: 'settings' }) }, t('goSettings')),
+        ),
+        target ? h('div', { style: { ...S.sub, fontSize: 11, wordBreak: 'break-all' } }, t('willCreate', { p: target })) : null,
+        error ? h('div', { style: { fontSize: 12, color: C.danger } }, error) : null,
+      )
+    }
+
     function TodolistPanel({ surface }) {
       const t = translate
       const container = useRef(null)
@@ -1403,7 +1537,8 @@ window.__ModuleLoader__.load({
       )
 
       let body
-      if (s.error) body = h('div', { style: { padding: 20, color: C.danger } }, t('error', { e: s.error }))
+      if (s.error && s.missing) body = h(MissingLedgerView, { t })
+      else if (s.error) body = h('div', { style: { padding: 20, color: C.danger } }, t('error', { e: s.error }))
       else if (s.view === 'detail') body = h(DetailView, { t, state })
       else if (s.view === 'chat') body = h(ChatView, { t })
       else if (s.view === 'docs') body = h(OnlineDocsView, { wide: surface === 'overlay' ? wide : false, t, state })

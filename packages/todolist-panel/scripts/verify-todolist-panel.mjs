@@ -8,6 +8,7 @@ import {
   applyWrite, beijingNow, isoWeekKey, nextTaskId, parseDay, parseTodolist,
   sortTasks, validateText, applyWrites,
   parseOnlineDocs, applyOnlineDocWrite, applyOnlineDocAdd, applyOnlineDocDelete,
+  renderTemplate, DEFAULT_FILE_NAME,
 } from '../src/host/store.js'
 import { weeklyDueAt } from '../src/host/backup.js'
 import { ensureWeeklyBackup, tempBackup, weeklyName } from '../src/host/backup.js'
@@ -300,6 +301,49 @@ test('weekly backup time is configurable', () => {
   // 2026-12-26 is Saturday; Monday of that week is 2026-12-21.
   assert.equal(new Date(weeklyDueAt(now, 1, 9, 0)).toISOString(), '2026-12-21T01:00:00.000Z')
   assert.equal(new Date(weeklyDueAt(now, 5, 18, 30)).toISOString(), '2026-12-25T10:30:00.000Z')
+})
+
+test('empty-ledger template is valid and immediately usable', () => {
+  assert.equal(DEFAULT_FILE_NAME, 'todolist.md')
+  const text = renderTemplate(now)
+  // Structurally valid: no task rows, so nothing for validateText to reject.
+  assert.equal(validateText(text).ok, true)
+  const parsed = parseTodolist(text)
+  assert.equal(parsed.tasks.length, 0)
+  // Every section the plugin reads or writes must already exist.
+  for (const heading of [
+    '# 待办事项清单 (Todolist)', '## 数据记录规则', '## 日期计算校验清单',
+    '## 表格说明', '## 任务记录', '## 工作量在线表', '## 使用指南', '## 备份记录',
+  ]) assert.ok(text.includes(heading), `template missing ${heading}`)
+  // The 10-column task header must match the real ledger's 12-cell rows.
+  const header = text.split('\n').find(l => l.startsWith('| 任务ID |'))
+  assert.equal(header.split('|').length, 12)
+  // Online-docs table is parseable from the start.
+  const docs = parseOnlineDocs(text)
+  assert.ok(docs.headerIndex >= 0 && docs.sepIndex >= 0)
+  assert.equal(docs.docs.length, 0)
+  // Timestamp is written in Beijing time.
+  assert.ok(text.includes(`> 最后更新: ${now.time}（北京时间）`))
+})
+
+test('a task can be written into the generated template', () => {
+  const text = renderTemplate(now)
+  const parsed = parseTodolist(text)
+  const out = applyWrites(parsed, [{
+    action: 'create',
+    fields: {
+      description: '第一条任务', deadline: '2026-12-31 23:59',
+      project: '测试项目', status: '待处理',
+    },
+  }], now)
+  const check = parseTodolist(out.text)
+  assert.equal(check.tasks.length, 1)
+  assert.equal(check.tasks[0].id, 'T001')
+  assert.equal(check.tasks[0].project, '测试项目')
+  assert.equal(validateText(out.text).ok, true)
+  // The generated row keeps the 12-cell shape.
+  const row = out.text.split('\n').find(l => l.startsWith('| T001 |'))
+  assert.equal(row.split('|').length, 12)
 })
 
 test('create with "新增任务" prefix and mid-sentence date keeps full description', () => {
