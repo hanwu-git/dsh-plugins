@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.5",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -61,16 +61,16 @@
         "directory": "packages/unified-model-center"
       },
       "dist-tags": {
-        "latest": "1.6.6"
+        "latest": "1.6.7"
       },
       "versions": [
         {
-          "version": "1.6.6",
-          "publishTimestamp": 1798371937,
+          "version": "1.6.7",
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.2.5",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.3.4",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -171,11 +171,11 @@
       "versions": [
         {
           "version": "0.3.3",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.3.1",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/verify-new"
           },
           "engines": {
@@ -241,11 +241,11 @@
       "versions": [
         {
           "version": "0.4.2",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/skill-manager"
           },
           "engines": {
@@ -276,11 +276,11 @@
       "versions": [
         {
           "version": "0.2.2",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/session-docs"
           },
           "engines": {
@@ -311,11 +311,11 @@
       "versions": [
         {
           "version": "1.0.2",
-          "publishTimestamp": 1798371937,
+          "publishTimestamp": 1798374445,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "bb023987290b0158b4f1d49935e852681539f46e",
+            "commit": "65619ba4499dae0eb24e8e902ece86c5e2d7e72f",
             "path": "packages/todolist-panel"
           },
           "engines": {
