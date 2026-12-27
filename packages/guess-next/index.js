@@ -62,8 +62,8 @@ export function buildToolDefinition() {
         type: 'object',
         additionalProperties: false,
         properties: {
-          recorded: { type: 'boolean', required: true },
-          count: { type: 'number', required: true },
+          recorded: { type: 'boolean' },
+          count: { type: 'number' },
         },
       },
       render: (_args, value) => [{
