@@ -3,7 +3,7 @@
 > **项目**：`dsh-mod-sel`（DeepSeek Harness 插件 monorepo）
 > **源码目录**：`D:\obj\dsh-mod-sel\packages\*`
 > **发布索引**：`https://raw.githubusercontent.com/hanwu-git/dsh-plugins/main/index.json`
-> **最后更新**：2026-12-22 21:08（北京时间 UTC+8）
+> **最后更新**：2026-12-27 23:20（北京时间 UTC+8）
 
 本文档是本项目的**长期使用文档**，记录仓库内全部插件的功能、入口与配置。**维护规则：此后凡对本项目任一插件进行修改（功能变更、版本升级、入口调整等），在发版之前必须同步更新本文档**——更新「最后更新」时间、开头大纲中的版本号，以及对应插件的功能说明。
 
@@ -35,6 +35,7 @@
 **五、交付呈现类**
 
 8. **dsh-session-docs** — v0.2.1 — 会话累计文档：回合末尾交付/改动文件清单（两列卡片）
+9. **dsh-guess-next** — v0.1.0 — 猜你下一步~：回合末尾「文档归纳」之后按需显示下一步选项按钮（单击填入 / 双击发送）
 
 ---
 
@@ -203,6 +204,26 @@
 
 **已知限制**：部分 Windows 机器 `.md` 无默认应用，主点击会回退预览；外部文件编辑在下一次刷新（下个完成回合）才反映；profile 级外挂 bundle，不修改 DSH 安装文件，不写会话日志，禁用/移除即恢复原状。
 
+### 9. dsh-guess-next（猜你下一步~）v0.1.0
+
+**功能**：在 DSH 回合末尾的「文档归纳」之后，**按需**显示下一步操作按钮。只有当前会话模型判断确实存在值得用户选择的下一步时，才提供 2–3 个选项；没有选择内容时整块不渲染，界面与未安装时一致。界面原型见 `docs/下一步选项按钮原型_20261227_v1.0.html`。
+
+**核心功能**：
+
+- **模型驱动、不硬塞**：Host 注册模型工具 `propose_next_steps(options: [{ text }])` 并注入简短引导段落。工具描述明确：仅在至少 2 个真实可选、有意义的下一步时调用（唯一显然的步骤、普通收尾、寒暄、等待确认均不调用）；最多 3 个，数组顺序即推荐优先级；每个 `text` 是用户选中后可直接发送的完整中文指令（自包含、可较长）；调用成功后直接给最终正文，不在正文重复选项。
+- **位置**：Client 注册在 `conversation.chat.turnTail`，`order: 30`（晚于 session-docs 的 10 与 schedule-created 的 20），排在「本次会话累计文档」之后、回合动作行之前；仅在最新回合显示（latest-only），滚动回看历史回合不会出现。
+- **展示规则**：最多 3 项，按模型给的优先级顺序排列；最优先的排最上面，带「最优先」徽标、高亮描边和实心序号 1，其余依次为 2、3。每个选项独占一整行，`white-space: normal` + `overflow-wrap: anywhere` 完整换行、不省略号截断，尽量把指令全文显示出来。只用宿主 `--dsw-alias-*` 主题变量，深/浅色自动适配。
+- **交互**：单击延迟 250ms（与双击消歧）后把完整指令写入输入框（`inputActions.setDraft`），只填不发，可继续修改或手动发送；双击取消待执行的单击，填入后经 `queueMicrotask` 调用 `submit()` 直接发送并锁定本回合按钮防止重复；输入框 `phase !== 'plain'`（发送/处理中）时按钮禁用并提示稍后再试。单击会覆盖输入框已有草稿（与确认过的原型一致），双击无二次确认。
+- **校验与数据来源**：`validateProposalArgs` 清理空白与控制字符、去重、丢弃超长项、取前 3 项；不足 2 个有效选项时抛错并提示模型「没有可选项就不要调用」。Host 投影 `guessNextOptions` 折叠会话日志中的 `tool/call`（暂存）与 `tool/result`（成功后成为 `latest = { turn, seq, options }`；失败/报错结果不生效；回合结束清理未完成暂存），经 `wire.view` 以 `summary: false` 下发给 Client；`useProjection('guessNextOptions')` 与 `useChat` 最新回合判断同时满足才渲染。状态可重建（重载、恢复、分叉），插件不写额外持久化文件、不发网络请求、不额外调用模型。
+
+**文件**：`packages/guess-next/`（`index.js`、`src/host/options.js`、`src/host/projection.js`、`client.js`、`package.json`、`cordis.patch.yml`、`locale/{zh,en}.json`、`icon.svg`、`README.md`、`docs/DETAIL.md`、`CHANGELOG.md`），仓库根 `icons/guess-next.svg`。
+
+**测试**：`node tools/guess-next-test.cjs`（23 项，选项规则与投影折叠）；`node tools/guess-next-client-test.cjs`（19 项，注册/门控/渲染/单双击时序）；`node tools/release-check.cjs guess-next`（31 项发布就绪检查）。
+
+**配置项**：无（`cordis.patch.yml` 的 `config: {}`）。
+
+**已知限制**：新增 Host 工具与投影后需重启 DSH（或由插件管理重载）才生效；选项完全依赖模型调用工具，模型未调用或参数不合法时不会显示；面向 DSH `>=0.3.0-0 <0.5.0-0`（在 0.4.0-rc.1 上核对接口），宿主大改后需复核。
+
 ---
 
 ## 附：通用安装与发布说明
@@ -215,7 +236,7 @@
 
 **发布前提**（各插件 `tools/release-check.cjs` 检查项）：`icons/<dir>.svg` 图标必备；`cordis.patch.yml` 禁绝对路径（`reportsDir` 等留空走默认相对路径）；`meta.detail` 的 `docs/DETAIL.md` 需包含在 `files` 中；`engines`/`exports` 可解析。
 
-**文档索引**：各插件详细文档见其包内 `README.md`（loomy-connect / composer-buttons / verify-new / skill-manager / session-docs）与 `docs/DETAIL.md`（memory-nodes / unified-model-center / verify-new / skill-manager / session-docs）；loomy-connect 另有 `docs/internals.md` 架构深入文档。
+**文档索引**：各插件详细文档见其包内 `README.md`（loomy-connect / composer-buttons / verify-new / skill-manager / session-docs / guess-next / todolist-panel）与 `docs/DETAIL.md`（memory-nodes / unified-model-center / verify-new / skill-manager / session-docs / guess-next）；loomy-connect 另有 `docs/internals.md` 架构深入文档。
 
 ---
 

@@ -1,0 +1,53 @@
+{
+  "name": "dsh-guess-next",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanwu-git/dsh-plugins.git",
+    "directory": "packages/guess-next"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "猜你下一步~：模型只在确实存在 2–3 个值得选择的下一步时调用 propose_next_steps；回复末尾（文档归纳之后）逐行显示完整指令按钮，最优先的排最上面，单击填入输入框可修改，双击直接发送。没有可选项时不显示。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "src/**/*.js",
+    "docs/DETAIL.md",
+    "CHANGELOG.md",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.3.0-0 <0.5.0-0"
+  },
+  "peerDependencies": {
+    "zod": ">=4 <5"
+  }
+}

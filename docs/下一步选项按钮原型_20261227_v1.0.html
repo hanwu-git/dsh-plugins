@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>下一步选项按钮 · 界面原型 v1.0</title>
+<style>
+  /* DSH Web UI 公开主题 token（仅 13 个 --dsw-alias-*），深色为默认，html.light 覆盖为浅色 */
+  :root {
+    --dsw-alias-bg-base: #17181c;
+    --dsw-alias-bg-layer-1: #1f2126;
+    --dsw-alias-bg-layer-2: #272a33;
+    --dsw-alias-bg-overlay: #2d313c;
+    --dsw-alias-border-l1: #2b2f39;
+    --dsw-alias-border-l2: #3a4050;
+    --dsw-alias-brand-primary: #4c8dff;
+    --dsw-alias-label-primary: #e8ebf2;
+    --dsw-alias-label-secondary: #99a1b3;
+    --dsw-alias-state-error-primary: #e05656;
+    --dsw-alias-state-idle-primary: #6b7280;
+    --dsw-alias-state-success-primary: #3fb96f;
+    --dsw-alias-state-warn-primary: #e8a13c;
+  }
+  html.light {
+    --dsw-alias-bg-base: #f5f6fa;
+    --dsw-alias-bg-layer-1: #ffffff;
+    --dsw-alias-bg-layer-2: #eef1f6;
+    --dsw-alias-bg-overlay: #ffffff;
+    --dsw-alias-border-l1: #e1e5ee;
+    --dsw-alias-border-l2: #c9d0dd;
+    --dsw-alias-brand-primary: #2f6fe0;
+    --dsw-alias-label-primary: #1c2130;
+    --dsw-alias-label-secondary: #5d6575;
+    --dsw-alias-state-error-primary: #c74444;
+    --dsw-alias-state-idle-primary: #7b8494;
+    --dsw-alias-state-success-primary: #2e9e5b;
+    --dsw-alias-state-warn-primary: #c07f1a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  body {
+    background: var(--dsw-alias-bg-layer-1);
+    color: var(--dsw-alias-label-primary);
+    font: 13px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .page { max-width: 880px; margin: 0 auto; padding: 16px 16px 36px; }
+
+  /* ---- 原型工具条 ---- */
+  .proto-bar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    margin-bottom: 12px; color: var(--dsw-alias-label-secondary); font-size: 12px;
+  }
+  .proto-bar strong { color: var(--dsw-alias-label-primary); font-size: 12.5px; font-weight: 600; margin-right: 2px; }
+  .proto-bar button {
+    background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+    border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;
+    padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px;
+  }
+  .proto-bar button:hover { border-color: var(--dsw-alias-brand-primary); }
+  .proto-bar button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+  .proto-seg { display: inline-flex; }
+  .proto-seg button { border-radius: 0; margin-left: -1px; }
+  .proto-seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .proto-seg button:last-child { border-radius: 0 6px 6px 0; }
+  .proto-seg button.active {
+    position: relative; z-index: 1;
+    color: var(--dsw-alias-brand-primary);
+    border-color: var(--dsw-alias-brand-primary);
+    background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, var(--dsw-alias-bg-layer-1));
+    font-weight: 600;
+  }
+  .proto-pos { margin-left: auto; }
+
+  /* ---- 模拟对话区 ---- */
+  .stage {
+    background: var(--dsw-alias-bg-base);
+    border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 14px;
+    padding: 20px 22px 16px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .14);
+  }
+  html.light .stage { box-shadow: 0 6px 20px rgba(20, 30, 60, .08); }
+  .mock-assistant { font-size: 13.5px; line-height: 1.75; }
+  .mock-assistant p { margin: 0; }
+  .mock-assistant p + p { margin-top: 6px; }
+
+  /* ---- 已有：文档归纳（session-docs turnTail） ---- */
+  .docs-block { margin-top: 12px; }
+  .docs-title { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .docs-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+  }
+  .doc-card {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+    border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px;
+    padding: 6px 8px; background: var(--dsw-alias-bg-layer-1);
+  }
+  .doc-icon {
+    width: 26px; height: 26px; flex: 0 0 26px; border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--dsw-alias-bg-layer-2); font-size: 14px;
+  }
+  .doc-info { flex: 1; min-width: 0; }
+  .doc-name {
+    font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-primary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .doc-meta {
+    font-size: 11px; opacity: .75;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* ---- 新增：下一步选项（排在文档归纳之后，最多 3 项，整行、不截断） ---- */
+  .next-options { margin-top: 12px; }
+  .next-options-head {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px;
+    margin-bottom: 6px;
+  }
+  .next-options-title { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+  .next-options-hint { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+  .next-options-list { display: flex; flex-direction: column; gap: 6px; }
+  .next-option {
+    display: flex; align-items: flex-start; gap: 10px;
+    width: 100%; margin: 0; padding: 9px 12px;
+    text-align: left; white-space: normal; font: inherit;
+    font-size: 13px; line-height: 1.55; color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-bg-layer-1);
+    border: 1px solid var(--dsw-alias-border-l2);
+    border-radius: 10px; cursor: pointer; user-select: none;
+    transition: background-color .12s ease, border-color .12s ease;
+  }
+  .next-option:not(:disabled):hover {
+    border-color: var(--dsw-alias-brand-primary);
+    background: var(--dsw-alias-bg-layer-2);
+  }
+  .next-option:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+  .next-option:disabled { cursor: default; }
+  .next-option.is-primary {
+    border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, var(--dsw-alias-border-l2));
+    background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, var(--dsw-alias-bg-layer-1));
+  }
+  .next-option.is-primary:not(:disabled):hover {
+    border-color: var(--dsw-alias-brand-primary);
+    background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, var(--dsw-alias-bg-layer-1));
+  }
+  .next-option-rank {
+    flex: 0 0 20px; width: 20px; height: 20px; margin-top: 1px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%; border: 1px solid var(--dsw-alias-border-l2);
+    background: var(--dsw-alias-bg-layer-2);
+    color: var(--dsw-alias-label-secondary);
+    font-size: 11px; font-weight: 600; line-height: 1;
+  }
+  .next-option.is-primary .next-option-rank {
+    background: var(--dsw-alias-brand-primary);
+    border-color: transparent; color: #ffffff;
+  }
+  .next-option-body { flex: 1; min-width: 0; display: block; }
+  .next-option-priority {
+    display: inline-block; vertical-align: 1px; margin-right: 6px;
+    padding: 0 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap;
+    color: var(--dsw-alias-brand-primary);
+    background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
+  }
+  .next-option-text { overflow-wrap: anywhere; word-break: break-word; }
+  .next-options.is-used .next-option:not(.is-chosen) { opacity: .45; }
+  .next-options.is-used .next-option.is-chosen { border-color: var(--dsw-alias-brand-primary); }
+  .next-options-status { margin-top: 6px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); }
+  .next-options-status:empty { display: none; }
+
+  /* ---- 模拟输入框与发送 ---- */
+  .mock-composer {
+    margin-top: 14px; padding: 10px 12px 8px;
+    background: var(--dsw-alias-bg-layer-1);
+    border: 1px solid var(--dsw-alias-border-l2);
+    border-radius: 12px;
+  }
+  .mock-composer.flash { animation: composerFlash .55s ease-out; }
+  @keyframes composerFlash {
+    0% {
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, transparent);
+      border-color: var(--dsw-alias-brand-primary);
+    }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .mock-composer textarea {
+    display: block; width: 100%; min-height: 22px; max-height: 180px;
+    padding: 0; margin: 0; border: none; outline: none; resize: none;
+    background: transparent; color: var(--dsw-alias-label-primary);
+    font: inherit; font-size: 13.5px; line-height: 1.6;
+  }
+  .mock-composer textarea::placeholder { color: var(--dsw-alias-label-secondary); opacity: .75; }
+  .mock-composer-foot { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .composer-status { flex: 1; min-width: 0; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); }
+  .send-btn {
+    flex: none; border: none; border-radius: 8px; padding: 5px 16px;
+    background: var(--dsw-alias-brand-primary); color: #ffffff;
+    font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .send-btn:disabled { opacity: .4; cursor: default; }
+  .send-btn:not(:disabled):hover { filter: brightness(1.08); }
+  .send-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+
+  /* ---- 双击发送后的模拟用户消息 ---- */
+  #chatStream:empty { display: none; }
+  .mock-user-row { display: flex; justify-content: flex-end; margin-top: 12px; }
+  .mock-user-bubble {
+    max-width: 86%; padding: 8px 12px;
+    background: var(--dsw-alias-bg-layer-2);
+    border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px;
+    font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .mock-note { margin-top: 6px; font-size: 11px; color: var(--dsw-alias-label-secondary); text-align: center; }
+
+  .footnote {
+    margin-top: 14px; text-align: center;
+    font-size: 11px; line-height: 1.7; color: var(--dsw-alias-label-secondary);
+  }
+  .footnote code {
+    font: 11px Consolas, monospace;
+    background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l1);
+    border-radius: 4px; padding: 0 4px;
+  }
+  @media (max-width: 520px) {
+    .docs-grid { grid-template-columns: 1fr; }
+    .proto-pos { margin-left: 0; flex-basis: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="proto-bar">
+    <strong>下一步选项按钮 · 界面原型 v1.0</strong>
+    <span class="proto-seg" role="group" aria-label="回合演示状态">
+      <button type="button" id="stateWith" class="active">本回合有选项</button>
+      <button type="button" id="stateWithout">本回合无选项（隐藏）</button>
+    </span>
+    <button type="button" id="themeToggle">深/浅主题切换</button>
+    <button type="button" id="resetDemo">重置演示</button>
+    <span class="proto-pos">位置：回合末尾 · 文档归纳之后 · 仅最新回合且有可选项时显示</span>
+  </div>
+
+  <div class="stage">
+    <div class="mock-assistant">
+      <p>已按 v1.0 完成章节结构核对：共 5 章、2 处待确认事项，并已生成 v1.1 Markdown 草稿。</p>
+      <p>确认下面的下一步操作后我再继续：</p>
+    </div>
+
+    <div class="docs-block" aria-label="本次会话累计文档">
+      <div class="docs-title">本次会话累计文档（2）</div>
+      <div class="docs-grid">
+        <div class="doc-card">
+          <div class="doc-icon" aria-hidden="true">📄</div>
+          <div class="doc-info">
+            <div class="doc-name">DSH自建插件清单-v1.1-20261223.md</div>
+            <div class="doc-meta">交付 · 9.4 KB · 2026-12-27 21:58</div>
+          </div>
+        </div>
+        <div class="doc-card">
+          <div class="doc-icon" aria-hidden="true">📄</div>
+          <div class="doc-info">
+            <div class="doc-name">DSH插件集中源码管理方案-v2.0-20261123.md</div>
+            <div class="doc-meta">交付 · 11.2 KB · 2026-12-27 21:58</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="next-options" id="nextOptions" data-next-options>
+      <div class="next-options-head">
+        <span class="next-options-title">下一步操作</span>
+        <span class="next-options-hint">单击填入输入框可修改 · 双击直接发送</span>
+      </div>
+      <div class="next-options-list" role="group" aria-label="下一步操作选项">
+        <button type="button" class="next-option is-primary" title="单击：填入输入框可修改 · 双击：直接发送">
+          <span class="next-option-rank" aria-hidden="true">1</span>
+          <span class="next-option-body">
+            <span class="next-option-priority">最优先</span>
+            <span class="next-option-text">按已确认的 v1.0 结构生成 Word（DOCX）交付版：正文宋体小四、1.5 倍行距，表图编号续接原文体系，完成后做一次编号体检。</span>
+          </span>
+        </button>
+        <button type="button" class="next-option" title="单击：填入输入框可修改 · 双击：直接发送">
+          <span class="next-option-rank" aria-hidden="true">2</span>
+          <span class="next-option-body">
+            <span class="next-option-text">先补充「风险与应对」章节：把待确认事项整理成新章节，生成 v1.1 Markdown 后再转为 DOCX 交付版。</span>
+          </span>
+        </button>
+        <button type="button" class="next-option" title="单击：填入输入框可修改 · 双击：直接发送">
+          <span class="next-option-rank" aria-hidden="true">3</span>
+          <span class="next-option-body">
+            <span class="next-option-text">暂不生成文档：保留 Markdown 草稿即可，我先自行审阅，稍后再决定是否转 DOCX。</span>
+          </span>
+        </button>
+      </div>
+      <div class="next-options-status" id="optionsStatus" aria-live="polite"></div>
+    </div>
+
+    <div id="chatStream"></div>
+
+    <div class="mock-composer" id="composerBox">
+      <textarea id="composerInput" rows="1" placeholder="输入消息，或单击上方选项填入…" aria-label="输入框"></textarea>
+      <div class="mock-composer-foot">
+        <span class="composer-status" id="composerStatus" aria-live="polite"></span>
+        <button type="button" class="send-btn" id="sendBtn" disabled>发送</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="footnote">原型说明：新增区块拟注册于 <code>conversation.chat.turnTail</code>（排在 session-docs 之后），仅在最新回合识别到下一步选项时渲染；内容为模拟数据，用于确认布局与交互。</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var DOUBLE_CLICK_MS = 250;
+
+  var html = document.documentElement;
+  var optionsBlock = document.getElementById('nextOptions');
+  var optionButtons = Array.prototype.slice.call(document.querySelectorAll('.next-option'));
+  var optionsStatus = document.getElementById('optionsStatus');
+  var chatStream = document.getElementById('chatStream');
+  var input = document.getElementById('composerInput');
+  var sendBtn = document.getElementById('sendBtn');
+  var composerBox = document.getElementById('composerBox');
+  var composerStatus = document.getElementById('composerStatus');
+  var btnWith = document.getElementById('stateWith');
+  var btnWithout = document.getElementById('stateWithout');
+  var btnTheme = document.getElementById('themeToggle');
+  var btnReset = document.getElementById('resetDemo');
+
+  var pendingTimer = null;
+  var optionsUsed = false;
+
+  function cancelPending() {
+    if (pendingTimer !== null) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+  }
+
+  function syncSend() {
+    sendBtn.disabled = input.value.trim() === '';
+  }
+
+  function autoGrow() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 180) + 'px';
+  }
+
+  function flashComposer() {
+    composerBox.classList.remove('flash');
+    void composerBox.offsetWidth;
+    composerBox.classList.add('flash');
+  }
+
+  /* 单击：只把完整指令填入输入框，聚焦并把光标放到末尾，方便继续修改 */
+  function fillComposer(text) {
+    cancelPending();
+    input.value = text;
+    autoGrow();
+    syncSend();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    composerStatus.textContent = '已填入输入框 · 可修改后按 Enter 或点「发送」';
+    flashComposer();
+  }
+
+  function markOptionsUsed(index) {
+    optionsUsed = true;
+    optionsBlock.classList.add('is-used');
+    optionButtons.forEach(function (btn, i) {
+      btn.disabled = true;
+      btn.classList.toggle('is-chosen', i === index);
+    });
+    optionsStatus.textContent = '已选择第 ' + (index + 1) + ' 项并发送（原型演示；点「重置演示」可重来）';
+  }
+
+  function send(optionIndex) {
+    var text = input.value.trim();
+    if (text === '') return;
+
+    var row = document.createElement('div');
+    row.className = 'mock-user-row';
+    var bubble = document.createElement('div');
+    bubble.className = 'mock-user-bubble';
+    bubble.textContent = text;
+    row.appendChild(bubble);
+
+    var note = document.createElement('div');
+    note.className = 'mock-note';
+    note.textContent = '原型演示：已发送上述指令，后续回复省略';
+
+    chatStream.appendChild(row);
+    chatStream.appendChild(note);
+
+    input.value = '';
+    autoGrow();
+    syncSend();
+    composerStatus.textContent = '';
+
+    if (typeof optionIndex === 'number') markOptionsUsed(optionIndex);
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function optionText(btn) {
+    var span = btn.querySelector('.next-option-text');
+    return (span ? span.textContent : '').replace(/\s+/g, ' ').trim();
+  }
+
+  /* 与 composer-buttons 相同的单双击消歧：单击延迟 250ms 执行，双击则取消单击并直接发送 */
+  optionButtons.forEach(function (btn, index) {
+    btn.addEventListener('click', function () {
+      if (optionsUsed || btn.disabled) return;
+      cancelPending();
+      pendingTimer = setTimeout(function () {
+        pendingTimer = null;
+        if (optionsUsed) return;
+        fillComposer(optionText(btn));
+      }, DOUBLE_CLICK_MS);
+    });
+    btn.addEventListener('dblclick', function (e) {
+      e.preventDefault();
+      if (optionsUsed || btn.disabled) return;
+      cancelPending();
+      fillComposer(optionText(btn));
+      send(index);
+    });
+  });
+
+  composerBox.addEventListener('animationend', function () {
+    composerBox.classList.remove('flash');
+  });
+
+  input.addEventListener('input', function () {
+    autoGrow();
+    syncSend();
+  });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      send();
+    }
+  });
+  sendBtn.addEventListener('click', function () { send(); });
+
+  btnWith.addEventListener('click', function () {
+    optionsBlock.hidden = false;
+    btnWith.classList.add('active');
+    btnWithout.classList.remove('active');
+  });
+  btnWithout.addEventListener('click', function () {
+    cancelPending();
+    optionsBlock.hidden = true;
+    btnWith.classList.remove('active');
+    btnWithout.classList.add('active');
+  });
+
+  btnTheme.addEventListener('click', function () {
+    html.classList.toggle('light');
+  });
+
+  btnReset.addEventListener('click', function () {
+    cancelPending();
+    optionsUsed = false;
+    optionsBlock.classList.remove('is-used');
+    optionButtons.forEach(function (btn) {
+      btn.disabled = false;
+      btn.classList.remove('is-chosen');
+    });
+    optionsStatus.textContent = '';
+    input.value = '';
+    autoGrow();
+    syncSend();
+    composerStatus.textContent = '';
+    composerBox.classList.remove('flash');
+    chatStream.innerHTML = '';
+  });
+
+  syncSend();
+})();
+</script>
+</body>
+</html>

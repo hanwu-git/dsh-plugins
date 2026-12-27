@@ -44,6 +44,7 @@ const PLUGIN_DIRS = [
   'verify-new',
   'skill-manager',
   'session-docs',
+  'guess-next',
   'todolist-panel',
 ]
 

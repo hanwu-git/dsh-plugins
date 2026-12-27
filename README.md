@@ -6,7 +6,7 @@
 
 ```
 .
-├── packages/          # 插件源码（每个目录一个 bundle，共 9 个）
+├── packages/          # 插件源码（每个目录一个 bundle，共 10 个）
 │   ├── loomy-connect/
 │   ├── unified-model-center/
 │   ├── memory-nodes/
@@ -14,6 +14,7 @@
 │   ├── credit-hud/
 │   ├── verify-new/
 │   ├── session-docs/        # 会话累计文档：每轮末尾列出本次交付的文件
+│   ├── guess-next/          # 猜你下一步~：回合末尾按需显示下一步选项按钮
 │   ├── skill-manager/       # 技能管理：列出并删除已装技能
 │   └── todolist-panel/      # 待办面板：浮窗 + 侧栏双模式管理 todolist.md
 ├── docs/              # 设计文档、资料汇总、原型、开发坑记、发布约定
@@ -27,7 +28,7 @@
 
 ## 插件清单
 
-9 个插件互相独立、可按需选装，但**组合使用体验最佳**——推荐全部安装。
+10 个插件互相独立、可按需选装，但**组合使用体验最佳**——推荐全部安装。
 
 | 插件 | 版本 | 发布 | 作用 |
 |---|---|---|---|
@@ -39,9 +40,10 @@
 | `dsh-verify-new` | 0.3.1 | 市场 | 插件验新：扫描已装插件有无新版本、对比 CHANGELOG、AI 给出升级建议、一键更新到最新版并生成 Markdown 报告 |
 | `dsh-skill-manager-ui` | 0.4.2 | 市场 | 技能管理：设置里列出全部技能（名称/类别/中文概括），支持搜索、类别筛选、排序、展开详情，并删除自己安装的技能 |
 | `dsh-session-docs` | 0.2.2 | 市场 | 会话累计文档：每轮回复末尾列出本次会话通过 `present` 交付的文件清单，按修改时间倒序 |
+| `dsh-guess-next` | 0.1.0 | 待推送 | 猜你下一步~：模型只在确有 2–3 个值得选择的下一步时，在文档归纳之后逐行给出完整指令按钮；最优先排最上，单击填入输入框可改、双击直接发送，无选择时不显示 |
 | `dsh-todolist-panel` | 1.0.2 | 市场 | 待办面板：浮窗（620px 表格）+ 侧栏（卡片）双模式管理 `todolist.md`，按紧急度排序、10 字段详情、对话补录（缺必填字段自动追问）、在线文档状态标注与增删、可配置周备份时间与任务报告；文件不存在时可指定目录一键生成模板 |
 
-9 个插件的 `engines.dsh` 统一为 `>=0.3.0-0 <0.5.0-0`：覆盖 DSH 0.3 系列与 **0.4 大版本下的全部小版本**（0.4.0 ~ 0.4.x，正式版），不含 0.5.0。注意 semver 的预发布规则会排除 `0.4.0-alpha/rc` 这类 0.4 预发布版；若将来要在 0.4 预发布上安装，需改写成两段式 `^0.3.0-rc.4 || ^0.4.0-0`。版本号以各包 `package.json` 为准，本表随发布同步更新。
+10 个插件的 `engines.dsh` 统一为 `>=0.3.0-0 <0.5.0-0`：覆盖 DSH 0.3 系列与 **0.4 大版本下的全部小版本**（0.4.0 ~ 0.4.x，正式版），不含 0.5.0。注意 semver 的预发布规则会排除 `0.4.0-alpha/rc` 这类 0.4 预发布版；若将来要在 0.4 预发布上安装，需改写成两段式 `^0.3.0-rc.4 || ^0.4.0-0`。版本号以各包 `package.json` 为准，本表随发布同步更新。
 
 ## 插件验新（verify-new）
 
@@ -139,6 +141,17 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 
 磁盘上有、列表里没有的技能 = **加载失败**。最常见原因是 `SKILL.md` 的 `name` 不是 kebab-case（DSH 要求 `^[a-z0-9]+(?:-[a-z0-9]+)*$`），此时技能会被静默丢弃。用这个页面一眼就能看出来。
 
+## 猜你下一步~（guess-next）
+
+在回复末尾的「文档归纳」之后，**按需**显示下一步操作按钮：只有当前会话模型判断确实存在值得选择的下一步时才出现，没有选择内容时不渲染任何东西。
+
+- **模型驱动**：Host 注册 `propose_next_steps(options: [{ text }])` 工具并注入一句引导；只有模型成功调用工具且参数有效（2–3 个不同的完整指令）才会产生按钮。工具描述明确要求：没有真正的选择时不要调用、按推荐优先级排序、不要只写简短标题、不在正文重复选项。
+- **位置与门控**：Client 注册 `conversation.chat.turnTail`（order 30，晚于 session-docs 的 10），所以排在「会话累计文档」之后、回合动作行之前；`useChat` 确认本回合是最新回合，`useProjection('guessNextOptions')` 确认本回合有已确认提议，两者都满足才渲染。
+- **展示**：最多 3 项、数组顺序即优先级；每项独占一整行、文本完整换行不截断；第 1 项带「最优先」徽标、高亮描边与实心序号，其余依次为 2、3。
+- **交互**：单击延迟 250ms 消歧后把完整指令填入输入框（只填不发，可修改）；双击取消待执行的单击、填入并立即发送；输入框处理中（`phase !== 'plain'`）按钮禁用；双击发送后本回合锁定。
+- **数据来源**：Host 投影 `guessNextOptions` 折叠会话日志中的 `tool/call` / `tool/result`，只在工具成功返回后把提议提升为 `{ turn, seq, options }`；与 DSH 的投影机制一致，重载、恢复、分叉都能重建，插件不写额外持久化文件、不发起网络请求、不额外调用模型。
+- **设置**：无配置项、无独立设置页，安装即用。详见 [packages/guess-next/README.md](packages/guess-next/README.md)。
+
 ## 安装步骤
 
 1. DSH 插件页 → 在「实验性插件」下打开 **自定义插件索引**（Custom plugin indexes）。
@@ -153,7 +166,7 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 插件集的版本更新**无需手动盯梢**：
 
 - **统一模型中心（UMC）内置更新检查器**：DSH 启动 30 秒后自动拉取本仓库线上索引，比对已装版本与最新版本。
-- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`dsh-unified-model-center`、`dsh-memory-nodes`、`dsh-composer-buttons`、`dsh-credit-hud`。**其余 4 个自研插件（`dsh-session-docs`、`dsh-skill-manager-ui`、`dsh-verify-new`、`dsh-todolist-panel`）不在自动监视范围内**——用「验新」标签页手动检查即可。
+- 监视范围是 `WATCHED_PLUGINS` 中的 5 个：`dsh-loomy-connect`、`dsh-unified-model-center`、`dsh-memory-nodes`、`dsh-composer-buttons`、`dsh-credit-hud`。**其余 5 个自研插件（`dsh-session-docs`、`dsh-guess-next`、`dsh-skill-manager-ui`、`dsh-verify-new`、`dsh-todolist-panel`）不在自动监视范围内**——用「验新」标签页手动检查即可。
 - 发现有新版本时自动弹窗，列出插件名、版本变化和更新日志；点击「前往更新」直达插件页，逐个确认升级。
 - 不想被某个版本的提醒打扰，点「忽略此版本」即可，下次出新版仍会提醒。
 
@@ -175,6 +188,7 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 | `dsh-composer-buttons` | `dsh-composer-buttons` | `packages/composer-buttons` |
 | `dsh-verify-new` | `dsh-verify-new` | `packages/verify-new` |
 | `dsh-session-docs` | `dsh-session-docs` | `packages/session-docs` |
+| `dsh-guess-next` | `dsh-guess-next` | `packages/guess-next` |
 | `dsh-skill-manager-ui` | `dsh-skill-manager-ui` | `packages/skill-manager` |
 | `dsh-unified-model-center` | `dsh-unified-model-center` | `packages/unified-model-center` |
 | `dsh-credit-hud` | `dsh-credit-hud` | `packages/credit-hud` |
@@ -212,6 +226,8 @@ DSH 本身没有技能列表页：技能散在多个目录，只能靠输入框�
 | `verify-new-hostversion-test.cjs` | 宿主版本解析（5 项） | 需 `ELECTRON_RUN_AS_NODE=1` + `DSH_NODE_EXECUTABLE`（普通 Node 读不了 `app.asar`） |
 | `skill-manager-test.cjs` | 技能管理 Host：列表分类、可删性判定、路径越界防护、删除与各类拒绝、中文判定、详情与概括路由（46 项） | `node tools/skill-manager-test.cjs` |
 | `skill-manager-client-test.cjs` | 技能管理 UI：查询匹配、类别/可删筛选、三种排序与升降序、组合筛选（36 项） | `node tools/skill-manager-client-test.cjs` |
+| `guess-next-test.cjs` | 猜你下一步~ Host：选项规范化/校验（2–3 项、优先级、去重）、投影折叠与视图（仅成功调用生效）、工具描述约束（23 项） | `node tools/guess-next-test.cjs` |
+| `guess-next-client-test.cjs` | 猜你下一步~ Client：turnTail 注册（order 30）、最新回合门控、按优先级整行渲染、单击延迟填充/双击发送时序、忙时禁用、中英文案（19 项） | `node tools/guess-next-client-test.cjs` |
 
 ## 文档
 
