@@ -166,6 +166,42 @@ test('exact user case: T073 free-text note + 下周末 -> next Friday', () => {
   assert.equal(r.draft.fields.noteAppend, undefined)
 })
 
+test('exact user case: a multi-clause note is kept whole', () => {
+  const tasks = parseTodolist(FIXTURE).tasks
+  // A note value runs until the next field keyword, so every comma inside it
+  // survives. This is the case that used to lose「需要提供中启、耀欣的报价单据」
+  // and stop at the first 「，」.
+  const note = 'PPT已精简完毕，需要提供中启、耀欣的报价单据'
+  const r = fastInterpret(`T002 修改备注：${note}，截止时间调整到12月31日`, tasks, now)
+  assert.equal(r.intent, 'confirm')
+  assert.equal(r.draft.fields.note, note)
+  assert.equal(r.draft.fields.noteAppend, undefined)
+  assert.equal(r.draft.fields.deadline, '2026-12-31 23:59')
+  const written = applyWrite(parseTodolist(FIXTURE), r.draft.action, r.draft.fields, now)
+  assert.equal(parseTodolist(written.text).tasks[1].note, note)
+
+  // The same note without a comma before the deadline clause.
+  const spaced = fastInterpret(`T002 修改备注：${note} 截止时间调整到12月31日`, tasks, now)
+  assert.equal(spaced.draft.fields.note, note)
+  assert.equal(spaced.draft.fields.deadline, '2026-12-31 23:59')
+
+  // 「备注加：」appends the whole multi-clause text, never just the first clause.
+  const appended = fastInterpret(`给 T002 备注加：${note}，明天再催一次`, tasks, now)
+  assert.equal(appended.draft.fields.noteAppend, `${note}，明天再催一次`)
+  assert.equal(appended.draft.fields.note, undefined)
+
+  // Words that merely contain a field keyword must not split the note.
+  const keyword = fastInterpret('T002 备注改成 状态机设计文档与项目里程碑', tasks, now)
+  assert.equal(keyword.draft.fields.note, '状态机设计文档与项目里程碑')
+  assert.equal(keyword.draft.fields.status, undefined)
+  assert.equal(keyword.draft.fields.project, undefined)
+
+  // A deadline written before the note still splits off cleanly.
+  const reordered = fastInterpret('T002 截止时间改到12月31日，备注改成 报价单还没齐', tasks, now)
+  assert.equal(reordered.draft.fields.deadline, '2026-12-31 23:59')
+  assert.equal(reordered.draft.fields.note, '报价单还没齐')
+})
+
 test('multi-task batch: one utterance updates 4 tasks atomically', () => {
   const ctx = { get: () => { throw new Error('model must not be called') } }
   const text = [

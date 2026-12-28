@@ -215,6 +215,162 @@ function parseCreate(body, tasks, now) {
 }
 
 /**
+ * Field keywords that can open a new field inside one task segment. Order
+ * matters: longer heads come first so「任务备注」wins over「备注」. Whitespace
+ * may sit between the characters of a keyword — a line wrap or dictation turns
+ *「截止时间」into「截止时 间」— so each character is joined by `\s*`.
+ */
+const looseWord = (word) => [...word].map(ch => ch.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('\\s*')
+const FIELD_HEAD = new RegExp([
+  ['任务备注', '备注'],
+  ['任务描述', '描述'],
+  ['截止时间', '截止日期', '截止', '期限'],
+  ['状态'],
+  ['项目归属客户', '归属客户', '项目名称', '客户名称', '客户', '项目'],
+].map(group => `(${group.map(looseWord).join('|')})`).join('|'), 'g')
+
+/** Two-character change verbs (also used to trim a value's leading verb). */
+const COMPOUND_VERB = '改成|改成为|改为|改到|改至|改在|设置为|设定为|设为|设置|写成|替换成|替换为|更换成|更换为|变更为|变成|调整为|调整至|调整到|调整|更新为|更新成|更新|延期到|延期至|推迟到|提前到|提前至|定在|定于|延期|推迟|提前|追加|再加上|加上|添加|补充|增加|再加|设置'
+/** Single-character verbs: only a verb, never a value prefix. */
+const BARE_VERB = '改|加|是|为|即'
+/** A keyword opens a field only when one of these follows it. */
+const HEAD_VERB = new RegExp(`^(?:${COMPOUND_VERB}|${BARE_VERB})`)
+/** Leading verb of a value; a bare verb is stripped only before a separator. */
+const VALUE_VERB = new RegExp(`^\\s*(?:(?:${COMPOUND_VERB})|(?:${BARE_VERB})(?=[\\s:：=]))\\s*[:：=]?\\s*`)
+/** 「备注加：xxx」appends; everything else replaces. */
+const APPEND_HEAD = /^\s*(?:的)?(?:(?:里|中|后面?)\s*)?(?:追加|添加|补充|增加|再加上|加上|再加|加(?=[\s:：=]))(?:\s*[:：=]\s*)?/
+/** Free-text leftovers that only restate when something happened. */
+const TIME_FILLER = /^(?:(?:上|本|这|下|上个|下个)?周[一二三四五六日天]?|周末|昨天|今天|明[日天]|后天|刚刚|已经|已|曾经|就|才|现在|目前|当时|于|在|是|的|了|着|过|[\s，,。.；;、:：])*$/
+const STATUS_WORD = /(已经完成|已经关闭|已完成|已关闭|已暂停|待处理|进行中|完成了|办完|做完|暂停|关闭)/
+
+function statusValue(word) {
+  if (/关闭/.test(word)) return '已关闭'
+  if (/完成|办完|做完/.test(word)) return '已完成'
+  return word
+}
+
+/** Whether the text right before a keyword makes it a field head, not a value. */
+function headLead(text, index) {
+  if (index <= 0) return true
+  return /(?:[\s\u3000，,；;、（(【\[：:＝=]|的|把|将|给|向|对|关于|请|需要|需|要|修改|改动|变更|更新|调整|然后|同时|并且|另外)$/.test(text.slice(0, index))
+}
+
+/**
+ * A keyword is a real field boundary only when a change verb follows it, or
+ * (for 截止/状态) a date or status value. This keeps free text such as
+ *「状态机设计文档」inside the note value while still splitting
+ *「备注改成 …，截止改到 …」into two fields.
+ */
+function headSignal(kind, rest) {
+  const r = String(rest || '').replace(/^[\s\u3000]+/, '')
+  if (!r) return false
+  // 「备注：xxx」— a colon alone is enough to open a field.
+  if (/^[:：=]/.test(r)) return true
+  if (HEAD_VERB.test(r)) return true
+  if (kind === 'deadline' && /^(?:\d|今天|今日|明[日天]|后天|周[一二三四五六日天]|周末|[下本这]周|[下本这]月|明[年月]|今[年月])/.test(r)) return true
+  if (kind === 'status' && /^(?:已经|已|待处理|进行中|已暂停|暂停|关闭|已完成|完成|办完|做完|未完成|还没有)/.test(r)) return true
+  return false
+}
+
+/** Split one task segment into field spans; kind === null means free text. */
+function splitFieldSpans(text) {
+  const s = String(text || '')
+  const heads = []
+  const re = new RegExp(FIELD_HEAD.source, 'g')
+  let m
+  while ((m = re.exec(s))) {
+    const kind = m[1] ? 'note' : m[2] ? 'description' : m[3] ? 'deadline' : m[4] ? 'status' : 'project'
+    if (!headLead(s, m.index) || !headSignal(kind, s.slice(m.index + m[0].length))) continue
+    heads.push({ kind, index: m.index, end: m.index + m[0].length })
+  }
+  const cuts = [{ kind: null, index: 0, end: 0 }, ...heads]
+  const spans = []
+  for (let i = 0; i < cuts.length; i += 1) {
+    const from = cuts[i].end
+    const to = i + 1 < cuts.length ? cuts[i + 1].index : s.length
+    if (to > from) spans.push({ kind: cuts[i].kind, text: s.slice(from, to) })
+  }
+  return spans
+}
+
+/** 「备注加：xxx」→ append, 「备注改成 xxx」→ replace. */
+function readTextValue(raw) {
+  const s = String(raw || '')
+  const append = APPEND_HEAD.exec(s)
+  if (append) {
+    const text = cleanValue(s.slice(append[0].length))
+    if (text) return { append: true, text }
+  }
+  return { append: false, text: cleanValue(s.replace(VALUE_VERB, '')) }
+}
+
+/**
+ * Turn field spans into draft fields. A note value runs until the next field
+ * keyword, so「备注：ppt 已精简完毕，需要提供中启、耀欣的报价单据 截止 …」keeps
+ * the whole sentence instead of stopping at the first comma.
+ */
+function fieldsFromSpans(spans, now) {
+  const fields = {}
+  let deadlineMissing = false
+  let explicit = false
+  const addNote = (text, append) => {
+    if (append) {
+      fields.noteAppend = fields.noteAppend ? `${fields.noteAppend}；${text}` : text
+      delete fields.note
+    } else {
+      fields.note = fields.note ? `${fields.note.replace(/[，,；;]$/, '')}，${text}` : text
+      delete fields.noteAppend
+    }
+  }
+  for (const span of spans) {
+    const raw = String(span.text || '')
+    // Never let text carrying another task's ID leak into this draft.
+    if (/T\d{3,}/i.test(raw)) continue
+    if (span.kind === 'note' || span.kind === 'description') {
+      const read = readTextValue(raw)
+      if (!read.text) continue
+      explicit = true
+      if (span.kind === 'description') {
+        if (read.append) {
+          fields.descriptionAppend = fields.descriptionAppend ? `${fields.descriptionAppend}；${read.text}` : read.text
+          delete fields.description
+        } else {
+          fields.description = fields.description ? `${fields.description.replace(/[，,；;]$/, '')}，${read.text}` : read.text
+          delete fields.descriptionAppend
+        }
+      } else addNote(read.text, read.append)
+      continue
+    }
+    if (span.kind === 'deadline') {
+      const date = resolveChineseDate(raw, now)
+      if (date) fields.deadline = date
+      else deadlineMissing = true
+      explicit = true
+      continue
+    }
+    if (span.kind === 'project') {
+      const value = cleanValue(raw.replace(VALUE_VERB, ''))
+      if (value) fields.project = value
+      explicit = true
+      continue
+    }
+    // Free text, or a 状态 field: a status word wins, the rest is note text.
+    const status = STATUS_WORD.exec(raw)
+    let rest = raw
+    if (status) {
+      fields.status = statusValue(status[1])
+      if (span.kind === 'status') explicit = true
+      rest = cleanValue(raw.replace(status[0], ' '))
+      if (span.kind === 'status' || !rest || TIME_FILLER.test(rest)) continue
+    } else {
+      rest = cleanValue(raw.replace(/^[\s\u3000]*(?:把|将|给|对|向|关于|请|需要|需|要|再|然后|同时|并且|另外|的|修改|改动|变更|调整|更新)\s*/, ''))
+    }
+    if (rest.length >= 2) addNote(rest, false)
+  }
+  return { fields, deadlineMissing, explicit }
+}
+
+/**
  * Zero-latency deterministic interpreter for the common phrasings:
  *   - 新增：xxx（截止下周五）
  *   - T073 已完成 / 关闭 T073
@@ -257,45 +413,8 @@ export function fastInterpret(text, tasks, now = beijingNow()) {
     const task = tasks.find(t => t.id === id)
     if (!task) { errors.push(`没有找到 ${id}，请核对任务 ID。`); continue }
 
-    const clauses = segment.replace(/T\d{3,}/i, '').split(/[，,；;]+|\s+(?:同时|并且)\s+/).map(x => x.trim()).filter(Boolean)
-    const fields = {}
-    let deadlineMissing = false
-    for (const clause of clauses) {
-      // Never let a clause carrying another task's ID leak into this draft.
-      const clauseId = /T\d{3,}/i.exec(clause)?.[0]?.toUpperCase()
-      if (clauseId && clauseId !== id) continue
-      const replaceNote = /(?:的)?(?:备注|任务备注)\s*(?:改成|改为|设为|写成|替换为|为|[:：=])\s*(.+)$/.exec(clause)
-      const appendNote = /(?:的)?(?:备注|任务备注)\s*(?:里|中|后)?\s*(?:加|追加|补充|添加)[：:\s]*(.+)$/i.exec(clause)
-      const replaceDesc = /(?:的)?(?:任务描述|描述)\s*(?:改成|改为|设为|写成|替换为|[:：=])\s*(.+)$/.exec(clause)
-      const appendDesc = /(?:的)?(?:任务描述|描述)\s*(?:里|中|后)?\s*(?:加|追加|补充|添加)[：:\s]*(.+)$/i.exec(clause)
-      const replaceProject = /(?:项目归属客户|项目|归属客户|客户)\s*(?:改成|改为|设为|[:：=])\s*(.+)$/.exec(clause)
-      const deadlineMatch = /(?:截止(?:日期|时间)?|期限)\s*(?:改成|改为|改到|改在|设为|延期(?:到)?|推迟(?:到)?|定在|[:：=])?\s*(.+)$/.exec(clause)
-      const statusMatch = /(?:状态\s*(?:改成|改为|设为|=)\s*)?(已经完成|已完成|已经关闭|已关闭|待处理|进行中|已暂停|暂停|关闭|完成了|办完|做完)/.exec(clause)
-
-      let matched = false
-      if (replaceNote) fields.note = cleanValue(replaceNote[1])
-      else if (appendNote) fields.noteAppend = cleanValue(appendNote[1])
-      if (replaceDesc) fields.description = cleanValue(replaceDesc[1])
-      else if (appendDesc) fields.descriptionAppend = cleanValue(appendDesc[1])
-      if (replaceProject) fields.project = cleanValue(replaceProject[1])
-      if (deadlineMatch) {
-        const date = resolveChineseDate(deadlineMatch[1], now) || resolveChineseDate(clause, now)
-        if (date) fields.deadline = date
-        else deadlineMissing = true
-        matched = true
-      }
-      if (statusMatch) {
-        const sWord = statusMatch[1]
-        fields.status = /关闭/.test(sWord) ? '已关闭'
-          : /完成|办完|做完/.test(sWord) ? '已完成' : sWord
-        matched = true
-      }
-      matched = matched || !!(replaceNote || appendNote || replaceDesc || appendDesc || replaceProject)
-      if (!matched) {
-        const rest = cleanValue(clause.replace(/T\d{3,}/i, '').replace(/^(?:把|将|的|给|任务)\s*/, ''))
-        if (rest.length >= 2) fields.note = rest
-      }
-    }
+    const body = segment.replace(/T\d{3,}/i, ' ')
+    const { fields, deadlineMissing } = fieldsFromSpans(splitFieldSpans(body), now)
     if (Object.keys(fields).length === 0 && !deadlineMissing) {
       errors.push(`对 ${id} 未识别到具体修改，请补充「备注」「状态」或「截止时间」。`)
       continue
@@ -363,16 +482,18 @@ function draftMissingReply(draft, now) {
 function applyCorrection(draft, text, now) {
   const next = { ...draft, fields: { ...draft.fields }, missing: [] }
   const t = String(text || '').trim()
-  const fieldMatch = /(?:的)?(项目名称|项目|截止(?:时间)?|状态|任务描述|描述|备注)\s*(?:改成|改为|设为|写成|改到|=)\s*(.+)$/.exec(t)
-  if (fieldMatch) {
-    const key = fieldMatch[1].startsWith('项目') ? 'project'
-      : fieldMatch[1].startsWith('截止') ? 'deadline'
-        : fieldMatch[1].startsWith('状态') ? 'status'
-          : fieldMatch[1].startsWith('备注') ? 'note' : 'description'
-    let value = cleanValue(fieldMatch[2])
-    if (key === 'deadline') value = resolveChineseDate(fieldMatch[2] + ' ' + t, now) || resolveChineseDate(value, now) || value
-    if (key === 'status' && !VALID_STATUSES.includes(value)) return null
-    next.fields[key] = value
+  // Same span rules as the main path, so a correction such as
+  //「备注改成 报价单据还没齐，截止改到 12月31日」keeps the whole note.
+  const { fields, deadlineMissing, explicit } = fieldsFromSpans(splitFieldSpans(t), now)
+  // Free text alone is not a correction: only an explicit field keyword (or an
+  // unresolvable deadline) counts, so「下周五 01-01」still fills the date.
+  if (explicit) {
+    if ('note' in fields) delete next.fields.noteAppend
+    if ('noteAppend' in fields) delete next.fields.note
+    if ('description' in fields) delete next.fields.descriptionAppend
+    if ('descriptionAppend' in fields) delete next.fields.description
+    if ('status' in fields && !VALID_STATUSES.includes(fields.status)) delete fields.status
+    Object.assign(next.fields, fields)
   } else if (/^跳过项目$/.test(t)) {
     delete next.fields.project
     next.projectSkipped = true
@@ -386,9 +507,9 @@ function applyCorrection(draft, text, now) {
   } else {
     return null
   }
-  delete next.fields.noteAppend
-  delete next.fields.descriptionAppend
   const missing = []
+  // An unresolvable date keeps the previous value instead of blanking the field.
+  if (deadlineMissing) missing.push('截止时间')
   if (next.action === 'create' && !next.fields.description) missing.push('任务描述')
   if (next.action === 'create' && !next.fields.deadline) missing.push('截止时间')
   next.missing = missing
@@ -411,7 +532,8 @@ const SYSTEM_PROMPT = `你是待办清单助手，只做判断与追问，绝不
 3. 用户明确说「确认写入」时 intent="confirm" 且 action="write"（前端会据此调用写入接口）；说「取消」时 intent="cancel"。
 4. 用户纠正已复述的草稿（如「改成 12-31」）时只返回变更后的 fields 与 intent="confirm"。
 5. 用户说「给 Txxx 备注加：…」「给 Txxx 描述追加：…」时，使用 noteAppend / descriptionAppend 字段填新增文字，不要覆盖原内容。
-6. 状态合法值：${VALID_STATUSES.join('/')}。只能依据清单中真实存在的 ID 修改。`
+6. 状态合法值：${VALID_STATUSES.join('/')}。只能依据清单中真实存在的 ID 修改。
+7. 备注 / 任务描述可能包含多个分句（例：「ppt 已精简完毕，需要提供中启、耀欣的报价单据」），必须整段原样保留，不得只取第一句、按逗号截断或丢字。`
 
 export async function interpretChat({
   text, history = [], draft = null, drafts = null, tasks = [], route = null,
