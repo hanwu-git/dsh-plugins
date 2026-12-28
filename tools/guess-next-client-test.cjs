@@ -232,6 +232,7 @@ test('apply injects style and removes it on dispose', () => {
     ok(css.includes(':focus-visible .dsh-guess-next-text'), 'keyboard focus reveals the full text too')
     ok(!css.includes('.dsh-guess-next-tip'), 'no overlay tooltip that could cover neighboring rows')
     ok(css.includes('padding:4px 10px'), 'option rows are compact')
+    ok(css.includes('.dsh-guess-next-option.is-primary .dsh-guess-next-rank{background:#2563eb;border-color:#2563eb;color:#ffffff}'), 'rank 1 keeps contrast on the near-white host brand token')
     ok(css.includes('--dsw-alias-brand-primary'), 'uses host theme tokens')
     // release every effect registered by apply
     for (const d of disposers) d()

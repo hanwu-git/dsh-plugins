@@ -64,8 +64,12 @@ window.__ModuleLoader__.load({
       '.dsh-guess-next-option:disabled{cursor:default;opacity:.55}',
       '.dsh-guess-next-option.is-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1)}',
       '@supports (background:color-mix(in srgb,red 10%,white)){.dsh-guess-next-option.is-primary{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 7%,var(--dsw-alias-bg-layer-1))}.dsh-guess-next-option.is-primary:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1))}.dsh-guess-next-top{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}}',
-      '.dsh-guess-next-rank{flex:0 0 18px;width:18px;height:18px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:10.5px;font-weight:600;line-height:1}',
-      '.dsh-guess-next-option.is-primary .dsh-guess-next-rank{background:var(--dsw-alias-brand-primary);border-color:transparent;color:#ffffff}',
+      '.dsh-guess-next-rank{flex:0 0 18px;width:18px;height:18px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:11px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}',
+      // The host's brand-primary token is near-white in the dark theme, which
+      // made white-on-white text unreadable for rank 1. Use the same fixed blue
+      // pair as composer-buttons' primary action so the white digit always has
+      // contrast in both themes.
+      '.dsh-guess-next-option.is-primary .dsh-guess-next-rank{background:#2563eb;border-color:#2563eb;color:#ffffff}',
       '.dsh-guess-next-body{flex:1;min-width:0;display:flex;align-items:flex-start;gap:6px;overflow:hidden}',
       '.dsh-guess-next-top{flex:none;display:inline-block;margin-top:1px;padding:0 6px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:17px;white-space:nowrap;color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}',
       // Compact single-line option text: idle rows stay one line with an
