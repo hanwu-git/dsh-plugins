@@ -52,23 +52,28 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = [
-      '.dsh-guess-next{margin-top:12px;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}',
-      '.dsh-guess-next-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-bottom:6px}',
-      '.dsh-guess-next-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}',
-      '.dsh-guess-next-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}',
-      '.dsh-guess-next-list{display:flex;flex-direction:column;gap:6px}',
-      '.dsh-guess-next-option{display:flex;align-items:flex-start;gap:10px;width:100%;box-sizing:border-box;margin:0;padding:9px 12px;text-align:left;white-space:normal;font:inherit;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:10px;cursor:pointer;user-select:none;appearance:none;transition:background-color .12s ease,border-color .12s ease}',
+      '.dsh-guess-next{margin-top:8px;font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary)}',
+      '.dsh-guess-next-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;margin-bottom:4px}',
+      '.dsh-guess-next-title{font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary)}',
+      '.dsh-guess-next-hint{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-guess-next-list{display:flex;flex-direction:column;gap:4px}',
+      '.dsh-guess-next-item{min-width:0}',
+      '.dsh-guess-next-option{display:flex;align-items:flex-start;gap:8px;width:100%;min-height:28px;box-sizing:border-box;margin:0;padding:4px 10px;text-align:left;font:inherit;font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;cursor:pointer;user-select:none;appearance:none;transition:background-color .12s ease,border-color .12s ease}',
       '.dsh-guess-next-option:not(:disabled):hover{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}',
       '.dsh-guess-next-option:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
       '.dsh-guess-next-option:disabled{cursor:default;opacity:.55}',
       '.dsh-guess-next-option.is-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1)}',
       '@supports (background:color-mix(in srgb,red 10%,white)){.dsh-guess-next-option.is-primary{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 7%,var(--dsw-alias-bg-layer-1))}.dsh-guess-next-option.is-primary:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1))}.dsh-guess-next-top{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}}',
-      '.dsh-guess-next-rank{flex:0 0 20px;width:20px;height:20px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:600;line-height:1}',
+      '.dsh-guess-next-rank{flex:0 0 18px;width:18px;height:18px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:10.5px;font-weight:600;line-height:1}',
       '.dsh-guess-next-option.is-primary .dsh-guess-next-rank{background:var(--dsw-alias-brand-primary);border-color:transparent;color:#ffffff}',
-      '.dsh-guess-next-body{flex:1;min-width:0;display:block}',
-      '.dsh-guess-next-top{display:inline-block;vertical-align:1px;margin-right:6px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}',
-      '.dsh-guess-next-text{overflow-wrap:anywhere;word-break:break-word}',
-      '.dsh-guess-next-status{margin-top:6px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-guess-next-body{flex:1;min-width:0;display:flex;align-items:flex-start;gap:6px;overflow:hidden}',
+      '.dsh-guess-next-top{flex:none;display:inline-block;margin-top:1px;padding:0 6px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:17px;white-space:nowrap;color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}',
+      // Compact single-line option text: idle rows stay one line with an
+      // ellipsis; hovering or keyboard-focusing a row wraps its full text in
+      // place instead of covering the other options with an overlay.
+      '.dsh-guess-next-text{flex:1 1 auto;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.dsh-guess-next-item:hover .dsh-guess-next-text,.dsh-guess-next-item .dsh-guess-next-option:focus-visible .dsh-guess-next-text{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}',
+      '.dsh-guess-next-status{margin-top:4px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
     ].join('')
 
     function ensureStyles() {
@@ -248,20 +253,20 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-guess-next-list', role: 'group', 'aria-label': t('title') },
           options.map((option, index) => {
             const primary = index === 0
-            return h('button', {
-              key: option.text,
-              type: 'button',
-              className: 'dsh-guess-next-option' + (primary ? ' is-primary' : ''),
-              title: t('tip'),
-              disabled,
-              onClick: () => onSingleClick(option.text),
-              onDoubleClick: () => onDoubleClick(option.text),
-              'aria-label': (primary ? t('top') + ' · ' : '') + option.text,
-            },
-              h('span', { className: 'dsh-guess-next-rank', 'aria-hidden': 'true' }, String(index + 1)),
-              h('span', { className: 'dsh-guess-next-body' },
-                primary ? h('span', { className: 'dsh-guess-next-top' }, t('top')) : null,
-                h('span', { className: 'dsh-guess-next-text' }, option.text),
+            return h('div', { key: option.text, className: 'dsh-guess-next-item' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-guess-next-option' + (primary ? ' is-primary' : ''),
+                disabled,
+                onClick: () => onSingleClick(option.text),
+                onDoubleClick: () => onDoubleClick(option.text),
+                'aria-label': (primary ? t('top') + ' · ' : '') + option.text,
+              },
+                h('span', { className: 'dsh-guess-next-rank', 'aria-hidden': 'true' }, String(index + 1)),
+                h('span', { className: 'dsh-guess-next-body' },
+                  primary ? h('span', { className: 'dsh-guess-next-top' }, t('top')) : null,
+                  h('span', { className: 'dsh-guess-next-text' }, option.text),
+                ),
               ),
             )
           }),

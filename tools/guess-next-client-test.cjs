@@ -225,8 +225,14 @@ test('apply injects style and removes it on dispose', () => {
     inst.mod.apply(ctx)
     ok(created.length === 1, 'one style element created')
     ok(created[0].textContent.includes('.dsh-guess-next-option'), 'CSS applied')
-    ok(created[0].textContent.includes('white-space:normal'), 'option text is not ellipsized')
-    ok(created[0].textContent.includes('--dsw-alias-brand-primary'), 'uses host theme tokens')
+    const css = created[0].textContent
+    ok(css.includes('text-overflow:ellipsis') && css.includes('white-space:nowrap'), 'idle option text is single-line with ellipsis')
+    ok(css.includes('.dsh-guess-next-item:hover .dsh-guess-next-text'), 'hover reveals the full text in place')
+    ok(css.includes('white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere'), 'hover rule expands the text instead of truncating it')
+    ok(css.includes(':focus-visible .dsh-guess-next-text'), 'keyboard focus reveals the full text too')
+    ok(!css.includes('.dsh-guess-next-tip'), 'no overlay tooltip that could cover neighboring rows')
+    ok(css.includes('padding:4px 10px'), 'option rows are compact')
+    ok(css.includes('--dsw-alias-brand-primary'), 'uses host theme tokens')
     // release every effect registered by apply
     for (const d of disposers) d()
     ok(created[0].parentNode === null, 'style removed on dispose')
@@ -287,7 +293,7 @@ test('renders nothing on a non-latest turn or without chat snapshot', () => {
   eq(inst.render(props), null)
 })
 
-test('renders all options in model priority order, full width text, first is 最优先', () => {
+test('renders compact single-line options that reveal full text on hover, in priority order', () => {
   const inst = createInstance()
   const { props } = makeProps()
   const tree = inst.render(props)
@@ -305,10 +311,16 @@ test('renders all options in model priority order, full width text, first is 最
   ok(textOf(buttons[0]).includes('最优先'))
   ok(!textOf(buttons[1]).includes('最优先'))
   ok(textOf(buttons[0]).includes('1') && textOf(buttons[1]).includes('2') && textOf(buttons[2]).includes('3'))
-  for (const button of buttons) {
+  const itemWrappers = findAll(tree, (n) => hasClass(n, 'dsh-guess-next-item'))
+  eq(itemWrappers.length, 3, 'each option lives in its own hover item wrapper')
+  eq(findAll(tree, (n) => hasClass(n, 'dsh-guess-next-text')).map(textOf), OPTIONS.map((option) => option.text),
+    'the full text stays in the DOM, so the hover rule can reveal all of it')
+  eq(findAll(tree, (n) => hasClass(n, 'dsh-guess-next-tip')).length, 0, 'no overlay tooltip element is rendered')
+  for (const [index, button] of buttons.entries()) {
     eq(button.props.type, 'button')
-    eq(button.props.title, '单击：填入输入框可修改 · 双击：直接发送')
+    eq(button.props.title, undefined, 'no native title tooltip: hover expands the row text instead')
     eq(button.props.disabled, false)
+    ok(button.props['aria-label'].includes(OPTIONS[index].text), 'aria-label carries the full text')
   }
 })
 

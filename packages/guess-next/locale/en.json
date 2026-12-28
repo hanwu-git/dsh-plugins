@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Guess Next Step",
-    "description": "Lets the model propose up to three complete next-step instructions only when there are real choices; they appear as full-width buttons after the turn's document summary, most preferred first. Click fills the composer for editing, double-click sends immediately; nothing renders when there is no choice.",
+    "description": "Lets the model propose up to three next-step instructions only when there are real choices; they appear as compact one-line buttons after the turn's document summary, most preferred first, with an ellipsis for overflow and the full instruction revealed on hover or keyboard focus. Click fills the composer for editing, double-click sends immediately; nothing renders when there is no choice.",
     "detail": "docs/DETAIL.md"
   }
 }
