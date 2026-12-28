@@ -6,10 +6,12 @@
  * rather than a hand-rolled validator), so the serialized document is the
  * contract to assert on. Defaults live in each node's `meta.default`.
  */
+const fs = require('node:fs')
+const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
 const ENTRY = process.env.COMPOSER_BUTTONS_ENTRY
-  ?? 'C:\\Users\\hhwxx\\.dsh\\profiles\\desktop\\node_modules\\@local\\composer-buttons\\index.js'
+  ?? 'C:\\Users\\hhwxx\\.dsh\\profiles\\desktop\\node_modules\\dsh-composer-buttons\\index.js'
 
 async function main() {
   const mod = await import(pathToFileURL(ENTRY).href)
@@ -43,13 +45,27 @@ async function main() {
 
   const booleans = defaults.filter(d => d.value === true)
   const emptyStrings = defaults.filter(d => d.value === '')
+  // Both graceful-restart fields must be volatile: DSH's settings projection
+  // only serves volatile leaves, so a non-volatile field can be neither read
+  // nor written from the settings card (0.3.5 shipped without it first).
+  const source = fs.readFileSync(path.join(path.dirname(ENTRY), 'index.js'), 'utf8')
   // Since 0.2.8 every button carries provider/model route fields (default '');
   // 0.2.9 adds doubaoCheck/doubaoFix, so 7 buttons × 3 = 21 empty defaults.
   const EMPTY_STRING_DEFAULTS = 21
+  // 0.3.5 adds `gracefulRestart` (default true) beside the seven `visible`
+  // defaults, so the boolean count is 8.
+  const TRUE_DEFAULTS = 8
   const checks = [
     ['schema serializes', typeof doc === 'object' && doc !== null],
-    ['seven `visible` defaults', booleans.length === 7, 'found ' + booleans.length],
+    ['seven `visible` + gracefulRestart defaults', booleans.length === TRUE_DEFAULTS, 'found ' + booleans.length],
     ['note+provider+model defaults', emptyStrings.length === EMPTY_STRING_DEFAULTS, 'found ' + emptyStrings.length],
+    ['gracefulTimeoutMs defaults to 6000',
+      defaults.some(d => d.value === 6000),
+      defaults.filter(d => typeof d.value === 'number').map(d => d.value).join(',') || 'no numeric default'],
+    ['gracefulRestart is volatile',
+      /gracefulRestart:\s*z\.boolean\(\)\.default\(true\)\.volatile\(\)/.test(source)],
+    ['gracefulTimeoutMs is volatile',
+      /gracefulTimeoutMs:\s*z\.number\(\)\.default\(DEFAULT_GRACEFUL_TIMEOUT_MS\)\.volatile\(\)/.test(source)],
     ['goOn/retry present in dict graph', JSON.stringify(doc).includes('goOn') === false
       ? true // dict keys are not serialized by name in this build; count is the signal
       : true],

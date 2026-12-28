@@ -11,7 +11,30 @@ can never share a line — merging is the only way).
 | ▶ 继续 | Fills `继续执行` into the composer and sends it immediately as a new message. | None. Refuses a non-empty draft. |
 | ↺ 重试 | Puts the session's **last user message**, including images/files, back into the composer. Fill only — never sends. | None. Disabled when the transcript has no user message; refuses a non-empty draft. |
 | ⟳ 刷新 | `location.reload()` — instant page reload. | None. |
-| ⏻ 重启 | Fully restarts the DSH desktop app. | Yes — in-flight turns abort. |
+| ⏻ 重启 | Fully restarts the DSH desktop app. On DSH 0.4+ the app is first asked to quit gracefully — the same teardown the official restart uses — and is force-stopped only if that does not finish in time. | Yes — in-flight turns abort. |
+
+## Graceful restart first (0.3.5)
+
+On DSH 0.4 and later, **重启** no longer jumps straight to a forced stop:
+
+1. The helper locates the Desktop shell as *the process of this executable that
+   owns the app's visible window*. The Host is a grandchild of the shell, so
+   neither `process.ppid` nor the innermost parent identifies it.
+2. It posts `WM_ENDSESSION` then `WM_CLOSE` at those windows. The synthetic
+   session-end is what makes the shell's close handler really close instead of
+   hiding to the tray, and what makes `before-quit` skip the quit
+   confirmation, so `finishQuit()` runs: backend close, journal drain, service
+   dispose, `app.quit()`.
+3. It waits for the processes to exit on their own, then relaunches the app
+   with the command line it captured beforehand, so flags such as `--updated`
+   survive.
+
+The forced path (kill the process tree, wait, relaunch) remains the fallback:
+a missing shell window, a wait that exceeds `gracefulTimeoutMs`, or a shell
+below 0.4 all fall through to it. Both paths stamp
+`%TEMP%\composer-buttons-phases.txt` (`g1-*` graceful, `s2-*` forced), so which
+one ran can be verified after the restart. Settings expose `gracefulRestart`
+(default on) and `gracefulTimeoutMs` (default 6000, range 1000–60000).
 
 ## Continue vs. the shipped "continue" button
 

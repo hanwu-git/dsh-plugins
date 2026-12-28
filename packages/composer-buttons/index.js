@@ -36,10 +36,20 @@ export const inject = ['webServer', 'connection', 'llm', 'attachments']
 /** Defaults, also used when the row omits them. */
 const DEFAULT_EXE_PATH = 'D:\\Program Files\\DHS\\DeepSeek Harness.exe'
 const DEFAULT_DELAY_MS = 3000
+/** Milliseconds the graceful attempt waits for the shell to exit on its own. */
+const DEFAULT_GRACEFUL_TIMEOUT_MS = 6000
 const DEFAULT_TIMEOUT_MS = 45000
 const DEFAULT_MAX_OUTPUT_TOKENS = 1500
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_PROMPT_CHARS = 12000
+/**
+ * The Desktop shell release that introduced the graceful quit this plugin
+ * drives. From 0.4 on, a session-end makes the shell's window really close
+ * (before that it hides to the tray) and makes `before-quit` skip the quit
+ * confirmation, so `finishQuit()` runs the official teardown: backend close,
+ * journal drain, service dispose, `app.quit()`.
+ */
+const GRACEFUL_MIN_VERSION = { major: 0, minor: 4, patch: 0 }
 /**
  * Upper bound for one restored file attachment (bytes). The bytes travel back
  * as base64 inside a JSON response, which peaks at ~4x the raw size in memory
@@ -65,6 +75,16 @@ export const Config = z.object({
   exePath: z.string().default(DEFAULT_EXE_PATH),
   /** Milliseconds between the kill and the relaunch. */
   delayMs: z.number().default(DEFAULT_DELAY_MS),
+  /**
+   * Try the shell's graceful restart first; force-kill only when it fails.
+   *
+   * `volatile()` is required, not decoration: DSH's settings projection only
+   * exposes volatile leaves, so without it the card can neither read the
+   * switch nor write it (every write would be refused).
+   */
+  gracefulRestart: z.boolean().default(true).volatile(),
+  /** Milliseconds to wait for a graceful exit before force-killing. */
+  gracefulTimeoutMs: z.number().default(DEFAULT_GRACEFUL_TIMEOUT_MS).volatile(),
   /** Per-button switch and tooltip note. */
   buttons: z.object({
     polish: z.object({
@@ -307,14 +327,115 @@ function unwrap(text) {
  * Restart: detached helper, migrated from dsh-quick-actions.
  * ------------------------------------------------------------------ */
 
+/** Quote a value as a single-quoted PowerShell literal. */
+function psLiteral(value) {
+  return "'" + String(value).split("'").join("''") + "'"
+}
+
+/**
+ * Parse `major.minor.patch` out of a DSH/shell version. Any prerelease suffix
+ * (`0.4.0-rc.1`) is ignored on purpose: the graceful path exists in every 0.4
+ * prerelease, so the gate has to accept the running rc build.
+ * @param {unknown} value - Version string, usually `process.env.DSH_CLIENT_VERSION`.
+ * @returns {{ major: number, minor: number, patch: number } | undefined}
+ */
+export function parseShellVersion(value) {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value ?? '').trim())
+  if (match === null) return undefined
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) }
+}
+
+function atLeastVersion(version, minimum) {
+  if (version.major !== minimum.major) return version.major > minimum.major
+  if (version.minor !== minimum.minor) return version.minor > minimum.minor
+  return version.patch >= minimum.patch
+}
+
+/**
+ * Decide whether this restart may try the shell's graceful path first.
+ *
+ * The graceful attempt only makes sense inside the Desktop shell — it posts
+ * window messages at the shell's own process — and only on a shell whose quit
+ * path honours a session-end. Every refusal falls back to the force-kill
+ * helper, so a wrong answer costs one extra wait, never a failed restart.
+ *
+ * @param {{ gracefulRestart?: unknown, clientVersion?: unknown, platform?: string }} [options]
+ * @returns {{ graceful: boolean, reason: string }}
+ */
+export function resolveRestartPlan(options = {}) {
+  const {
+    gracefulRestart = true,
+    clientVersion = process.env.DSH_CLIENT_VERSION,
+    platform = process.platform,
+  } = options
+  if (gracefulRestart !== true) return { graceful: false, reason: 'disabled' }
+  if (platform !== 'win32') return { graceful: false, reason: 'platform:' + platform }
+  if (typeof clientVersion !== 'string' || clientVersion.trim() === '') {
+    return { graceful: false, reason: 'no-desktop-shell' }
+  }
+  const version = parseShellVersion(clientVersion)
+  if (version === undefined) return { graceful: false, reason: 'unparsable:' + clientVersion }
+  if (!atLeastVersion(version, GRACEFUL_MIN_VERSION)) return { graceful: false, reason: 'shell:' + clientVersion }
+  return { graceful: true, reason: 'shell:' + clientVersion }
+}
+
+/**
+ * One `Add-Type` shared by both helper stages: the console-hiding P/Invoke the
+ * restart and Doubao-fix stages use, plus the window-message poster the
+ * graceful restart uses. PowerShell wraps this in single quotes, so the C#
+ * must not contain a single quote.
+ */
+const WIN32_TYPE_DEFINITION = [
+  'using System;',
+  'using System.Runtime.InteropServices;',
+  'public static class ComposerButtonsConsole {',
+  '  [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();',
+  '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
+  '}',
+  'public static class ComposerButtonsWin32 {',
+  '  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);',
+  '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lParam);',
+  '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);',
+  '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);',
+  '  public static uint[] VisibleWindowOwners() {',
+  '    var owners = new System.Collections.Generic.List<uint>();',
+  '    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {',
+  '      if (!IsWindowVisible(hWnd)) { return true; }',
+  '      uint owner;',
+  '      GetWindowThreadProcessId(hWnd, out owner);',
+  '      if (owner != 0 && !owners.Contains(owner)) { owners.Add(owner); }',
+  '      return true;',
+  '    }, IntPtr.Zero);',
+  '    return owners.ToArray();',
+  '  }',
+  '  public static int PostToProcessWindows(uint processId, uint message, IntPtr wParam) {',
+  '    int posted = 0;',
+  '    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {',
+  '      uint owner;',
+  '      GetWindowThreadProcessId(hWnd, out owner);',
+  '      if (owner == processId && IsWindowVisible(hWnd)) {',
+  '        if (PostMessage(hWnd, message, wParam, IntPtr.Zero)) { posted++; }',
+  '      }',
+  '      return true;',
+  '    }, IntPtr.Zero);',
+  '    return posted;',
+  '  }',
+  '}',
+].join(' ')
+
 /**
  * Two-stage WMI escape used by BOTH the restart button and the Doubao fix button.
  * Stage 1 (inside the DSH job) only asks WMI to create stage 2 and exits.
  * Stage 2 is parented by WmiPrvSE.exe (a Windows service), outside the DSH job,
  * so killing the DSH main process cannot terminate it before it relaunches DSH.
  * See the 2026-11-29 job-collapse analysis in CHANGELOG.
+ *
+ * `params` prepends a `param(...)` block to stage 2 (restart only): the stage
+ * needs the shell PID and the graceful defaults baked in, because the helper
+ * is launched with `-File` and no arguments.
  */
-export async function writeWmiEscape(stage2Body, { label = '', exePath = null } = {}) {
+export async function writeWmiEscape(stage2Body, { label = '', exePath = null, params = [] } = {}) {
   const token = createHash('sha256').update(label + String(Date.now()) + String(Math.random())).digest('hex').slice(0, 12)
   const dir = join(tmpdir(), 'composer-buttons-' + (label ? label.replace(/[^a-z0-9-]/gi, '') + '-' : '') + token)
   await mkdir(dir, { recursive: true })
@@ -341,6 +462,9 @@ export async function writeWmiEscape(stage2Body, { label = '', exePath = null } 
     '# Generated by @local/composer-buttons - stage 2: kill, wait, relaunch.',
     '# Runs as a child of WmiPrvSE.exe (Windows service), OUTSIDE the DSH job,',
     '# so killing the DSH main process cannot take this script down.',
+    ...(params.length === 0
+      ? []
+      : ['param(', ...params.map((line, index) => '  ' + line + (index === params.length - 1 ? '' : ',')), ')']),
     '$ErrorActionPreference = "Stop"',
     "$phases = Join-Path $env:TEMP 'composer-buttons-phases.txt'",
     "$stamp = { param($s) Add-Content -Path $phases -Value ((Get-Date -Format o) + ' ' + $s) }",
@@ -349,7 +473,7 @@ export async function writeWmiEscape(stage2Body, { label = '', exePath = null } 
     // despite -WindowStyle Hidden. Hide the console window explicitly; logs
     // still go to file via Write-Host / phases.txt.
     'try {',
-    "  Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ComposerButtonsConsole { [DllImport(\"kernel32.dll\")] public static extern IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); }' -ErrorAction Stop",
+    "  Add-Type -TypeDefinition '" + WIN32_TYPE_DEFINITION + "' -ErrorAction Stop",
     '  $h = [ComposerButtonsConsole]::GetConsoleWindow()',
     '  if ($h -ne [IntPtr]::Zero) { [void][ComposerButtonsConsole]::ShowWindow($h, 0) }',
     '} catch { }',
@@ -367,9 +491,107 @@ export async function writeWmiEscape(stage2Body, { label = '', exePath = null } 
   return f1
 }
 
-async function writeHelper(exePath, delayMs) {
+/**
+ * Build the restart helper.
+ *
+ * The helper runs outside the DSH job, so it outlives the app it restarts.
+ * Two paths, in order:
+ *
+ * 1. `graceful` (Desktop shell 0.4+): ask the shell to quit through its OWN
+ *    graceful chain. A synthetic `WM_ENDSESSION` is what makes its window
+ *    really close — without it the close handler hides to the tray — and what
+ *    makes `before-quit` skip the quit confirmation, so `finishQuit()` runs:
+ *    backend close, journal drain, service dispose, `app.quit()`. The helper
+ *    then waits for the shell to exit on its own and relaunches it with the
+ *    command line captured before the quit.
+ * 2. Fallback (and the only path below 0.4): force-kill every process running
+ *    the app executable, wait, relaunch.
+ *
+ * Every step is stamped to `composer-buttons-phases.txt`, so which path ran
+ * can be verified after the restart instead of guessed.
+ */
+export async function writeHelper(exePath, delayMs, { graceful = false, gracefulTimeoutMs = DEFAULT_GRACEFUL_TIMEOUT_MS } = {}) {
+  const exe = psLiteral(exePath)
+  const relaunch = [
+    "if ($capturedArgs -ne '') {",
+    '  try {',
+    '    $start = New-Object System.Diagnostics.ProcessStartInfo',
+    '    $start.FileName = ' + exe,
+    '    $start.UseShellExecute = $false',
+    '    $start.Arguments = $capturedArgs',
+    '    $start.WorkingDirectory = Split-Path -Parent ' + exe,
+    '    [void][System.Diagnostics.Process]::Start($start)',
+    '    & $stamp s2-relaunch-with-argv',
+    '  } catch {',
+    '    Start-Process -FilePath ' + exe,
+    '    & $stamp s2-relaunch-plain-after-argv-error',
+    '  }',
+    '} else {',
+    '  Start-Process -FilePath ' + exe,
+    '  & $stamp s2-relaunch-plain',
+    '}',
+  ]
   const stage2Body = [
-    "$procs = Get-Process | Where-Object { $_.Path -eq '" + exePath + "' }",
+    // Locate the Desktop shell ourselves: the process of this executable that
+    // owns the app's visible window. The Host is a GRANDCHILD of the shell in
+    // this build (2120 -> 14104 -> 26076), so neither `process.ppid` nor the
+    // innermost parent identifies the process that owns the window.
+    '$shellPid = 0',
+    'try {',
+    '  foreach ($owner in @([ComposerButtonsWin32]::VisibleWindowOwners())) {',
+    '    $proc = Get-Process -Id $owner -ErrorAction SilentlyContinue',
+    '    if ($null -ne $proc -and $proc.Path -eq ' + exe + ') { $shellPid = [int]$owner; break }',
+    '  }',
+    '} catch { }',
+    "& $stamp ('s2-shell-pid=' + $shellPid)",
+    // The official chain relaunches with `process.argv`; capture it from the
+    // shell process before it quits so flags such as `--updated` survive.
+    "$capturedArgs = ''",
+    'if ($shellPid -gt 0) {',
+    '  try {',
+    "    $main = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $shellPid) -ErrorAction Stop",
+    '    if ($null -ne $main -and $main.CommandLine) {',
+    '      $line = [string]$main.CommandLine',
+    "      $head = '\"' + " + exe + " + '\"'",
+    '      if ($line.StartsWith($head)) { $capturedArgs = $line.Substring($head.Length).Trim() }',
+    '    }',
+    '  } catch { }',
+    '}',
+    "& $stamp ('s2-argv=' + $(if ($capturedArgs -eq '') { 'none' } else { 'kept' }))",
+    ...(graceful
+      ? [
+          'if ($Graceful -eq 1 -and $shellPid -gt 0) {',
+          "  & $stamp 'g1-begin'",
+          '  # WM_ENDSESSION makes the shell treat this as a session end: its window',
+          '  # then closes instead of hiding to the tray, and before-quit skips the',
+          '  # quit confirmation, so finishQuit() performs the graceful teardown',
+          '  # (backend close, journal drain, service dispose, app.quit()).',
+          '  $posted = 0',
+          "  try { $posted = [ComposerButtonsWin32]::PostToProcessWindows([uint32]$shellPid, 0x0016, [IntPtr]1) } catch { & $stamp ('g1-endsession-error: ' + $_.Exception.Message) }",
+          "  & $stamp ('g1-wm-endsession=' + $posted)",
+          '  Start-Sleep -Milliseconds 600',
+          "  try { $posted = [ComposerButtonsWin32]::PostToProcessWindows([uint32]$shellPid, 0x0010, [IntPtr]0) } catch { & $stamp ('g1-close-error: ' + $_.Exception.Message) }",
+          "  & $stamp ('g1-wm-close=' + $posted)",
+          '  $deadline = [DateTime]::UtcNow.AddMilliseconds($GracefulTimeoutMs)',
+          '  $exited = $false',
+          '  while ([DateTime]::UtcNow -lt $deadline) {',
+          '    Start-Sleep -Milliseconds 400',
+          '    $left = 0',
+          '    try { $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ' + exe + ' }).Count } catch { }',
+          '    if ($left -eq 0) { $exited = $true; break }',
+          '  }',
+          '  if ($exited) {',
+          "    & $stamp 'g1-exited-graceful'",
+          ...relaunch.map((line) => '    ' + line),
+          "    & $stamp 'g1-relaunch-issued'",
+          "    & $stamp 's2-done'",
+          '    exit 0',
+          '  }',
+          "  & $stamp 'g1-timeout-fallback-kill'",
+          "} else { & $stamp 'g1-skip-no-shell-window' }",
+        ]
+      : []),
+    '$procs = Get-Process | Where-Object { $_.Path -eq ' + exe + ' }',
     '& $stamp ("s2-procs-found=" + @($procs).Count)',
     '$killed = 0',
     'foreach ($p in $procs) {',
@@ -387,10 +609,15 @@ async function writeHelper(exePath, delayMs) {
     '& $stamp ("s2-killed=" + $killed)',
     'Start-Sleep -Milliseconds ' + String(Math.max(1000, delayMs)),
     '& $stamp s2-after-delay',
-    "Start-Process -FilePath '" + exePath + "'",
-    '& $stamp s2-relaunch-issued',
+    ...relaunch,
   ]
-  return writeWmiEscape(stage2Body, { exePath })
+  return writeWmiEscape(stage2Body, {
+    exePath,
+    params: [
+      '[int]$Graceful = ' + (graceful ? '1' : '0'),
+      '[int]$GracefulTimeoutMs = ' + String(Math.max(1000, Math.min(60000, Math.trunc(gracefulTimeoutMs) || DEFAULT_GRACEFUL_TIMEOUT_MS))),
+    ],
+  })
 }
 
 function launchHelper(scriptFile) {
@@ -718,14 +945,23 @@ export function apply(ctx, config) {
       try {
         const exePath = String(config.exePath || '')
         const delayMs = Number(config.delayMs) || 3000
+        const gracefulTimeoutMs = Number(config.gracefulTimeoutMs) || DEFAULT_GRACEFUL_TIMEOUT_MS
         if (!exePath) {
           sendJson(res, 500, { ok: false, error: 'exePath is not configured' })
           return
         }
-        const script = await writeHelper(exePath, delayMs)
+        // Prefer the shell's own graceful restart; the helper force-kills only
+        // when that path is unavailable or does not finish in time.
+        const plan = resolveRestartPlan({ gracefulRestart: config.gracefulRestart })
+        const script = await writeHelper(exePath, delayMs, { graceful: plan.graceful, gracefulTimeoutMs })
         const pid = launchHelper(script)
-        logLine('restart-requested', { pid })
-        sendJson(res, 200, { ok: true, pid })
+        logLine('restart-requested', {
+          pid,
+          mode: plan.graceful ? 'graceful-first' : 'force-kill',
+          reason: plan.reason,
+          shell: String(process.env.DSH_CLIENT_VERSION ?? ''),
+        })
+        sendJson(res, 200, { ok: true, pid, mode: plan.graceful ? 'graceful-first' : 'force-kill' })
       } catch (error) {
         sendJson(res, 500, { ok: false, error: String(error && error.message || error) })
       }

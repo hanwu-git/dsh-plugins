@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
         undo: '撤销',
         hintLight: '单击：轻修语病与歧义；双击：重写为结构化提示词',
         refresh: '刷新', refreshHint: '刷新 DSH 页面（相当于浏览器 F5，会话历史不丢）',
-        restart: '重启', restartHint: '完全重启 DSH 应用（进行中的回复会中断，会话历史不丢）',
+        restart: '重启', restartHint: '完全重启 DSH 应用：DSH 0.4 及以上优先让应用正常退出后重开（约 6 秒），失败自动改为强制重启（进行中的回复会中断，会话历史不丢）',
         doubaoCheck: '检查', doubaoCheckHint: '豆包插件只读检查：读取 state.json 的锁状态与 CDP 生成状态，不修改任何文件',
         doubaoFix: '修复', doubaoFixHint: '豆包插件一键修复：清理 GENERATION_UNCONFIRMED 锁并自动重启 DSH（约 30 秒）；豆包未开调试端口时自动带端口重启豆包',
         goOn: '继续', goOnHint: '在输入框填入「继续执行」并立即发送，作为一条新消息（不会重跑上一轮）',
@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
         hintAttachmentsPartial: '部分附件恢复失败，请手动重新添加',
         hintAttachmentsFailed: '附件恢复失败，文字已填入，请手动重新添加附件',
         confirmTitle: '完全重启 DSH？',
-        confirmBody: '将关闭 DSH 并在几秒后自动重新启动，本页面会在重启完成后自动刷新到新实例。进行中的回复会中断；会话历史保存在磁盘上，不会丢失。',
+        confirmBody: '将关闭 DSH 并在几秒后自动重新启动：DSH 0.4 及以上会先让应用正常退出（与官方重启同一套收尾：Host 正常关闭、日志落盘、服务释放），失败再强制结束进程。本页面会在重启完成后自动刷新到新实例。进行中的回复会中断；会话历史保存在磁盘上，不会丢失。',
         confirmGo: '重启', confirmCancel: '取消',
         restarting: '重启中…', restartDone: '已发起重启，DSH 将在几秒后自动重新打开',
         errorEmpty: '输入框是空的，没有可润色的内容',
@@ -94,7 +94,10 @@ window.__ModuleLoader__.load({
         btnRetry: '重试',
         btnRetryDesc: '把本会话最后一次发送的用户消息连同图片/附件放回输入框，仅填入不自动发送，确认后再手动发送。输入框已有内容时不覆盖，只提示。',
         btnRefreshDesc: '立即重载 DSH 页面，效果等同浏览器 F5；会话历史不丢。',
-        btnRestartDesc: '完全重启 DSH 桌面应用：关闭进程树并自动重新拉起。进行中的回复会中断，会话历史不丢。',
+        btnRestartDesc: '完全重启 DSH 桌面应用：DSH 0.4 及以上优先让应用正常退出（保留原启动参数）后重新拉起，失败自动改为强制结束进程。进行中的回复会中断，会话历史不丢。',
+        gracefulTitle: '优雅重启',
+        gracefulDesc: 'DSH 0.4 及以上：点「重启」时先让应用正常退出（默认等 6 秒）再重新拉起，失败自动改为强制重启；低于 0.4 或非桌面版自动忽略。',
+        gracefulTimeoutLabel: '优雅等待毫秒',
         btnDoubaoCheck: '检查',
         btnDoubaoCheckDesc: '只读检查豆包插件的卡死锁状态（state.json barrier/intent 与 CDP 生成状态），在按钮行显示简短结论，不修改任何文件。',
         btnDoubaoFix: '修复',
@@ -129,7 +132,7 @@ window.__ModuleLoader__.load({
         undo: 'Undo',
         hintLight: 'Click to fix wording and ambiguity; double-click to rewrite as a structured prompt',
         refresh: 'Refresh', refreshHint: 'Reload the DSH page (like browser F5; history survives)',
-        restart: 'Restart', restartHint: 'Fully restart the DSH app (running replies abort; history survives)',
+        restart: 'Restart', restartHint: 'Fully restart the DSH app: DSH 0.4+ asks the app to quit gracefully first (~6 s) and force-restarts only if that fails (running replies abort; history survives)',
         doubaoCheck: 'Check', doubaoCheckHint: 'Doubao plugin read-only check: inspect state.json locks and CDP generation state; modifies nothing',
         doubaoFix: 'Fix', doubaoFixHint: 'Doubao plugin one-click fix: clear the GENERATION_UNCONFIRMED lock and restart DSH (~30 s); auto-restarts Doubao with the CDP port when it runs without one',
         goOn: 'Continue', goOnHint: 'Fill the composer with "继续执行" and send it now as a new message (does not rerun the previous turn)',
@@ -141,7 +144,7 @@ window.__ModuleLoader__.load({
         hintAttachmentsPartial: 'Some attachments could not be restored; please re-add them manually',
         hintAttachmentsFailed: 'Attachment restore failed; text was filled in — please re-add attachments manually',
         confirmTitle: 'Fully restart DSH?',
-        confirmBody: 'DSH will close and reopen in a few seconds; this page refreshes itself onto the new instance. Running replies abort; conversation history is stored on disk and survives.',
+        confirmBody: 'DSH will close and reopen in a few seconds. On DSH 0.4+ the app is first asked to quit gracefully (the same teardown the official restart uses: Host close, journal drain, service dispose); only if that fails is it force-stopped. This page refreshes itself onto the new instance. Running replies abort; conversation history is stored on disk and survives.',
         confirmGo: 'Restart', confirmCancel: 'Cancel',
         restarting: 'Restarting…', restartDone: 'Restart requested; DSH reopens in a few seconds',
         errorEmpty: 'The composer is empty; nothing to polish',
@@ -171,7 +174,10 @@ window.__ModuleLoader__.load({
         btnRetry: 'Retry',
         btnRetryDesc: "Put this session's last user message together with its images/files back into the composer. Fill only — never sends; you send it yourself. A non-empty draft is never overwritten.",
         btnRefreshDesc: 'Reload the DSH page immediately, like browser F5; history survives.',
-        btnRestartDesc: 'Fully restart the DSH desktop app: kill the process tree and relaunch. Running replies abort; history survives.',
+        btnRestartDesc: 'Fully restart the DSH desktop app: DSH 0.4+ quits gracefully first (keeping the original launch arguments) and relaunches, falling back to a forced stop. Running replies abort; history survives.',
+        gracefulTitle: 'Graceful restart',
+        gracefulDesc: 'DSH 0.4+: ask the app to quit gracefully (6 s by default) before relaunching, falling back to a forced restart; ignored below 0.4 and outside the desktop app.',
+        gracefulTimeoutLabel: 'Graceful wait (ms)',
         btnDoubaoCheck: 'Check',
         btnDoubaoCheckDesc: 'Read-only check of the Doubao plugin lock state (state.json barriers/intents and CDP generation state); shows a short verdict inline, modifies nothing.',
         btnDoubaoFix: 'Fix',
@@ -378,6 +384,35 @@ window.__ModuleLoader__.load({
         doubaoCheck: { visible: true, note: '', provider: '', model: '' },
         doubaoFix: { visible: true, note: '', provider: '', model: '' },
       }
+    }
+
+    /** Default wait window for the graceful restart attempt. */
+    const DEFAULT_GRACEFUL_TIMEOUT_MS = 6000
+
+    /** Graceful-first restart settings; DSH 0.4+ prefers the shell's own quit. */
+    function defaultGraceful() {
+      return { enabled: true, timeoutMs: DEFAULT_GRACEFUL_TIMEOUT_MS }
+    }
+
+    /**
+     * Sanitize the persisted graceful-restart settings: one boolean switch and
+     * a wait window clamped to the range the Host clamps to as well.
+     * @param raw - the persisted `{ enabled, timeoutMs }` pair, if any.
+     * @returns the normalized pair.
+     */
+    function normalizeGraceful(raw) {
+      const source = raw !== null && typeof raw === 'object' ? raw : {}
+      const timeout = Number(source.timeoutMs)
+      return {
+        enabled: source.enabled !== false,
+        timeoutMs: Number.isFinite(timeout) && timeout >= 1000 && timeout <= 60000
+          ? Math.trunc(timeout)
+          : DEFAULT_GRACEFUL_TIMEOUT_MS,
+      }
+    }
+
+    function sameGraceful(a, b) {
+      return a.enabled === b.enabled && a.timeoutMs === b.timeoutMs
     }
 
     /**
@@ -1009,6 +1044,8 @@ window.__ModuleLoader__.load({
       // contract kept tearing this card down (blank tab, 2026-11-28).
       const [state, setState] = useState(defaultButtons)
       const [order, setOrder] = useState(DEFAULT_ORDER)
+      // Graceful-first restart (DSH 0.4+): switch plus its wait window.
+      const [graceful, setGraceful] = useState(defaultGraceful)
       // Provider/model catalog from the Host; `undefined` = not loaded yet.
       const [catalog, setCatalog] = useState(undefined)
       const [catalogBusy, setCatalogBusy] = useState(false)
@@ -1025,8 +1062,13 @@ window.__ModuleLoader__.load({
           // local edits) on every unrelated config notification.
           const nextButtons = normalizeButtons(value?.buttons)
           const nextOrder = normalizeOrder(value?.order)
+          const nextGraceful = normalizeGraceful({
+            enabled: value?.gracefulRestart,
+            timeoutMs: value?.gracefulTimeoutMs,
+          })
           setState(prev => (sameButtons(prev, nextButtons) ? prev : nextButtons))
           setOrder(prev => (sameOrder(prev, nextOrder) ? prev : nextOrder))
+          setGraceful(prev => (sameGraceful(prev, nextGraceful) ? prev : nextGraceful))
         }
         read()
         return form.subscribe(read)
@@ -1114,6 +1156,38 @@ window.__ModuleLoader__.load({
         }
       }, [flashSaved, form, order, t])
 
+      /**
+       * Persist the graceful-restart switch and its wait window. Only the
+       * touched leaf is written, matching the Host's volatile-path rule for
+       * settings writes (a container path would be refused).
+       */
+      const writeGraceful = useCallback(async (patch) => {
+        if (form === undefined) return
+        const previous = graceful
+        const next = normalizeGraceful({ ...graceful, ...patch })
+        const ops = []
+        if (patch.enabled !== undefined) ops.push({ op: 'set', path: ['gracefulRestart'], value: next.enabled })
+        if (patch.timeoutMs !== undefined) ops.push({ op: 'set', path: ['gracefulTimeoutMs'], value: next.timeoutMs })
+        if (ops.length === 0) return
+        setGraceful(next)
+        setSaveError(undefined)
+        try {
+          const ok = await form.mutate(ops)
+          report({ stage: 'settings-graceful-write-result', ok: ok === true, ops: ops.length })
+          if (ok === false) {
+            setGraceful(previous)
+            setSaveError(t('saveRefused'))
+            report({ stage: 'settings-graceful-write-refused' })
+            return
+          }
+          flashSaved()
+        } catch (error) {
+          setGraceful(previous)
+          setSaveError(t('saveRefused'))
+          report({ stage: 'settings-graceful-write-failed', message: String(error?.message ?? error).slice(0, 200) })
+        }
+      }, [flashSaved, form, graceful, t])
+
       /** Load (or reload) the available channels and models. */
       const loadCatalog = useCallback(async () => {
         setCatalogBusy(true)
@@ -1157,6 +1231,51 @@ window.__ModuleLoader__.load({
         h('div', { className: 'cb-card-desc' }, t('cardIntro')),
         h('div', { className: 'cb-card-desc' }, t('orderHint')),
         rows,
+        // Graceful-first restart: a switch plus its wait window. It is not a
+        // button row, so it carries no up/down controls.
+        h('div', { className: 'cb-card-desc', style: { marginTop: 6 } }, t('gracefulTitle')),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h('label', {
+            className: 'cb-switch',
+            style: { position: 'relative', width: 34, height: 20, flex: 'none', display: 'inline-block' },
+          },
+            h('input', {
+              type: 'checkbox',
+              checked: graceful.enabled,
+              'aria-label': t('gracefulTitle'),
+              onChange: (e) => { void writeGraceful({ enabled: e.target.checked }) },
+              style: { position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', zIndex: 1, width: '100%', height: '100%', margin: 0 },
+            }),
+            h('span', {
+              style: {
+                position: 'absolute', inset: 0, borderRadius: 10,
+                background: graceful.enabled ? '#4f8cff' : 'rgba(127,127,127,.45)',
+                transition: 'background .15s ease', pointerEvents: 'none',
+              },
+            }),
+            h('span', {
+              style: {
+                position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: 8,
+                background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.45)',
+                transform: graceful.enabled ? 'translateX(14px)' : 'translateX(0)',
+                transition: 'transform .15s ease', pointerEvents: 'none',
+              },
+            }),
+          ),
+          h('input', {
+            className: 'cb-card-note',
+            type: 'number',
+            min: 1000,
+            max: 60000,
+            step: 500,
+            value: graceful.timeoutMs,
+            disabled: !graceful.enabled,
+            'aria-label': t('gracefulTimeoutLabel'),
+            style: { width: 96 },
+            onChange: (e) => { void writeGraceful({ timeoutMs: Number(e.target.value) }) },
+          }),
+          h('span', { className: 'cb-card-desc' }, t('gracefulDesc')),
+        ),
         catalogBusy ? h('div', { className: 'cb-route-status' }, t('polishCatalogLoading')) : null,
         catalogError !== undefined
           ? h('div', { className: 'cb-route-actions' },

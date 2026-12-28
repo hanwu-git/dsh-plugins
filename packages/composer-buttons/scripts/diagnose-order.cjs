@@ -17,7 +17,8 @@
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
-const ENTRY = 'C:\\Users\\hhwxx\\.dsh\\profiles\\desktop\\node_modules\\@local\\composer-buttons\\index.js'
+const ENTRY = process.env.COMPOSER_BUTTONS_ENTRY
+  ?? 'C:\\Users\\hhwxx\\.dsh\\profiles\\desktop\\node_modules\\dsh-composer-buttons\\index.js'
 const DEFAULT_ORDER = ['polish', 'goOn', 'retry', 'refresh', 'restart']
 
 function resolve(refs, node) {

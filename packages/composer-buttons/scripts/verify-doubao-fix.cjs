@@ -49,7 +49,7 @@ async function main() {
   const patchText = fs.readFileSync(path.join(PKG, 'cordis.patch.yml'), 'utf8')
   const indexText = fs.readFileSync(ENTRY, 'utf8')
 
-  check('package version 0.3.3', () => assert.equal(pkg.version, '0.3.3'))
+  check('package version 0.3.5', () => assert.equal(pkg.version, '0.3.5'))
   check('files includes scripts/*.ps1', () => assert.ok(pkg.files.includes('scripts/*.ps1')))
   check('bundled script exists', () => assert.ok(fs.statSync(SCRIPT).size > 4000))
   check('script log path uses $PSScriptRoot', () => {
@@ -229,7 +229,9 @@ async function main() {
     // No nested powershell.exe: that would allocate a visible console window and
     // DSH relaunched from it would inherit the console's process group.
     assert.ok(!fixBody.includes('powershell.exe'))
-    assert.ok(indexText.includes('return writeWmiEscape(stage2Body, { exePath })'))
+    // 0.3.5: the shared escape now also carries the graceful-restart params.
+    assert.ok(indexText.includes('return writeWmiEscape(stage2Body, {'))
+    assert.ok(indexText.includes('params: ['))
   })
   await checkAsync('WMI stage1 hands off to WmiPrvSE and stage2 runs -AutoRestart', async () => {
     const f1 = await mod.writeWmiEscape([

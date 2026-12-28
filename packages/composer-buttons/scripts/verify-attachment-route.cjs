@@ -49,6 +49,9 @@ let transformed = code
   .replace(/import\.meta\.url/g, 'require("node:url").pathToFileURL(__filename).href')
   .replace(/^export const /gm, 'const ')
   .replace(/^export function /gm, 'function ')
+  // `export async function` predates 0.3.5 (writeWmiEscape); the crude
+  // transpiler never stripped it, so this harness failed on HEAD as well.
+  .replace(/^export async function /gm, 'async function ')
   .replace(/^export \{[^}]*\};?$/gm, '')
 transformed += '\nmodule.exports = { apply, REWRITE_PATH, RESTART_PATH, REPORT_PATH, ATTACHMENT_PATH, parseAttachmentBody };\n'
 

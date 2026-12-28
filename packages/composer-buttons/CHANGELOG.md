@@ -1,5 +1,15 @@
 # 输入框按钮组 更新日志
 
+## 0.3.5 (2026-12-27) — 重启优先走优雅链，失败才强杀
+- **问题**：原「重启」只会强杀进程树再 `Start-Process` 重开，与 DSH 官方重启链（`app.relaunch(argv)` + `quitWithoutConfirmation()` → `finishQuit()`：Host 正常关闭 → journal drain → 服务 dispose → `app.quit()`）不等价——不保留启动参数、不做优雅收尾；杀不掉时（2026-12-27 20:56 实测 `s2-kill-failed-25316`）还会静默假成功。
+- **前提核实（0.4.0-rc.1 实测）**：`DESKTOP_IPC` 无 quit/restart 通道；preload 未暴露对应 API；Host 侧无应用级重启服务；Host 自行退出会让壳弹「应用已意外停止」致命框（`DesktopHostProcess.stop()` 先置 `stopping=true` 再发 shutdown，自退时 `fail()` 必触发）。因此插件唯一能驱动的官方优雅入口是**让壳自己退出**。
+- **实现（优雅优先）**：helper 先按「拥有应用可见窗口的进程」定位桌面壳（Host 是壳的孙进程：2120 → 14104 → 26076，`process.ppid` 不可靠），再向该进程的可见窗口投递 `WM_ENDSESSION` + `WM_CLOSE`——前者让 `sessionEnding=true`（关窗不再隐藏到托盘、`before-quit` 跳过确认），后者触发 `window-all-closed` → `app.quit()` → `finishQuit()`，即官方同款收尾。随后轮询等待进程自然退出，并用**退出前从 WMI 捕获的原命令行**重新拉起（保留 `--updated` 等开关）。
+- **兜底**：等待超时（默认 6000ms，可调 1000–60000）、找不到壳窗口、或版本低于 0.4 → 回落到原来的强杀 + 重开；全程写 `composer-buttons-phases.txt`（`g1-*` 为优雅路径，`s2-*` 为强杀路径），点了哪条路径可事后核对。
+- **新增设置**：`gracefulRestart`（默认开）、`gracefulTimeoutMs`（默认 6000）；设置卡新增「优雅重启」开关与等待毫秒输入。
+- **版本闸门**：仅当壳版本 ≥ 0.4.0（含 `0.4.0-rc.1` 等预发布）且运行在桌面壳内（`DSH_CLIENT_VERSION` 存在）时尝试；否则直接走强杀，行为与 0.3.4 一致。
+- 验证：新增 `verify-graceful-restart.cjs` **27/27**（版本闸门 10 项 + 生成脚本断言 16 项 + PowerShell 5.1 解析器 1 项）；`verify-buttons` 40/40、`verify-config` 5/5（布尔默认 7→8）、`verify-doubao-fix` 32/32、`verify-attachment-route` 14/14、`diagnose-order` 7/7；两份源码 `node --check` 通过。
+- **顺带修掉三处改动前就存在的脚本漂移**（与本次功能无关，但会让闸门变红）：`verify-attachment-route.cjs` 的简易转译器不认 `export async function`（HEAD 即失败）；`diagnose-order.cjs`、`verify-config.cjs` 的入口仍指向旧包名 `@local/composer-buttons`；`verify-doubao-fix.cjs` 的版本断言停在 0.3.3。
+
 ## 0.3.4 (2026-12-27)
 - `engines.dsh` 改为 `>=0.3.0-0 <0.5.0-0`：兼容 DSH 0.3 系列与 **0.4 大版本下全部小版本**（0.4.0 ~ 0.4.x），上限不含 0.5.0。
 - 注意 semver 预发布规则：单段范围会排除 `0.4.0-alpha/rc`，若将来需要在 0.4 预发布上安装，需改写成 `^0.3.0-rc.4 || ^0.4.0-0`。
