@@ -212,6 +212,26 @@ const script = String.raw`
   const c2m = list.collectPaths(c2, readerTurn3, 'sess-1', keyFn);
   eq('edits+changes stays changed', Array.from(c2m.values()).find(x => x.path.endsWith('x.md')).source, 'changed');
 
+  // ---- deleted fallback edits are dropped; present/changes rows stay ----
+  let del = records.initState(CWD);
+  del = records.applyEvent(del, callEvt(110, 1, 'call_g1', 'write', { file_path: 'D:\\obj\\work\\scratch.tmp' }));
+  del = records.applyEvent(del, resultEvt(111, 1, 'call_g1', false));
+  del = records.applyEvent(del, evt(112, 2, [{ path: 'D:\\obj\\work\\gone.md', description: 'G' }], 1120));
+  del = records.applyEvent(del, { type: 'workspace/changes', seq: 113, time: 1130, data: { turn: 3 } });
+  const readerGone = (sid, seq) => seq === 113
+    ? { turn: 3, cwd: CWD, files: [{ path: 'D:\\obj\\work\\official.md', display: 'official.md' }] }
+    : undefined;
+  const goneStat = () => Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' }));
+  const delList = await list.buildList(del, goneStat, 'sess-1', readerGone, keyFn);
+  const delNames = delList.items.map(d => d.path.split('\\').pop()).sort();
+  eq('deleted edits dropped', delNames.includes('scratch.tmp'), false);
+  eq('deleted present kept', delNames.includes('gone.md'), true);
+  eq('deleted changes kept', delNames.includes('official.md'), true);
+  eq('deleted rows count', delList.items.length, 2);
+  eq('deleted present status', delList.items.find(d => d.path.endsWith('gone.md')).status, 'missing');
+  eq('deleted changes status', delList.items.find(d => d.path.endsWith('official.md')).status, 'missing');
+  ok('no fromEdits leak', delList.items.every(d => !('fromEdits' in d)));
+
   console.log('RESULT pass=' + pass + ' fail=' + fail);
   process.exitCode = fail ? 1 : 0;
 })().catch(e => { console.error('THREW ' + e.stack); process.exitCode = 1; });

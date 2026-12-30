@@ -66,6 +66,7 @@ export function collectPaths(recordsState, changesReader, sessionId, keyFn) {
       path: rec.path,
       description: rec.description,
       source: 'present',
+      fromEdits: false,
       lastPresentedAtMs: rec.lastPresentedAtMs,
       lastPresentedSeq: rec.lastPresentedSeq,
       lastPresentedIndex: rec.lastPresentedIndex,
@@ -97,6 +98,7 @@ export function collectPaths(recordsState, changesReader, sessionId, keyFn) {
         path: absolute,
         display: cf.display,
         source: 'changed',
+        fromEdits: false,
         lastPresentedAtMs: Number.isFinite(Number(change.time)) ? Number(change.time) : undefined,
         lastPresentedSeq: undefined,
         lastPresentedIndex: undefined,
@@ -120,6 +122,9 @@ export function collectPaths(recordsState, changesReader, sessionId, keyFn) {
     merged.set(key, {
       path: rec.path,
       source: 'changed',
+      // Only the fallback knows about this path: a later deletion is scratch
+      // noise, so `buildList` drops the row once the file is gone.
+      fromEdits: true,
       lastPresentedAtMs: Number.isFinite(Number(rec.lastEditAtMs)) ? Number(rec.lastEditAtMs) : undefined,
       lastPresentedSeq: undefined,
       lastPresentedIndex: undefined,
@@ -148,6 +153,10 @@ export async function buildList(recordsState, statFn, sessionId, changesReader, 
       result = { ok: false, error: error && typeof error === 'object' ? error : { code: 'UNKNOWN' } }
     }
     const { status, mtimeMs, size } = classifyStat(result)
+    // A fallback edit whose file no longer exists was scratch work, not a
+    // delivered document. Official change records and present declarations
+    // keep their `missing` row, so a removed deliverable still shows up.
+    if (status === 'missing' && rec.fromEdits === true) continue
     items.push({
       path: rec.path,
       displayName: displayName(rec.path),

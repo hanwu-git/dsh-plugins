@@ -18,6 +18,11 @@ the official delivery cards.
   missed a turn, these folded edits fill in as `Changed` files; turns already
   covered by a readable official summary are skipped to avoid duplicates and
   ignored-file noise.
+- **Deleted scratch files are dropped (v0.2.4)**: a row that exists only
+  because of the fallback edits is removed from the list once its file is gone,
+  so a deleted temp script does not linger as `File missing`. Rows from a
+  `present` declaration or an official `workspace/changes` record keep their
+  `missing` entry, so a removed deliverable is still reported.
 - Each item renders as a file card — document-type glyph, filename, size
   (e.g. `8.1 MB`) and modification time — with an inline preview button and a
   primary open button. Cards are laid out **two per row** (v0.2.1); the first
@@ -62,7 +67,7 @@ the official delivery cards.
 ## Tests
 
 ```
-node tools/session-docs-logic-test.cjs    # 70 cases: fold/dedup/stat/size/sort/change-merge/edit-fallback/buildList
+node tools/session-docs-logic-test.cjs    # 77 cases: fold/dedup/stat/size/sort/change-merge/edit-fallback/deleted-filter/buildList
 node tools/session-docs-client-test.cjs   # 14 cases: routes/URL/latest/size/fmt/slot/locale
 ```
 
