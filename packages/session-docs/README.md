@@ -11,6 +11,13 @@ the official delivery cards.
   row is marked `Delivered`, `Changed`, or `Delivered · Changed`. User
   attachments are not listed. This is the user-approved scope (v0.2.0), a
   deliberate extension of the original plan's present-only rule.
+- **File-tool edit fallback (v0.2.3)**: successful `write` / `edit` /
+  `apply_patch` tool calls inside the session cwd are durably folded from
+  `tool/call` + `tool/result` events into the projection. When the official
+  `workspace/changes` summary is unavailable (e.g. after session reload) or
+  missed a turn, these folded edits fill in as `Changed` files; turns already
+  covered by a readable official summary are skipped to avoid duplicates and
+  ignored-file noise.
 - Each item renders as a file card — document-type glyph, filename, size
   (e.g. `8.1 MB`) and modification time — with an inline preview button and a
   primary open button. Cards are laid out **two per row** (v0.2.1); the first
@@ -33,8 +40,11 @@ the official delivery cards.
 ## Data flow
 
 1. A host-only `ctx.sessionProjections` unit folds `deliverables/presented`
-   events into a deduplicated file map. The fold is synchronous and pure; DSH
-   persists and checkpoints the state. No session log is parsed by this plugin.
+   events into a deduplicated file map, and folds file-tool `tool/call` +
+   `tool/result` pairs (write/edit/apply_patch, cwd-scoped, success only) into
+   a durable `edits` map as a fallback for `workspace/changes`. The fold is
+   synchronous and pure; DSH persists and checkpoints the state. No session
+   log is parsed by this plugin.
 2. `POST /session-docs/list` (authenticated, accepts only `sessionId`) stats
    each recorded file with `fs.stat`, classifies status, sorts by mtime, and
    returns a serializable response. No arbitrary path is accepted.
@@ -46,13 +56,13 @@ the official delivery cards.
 
 - `index.js` — Host: projection registration + read-only list route.
 - `client.js` — Client: turn-tail component, default-open and preview fallback.
-- `src/host/records.js` — presentation fold, dedup, path normalization (pure).
+- `src/host/records.js` — presentation + file-tool edit fold, dedup, path normalization (pure).
 - `src/host/list.js` — stat classification and deterministic ordering (pure).
 
 ## Tests
 
 ```
-node tools/session-docs-logic-test.cjs    # 40 cases: fold/dedup/stat/size/sort/change-merge/buildList
+node tools/session-docs-logic-test.cjs    # 70 cases: fold/dedup/stat/size/sort/change-merge/edit-fallback/buildList
 node tools/session-docs-client-test.cjs   # 14 cases: routes/URL/latest/size/fmt/slot/locale
 ```
 

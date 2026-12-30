@@ -29,10 +29,24 @@ const changeRecordSchema = z.object({
   turn: z.number(),
   time: z.number().optional(),
 })
+const editRecordSchema = z.object({
+  path: z.string(),
+  lastEditSeq: z.number(),
+  lastEditTurn: z.number(),
+  lastEditAtMs: z.number().optional(),
+})
+const pendingRecordSchema = z.object({
+  paths: z.array(z.string()),
+  turn: z.number(),
+  seq: z.number(),
+  time: z.number().optional(),
+})
 const stateSchema = z.object({
   cwd: z.string(),
   files: z.record(fileRecordSchema),
   changes: z.array(changeRecordSchema),
+  edits: z.record(editRecordSchema),
+  pending: z.record(pendingRecordSchema),
 })
 
 /** Host-only projection: no `wire`, its state never reaches the Client. */

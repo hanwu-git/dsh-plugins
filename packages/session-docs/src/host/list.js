@@ -73,10 +73,14 @@ export function collectPaths(recordsState, changesReader, sessionId, keyFn) {
   }
 
   // 2) workspace-change summaries: each announced seq -> summary.files[]
+  // A readable summary is authoritative for its turn, so edits folded from
+  // tool calls in the same turn are skipped later.
+  const resolvedTurns = new Set()
   for (const change of state.changes || []) {
     let summary
     try { summary = changesReader ? changesReader(sessionId, change.seq) : undefined } catch { summary = undefined }
     if (!summary || !Array.isArray(summary.files)) continue
+    if (Number.isSafeInteger(change.turn)) resolvedTurns.add(change.turn)
     const base = summary.cwd || cwd
     for (const cf of summary.files) {
       if (!cf || typeof cf.path !== 'string' || cf.path.length === 0) continue
@@ -84,8 +88,9 @@ export function collectPaths(recordsState, changesReader, sessionId, keyFn) {
       const key = keyFn(absolute, base)
       const existing = merged.get(key)
       if (existing) {
-        // Keep present's coordinates; only enrich the source marker.
-        existing.source = 'both'
+        // Keep present's coordinates; only enrich the source marker. A path
+        // already marked `changed` (e.g. from edits) stays `changed`.
+        if (existing.source === 'present') existing.source = 'both'
         continue
       }
       merged.set(key, {
@@ -97,6 +102,28 @@ export function collectPaths(recordsState, changesReader, sessionId, keyFn) {
         lastPresentedIndex: undefined,
       })
     }
+  }
+
+  // 3) persistent fallback edits folded from tool/call + tool/result. Turns
+  // already covered by a readable workspace/changes summary are skipped to
+  // avoid duplicates and ignored-file noise.
+  const edits = state.edits || {}
+  for (const key of Object.keys(edits)) {
+    const rec = edits[key]
+    if (!rec || typeof rec.path !== 'string' || rec.path.length === 0) continue
+    if (resolvedTurns.has(rec.lastEditTurn)) continue
+    const existing = merged.get(key)
+    if (existing) {
+      if (existing.source === 'present') existing.source = 'both'
+      continue
+    }
+    merged.set(key, {
+      path: rec.path,
+      source: 'changed',
+      lastPresentedAtMs: Number.isFinite(Number(rec.lastEditAtMs)) ? Number(rec.lastEditAtMs) : undefined,
+      lastPresentedSeq: undefined,
+      lastPresentedIndex: undefined,
+    })
   }
   return merged
 }
