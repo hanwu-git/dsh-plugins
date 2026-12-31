@@ -7,6 +7,7 @@
  */
 import { beijingNow, VALID_STATUSES } from './store.js'
 import { callModel, modelCatalog, parseJsonObject, resolveRoute } from './llm.js'
+import { appendAnalysisError } from './error-log.js'
 
 const WEEKDAYS = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
 
@@ -114,6 +115,11 @@ function normalizeDraft(raw, tasks, now) {
     if (fields[key] === null || fields[key] === undefined) delete fields[key]
     else fields[key] = String(fields[key]).trim()
   }
+  // Models often echo the full schema with empty strings for unchanged fields
+  // ("status": "", "note": "", "project": ""). Keeping them would blank live
+  // ledger cells or fail status validation on write, so drop empty values.
+  const emptyDeadline = action === 'update' && 'deadline' in fields && !fields.deadline
+  for (const key of Object.keys(fields)) if (fields[key] === '') delete fields[key]
   if (fields.status && !VALID_STATUSES.includes(fields.status)) delete fields.status
   if (fields.deadline) {
     const resolved = resolveChineseDate(fields.deadline, now)
@@ -128,7 +134,7 @@ function normalizeDraft(raw, tasks, now) {
   const missing = []
   if (action === 'create' && !fields.description) missing.push('任务描述')
   if (action === 'create' && !fields.deadline) missing.push('截止时间')
-  if (action === 'update' && 'deadline' in fields && !fields.deadline) missing.push('截止时间')
+  if (emptyDeadline) missing.push('截止时间')
   // 项目归属客户 is filled on all 108 ledger rows, so treat an unknown project as
   // a soft gap: ask once, offer existing names, and let「跳过项目」leave it blank.
   const soft = []
@@ -267,7 +273,9 @@ function headSignal(kind, rest) {
   // 「备注：xxx」— a colon alone is enough to open a field.
   if (/^[:：=]/.test(r)) return true
   if (HEAD_VERB.test(r)) return true
-  if (kind === 'deadline' && /^(?:\d|今天|今日|明[日天]|后天|周[一二三四五六日天]|周末|[下本这]周|[下本这]月|明[年月]|今[年月])/.test(r)) return true
+  // 「截止日期到下周末」/「截止到 1月9号」— a preposition before the date also
+  // opens a deadline field, not just a change verb.
+  if (kind === 'deadline' && /^(?:(?:到|至|在|于|前)\s*)?(?:\d|今天|今日|明[日天]|后天|周[一二三四五六日天]|周末|[下本这]周|[下本这]月|明[年月]|今[年月])/.test(r)) return true
   if (kind === 'status' && /^(?:已经|已|待处理|进行中|已暂停|暂停|关闭|已完成|完成|办完|做完|未完成|还没有)/.test(r)) return true
   return false
 }
@@ -441,7 +449,7 @@ export function fastInterpret(text, tasks, now = beijingNow()) {
     reply,
     draft: drafts[0],
     drafts,
-    quickOptions: missing.length ? quickDateOptions(now) : ['确认写入', '取消'],
+    quickOptions: missing.length ? quickDateOptions(now) : ['确认写入', '智能分析', '取消'],
   }
 }
 
@@ -474,7 +482,7 @@ function draftMissingReply(draft, now) {
     reply: draft.fields?.noteAppend || draft.fields?.descriptionAppend
       ? `好，追加内容后是这样，确认没问题我就写入：`
       : '好，补齐后是这样，确认没问题我就写入：',
-    quickOptions: ['确认写入', '取消'],
+    quickOptions: ['确认写入', '智能分析', '取消'],
     draft,
   }
 }
@@ -538,8 +546,8 @@ const SYSTEM_PROMPT = `你是待办清单助手，只做判断与追问，绝不
 export async function interpretChat({
   text, history = [], draft = null, drafts = null, tasks = [], route = null,
   config = {}, followSessionModel = true, umc = {}, ctx,
+  now = beijingNow(),
 }) {
-  const now = beijingNow()
   const s = String(text || '').trim()
   const activeDrafts = Array.isArray(drafts) && drafts.length ? drafts : (draft ? [draft] : [])
   // Fast deterministic path: zero model latency for confirmations, new tasks,
@@ -583,20 +591,8 @@ export async function interpretChat({
     }
   }
 
-  const catalog = await modelCatalog(ctx, umc)
-  const selected = resolveRoute(route, config, catalog, followSessionModel)
-  // Minimal context: only mentioned IDs plus a handful of active tasks.
-  const mentioned = new Set((s.toUpperCase().match(/T\d{3,}/g) || []))
-  const relevant = tasks.filter(t => mentioned.has(t.id) || (!['已完成', '已关闭'].includes(t.status) && t.group === 'overdue'))
-  const taskSummary = relevant.slice(0, 14).map(t =>
-    `${t.id} | ${t.description} | 截止 ${t.deadline || '无'} | ${t.status}`).join('\n')
-  const system = SYSTEM_PROMPT.replace('{now}', now.time).replace('{tasks}', taskSummary || '（空）')
-  const messages = [
-    ...history.slice(-3).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
-    { role: 'user', content: s },
-  ]
   try {
-    const raw = await callModel(ctx, { route: selected, system, messages, maxTokens: 600, timeoutMs: 15000 })
+    const { raw } = await modelInterpret({ text: s, history, tasks, route, config, followSessionModel, umc, ctx, now })
     const parsed = parseJsonObject(raw)
     if (parsed) {
       if (parsed.intent === 'cancel') return { intent: 'cancel', reply: '已取消，未写入任何内容。', draft: null }
@@ -630,4 +626,93 @@ export async function interpretChat({
     return { ...fallback, reply: `${fallback.reply}（模型不可用，已按规则解析：${String(error.message || error).slice(0, 160)}）` }
   }
   return deterministicInterpret(s, tasks, now)
+}
+
+async function modelInterpret({
+  text, history = [], tasks = [], route = null, config = {},
+  followSessionModel = true, umc = {}, ctx, now, extraSystem = '',
+}) {
+  const catalog = await modelCatalog(ctx, umc)
+  const selected = resolveRoute(route, config, catalog, followSessionModel)
+  // Minimal context: only mentioned IDs plus a handful of active tasks.
+  const mentioned = new Set((String(text || '').toUpperCase().match(/T\d{3,}/g) || []))
+  const relevant = tasks.filter(t => mentioned.has(t.id) || (!['已完成', '已关闭'].includes(t.status) && t.group === 'overdue'))
+  const taskSummary = relevant.slice(0, 14).map(t =>
+    `${t.id} | ${t.description} | 截止 ${t.deadline || '无'} | ${t.status}`).join('\n')
+  const system = SYSTEM_PROMPT.replace('{now}', now.time).replace('{tasks}', taskSummary || '（空）') + extraSystem
+  // An explicit "re-analyze" uses only the user's own utterances: the previous
+  // wrong assistant draft must not anchor the model's new interpretation.
+  const context = history.filter(m => m.role === 'user').slice(-3)
+    .map(m => ({ role: 'user', content: String(m.content || '') }))
+  // `history` usually already ends with the current utterance; avoid sending
+  // the same original wording twice to the model.
+  if (context.length && context[context.length - 1].content === String(text || '')) context.pop()
+  const messages = [...context, { role: 'user', content: String(text || '') }]
+  const raw = await callModel(ctx, { route: selected, system, messages, maxTokens: 600, timeoutMs: 15000 })
+  return { raw, selected }
+}
+
+/**
+ * "智能分析" path: bypasses fastInterpret and correction, forces a model call
+ * on the user's original wording, and logs the mis-analysis case to
+ * `<todolist dir>/分析错误.md` for later parser improvements.
+ */
+export async function reanalyzeChat({
+  text, history = [], draft = null, drafts = null, tasks = [], route = null,
+  config = {}, followSessionModel = true, umc = {}, ctx, filePath = '',
+}) {
+  const now = beijingNow()
+  const s = String(text || '').trim()
+  const activeDrafts = Array.isArray(drafts) && drafts.length ? drafts : (draft ? [draft] : [])
+  const extraSystem = activeDrafts.length
+    ? `\n8. 上一轮自动分析给出的草稿被用户标记为「分析错误」，仅供参考、切勿照抄：${JSON.stringify(activeDrafts)}。请只依据用户原始录入与任务清单重新判断，备注 / 任务描述的全部分句必须原样保留。`
+    : ''
+  let result = null
+  let error = ''
+  try {
+    const { raw } = await modelInterpret({ text: s, history, tasks, route, config, followSessionModel, umc, ctx, now, extraSystem })
+    const parsed = parseJsonObject(raw)
+    if (parsed?.intent === 'cancel') {
+      result = { intent: 'cancel', reply: '已取消，未写入任何内容。', draft: null, drafts: null, quickOptions: [] }
+    } else if (parsed) {
+      const nextDraft = normalizeDraft({ action: parsed.action, taskId: parsed.taskId, fields: parsed.fields }, tasks, now)
+      if (nextDraft && !nextDraft.error) {
+        if (hasDateExpression(s)) {
+          const localDate = resolveChineseDate(s, now)
+          if (localDate && (nextDraft.action === 'create' || 'deadline' in nextDraft.fields)) nextDraft.fields.deadline = localDate
+        }
+        if (/(备注|任务备注)\s*(?:改成|改为|设为|写成|替换为)/.test(s)) delete nextDraft.fields.noteAppend
+        const res = draftMissingReply(nextDraft, now)
+        if (parsed.question && res.intent === 'ask') res.reply = parsed.question
+        if (Array.isArray(parsed.quickOptions) && parsed.quickOptions.length && res.intent === 'ask') {
+          res.quickOptions = parsed.quickOptions.slice(0, 5)
+        }
+        result = { ...res, drafts: [nextDraft], modelAnalyzed: true }
+      }
+    }
+    if (!result) error = '模型未返回可解析的草稿'
+  } catch (e) {
+    error = String(e?.message || e)
+  }
+  let errorLog = ''
+  if (filePath && s) {
+    try {
+      errorLog = await appendAnalysisError({
+        filePath, original: s, wrongDraft: activeDrafts,
+        result: result?.drafts || result?.draft || null,
+        error: error || undefined, now,
+      }) || ''
+    } catch (e) {
+      error = `${error ? `${error}；` : ''}错误记录写入失败：${String(e?.message || e)}`
+    }
+  }
+  if (result) return { ...result, errorLog }
+  return {
+    intent: 'ask',
+    reply: `智能分析未完成：${error || '模型未返回有效草稿'}。原草稿保留，可重试或手工修正。`,
+    draft: draft || null,
+    drafts: activeDrafts.length ? activeDrafts : null,
+    quickOptions: activeDrafts.length ? ['确认写入', '智能分析', '取消'] : ['取消'],
+    errorLog,
+  }
 }

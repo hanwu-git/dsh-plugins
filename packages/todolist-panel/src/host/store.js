@@ -210,6 +210,8 @@ export function applyWrite(parsed, action, fields = {}, now = beijingNow()) {
     const next = { ...prev }
     for (const key of FIELDS) {
       if (key !== 'id' && Object.prototype.hasOwnProperty.call(fields, key)) {
+        // An empty status is never valid; ignore it rather than blanking the row.
+        if (key === 'status' && !String(fields[key] ?? '').trim()) continue
         next[key] = String(fields[key] ?? '').trim()
       }
     }

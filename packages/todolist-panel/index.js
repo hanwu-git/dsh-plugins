@@ -28,6 +28,7 @@ export const BASE = '/plugins/todolist-panel'
 export const STATE_PATH = `${BASE}/state`
 export const MODELS_PATH = `${BASE}/models`
 export const CHAT_PATH = `${BASE}/chat`
+export const REANALYZE_PATH = `${BASE}/reanalyze`
 export const WRITE_PATH = `${BASE}/write`
 export const BACKUP_PATH = `${BASE}/backup`
 export const REPORT_PATH = `${BASE}/report`
@@ -350,6 +351,32 @@ export async function apply(ctx, config) {
       followSessionModel: settings.followSessionModel,
       umc: body?.umc,
       ctx,
+    })
+    return { ok: true, ...result }
+  })
+  post(REANALYZE_PATH, async (body) => {
+    const settings = settingsOf(body, config)
+    const now = M.store.beijingNow()
+    let tasks
+    try {
+      tasks = await loadTasks(settings, now)
+    } catch (error) {
+      return { ok: false, error: `读取待办文件失败：${error.message}` }
+    }
+    const catalog = await M.llm.modelCatalog(ctx, body?.umc)
+    const route = M.llm.resolveRoute(body?.route, settings, catalog, settings.followSessionModel)
+    const result = await M.chat.reanalyzeChat({
+      text: body?.text,
+      history: body?.history,
+      draft: body?.draft,
+      drafts: body?.drafts,
+      tasks,
+      route: body?.route || route,
+      config: settings,
+      followSessionModel: settings.followSessionModel,
+      umc: body?.umc,
+      ctx,
+      filePath: settings.filePath,
     })
     return { ok: true, ...result }
   })

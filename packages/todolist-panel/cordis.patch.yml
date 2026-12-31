@@ -19,3 +19,4 @@
         followSessionModel: true
         showClosed: false
         defaultListLimit: 50
+# reload 1.1.1: deadline phrasing + empty field pruning

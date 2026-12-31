@@ -63,6 +63,10 @@ window.__ModuleLoader__.load({
         deadline: '截止时间', project: '项目归属客户', status: '状态', completedAt: '完成时间',
         method: '完成方法', note: '备注', notDone: '—（未完成）',
         changeStatus: '改状态', changeDeadline: '改截止时间', closeTask: '关闭任务',
+        changeNote: '改备注', noteEditable: '可手工修正', notePlaceholder: '填写备注（保存时自动规范为单行）',
+        noteAppendMode: '按「追加」写入（不勾选则覆盖原备注）', saveNote: '保存备注（覆盖）', appendNoteBtn: '追加到原备注',
+        smartAnalyze: '智能分析', reanalyzeFailed: '智能分析失败：{e}（原草稿保留，可稍后重试）',
+        reanalyzeNoInput: '没有找到可重新分析的原录入内容。',
         openInChat: '在会话中打开', copied: '已复制，可在会话中粘贴',
         chatPlaceholder: '一句话说要做什么，Ctrl+Enter 提交',
         quickHint: '继续说就行，比如「T106 已完成」「把 T084 截止改到明年 3 月」',
@@ -118,6 +122,10 @@ window.__ModuleLoader__.load({
         deadline: 'Deadline', project: 'Project / client', status: 'Status', completedAt: 'Completed',
         method: 'Method', note: 'Notes', notDone: '— (not done)',
         changeStatus: 'Change status', changeDeadline: 'Change deadline', closeTask: 'Close task',
+        changeNote: 'Edit note', noteEditable: 'editable', notePlaceholder: 'Enter a note (saved as a single line)',
+        noteAppendMode: 'Append instead of replacing existing note', saveNote: 'Save note (replace)', appendNoteBtn: 'Append to note',
+        smartAnalyze: 'Re-analyze', reanalyzeFailed: 'Re-analysis failed: {e} (original draft kept; try again)',
+        reanalyzeNoInput: 'No original input found to re-analyze.',
         openInChat: 'Open in chat', copied: 'Copied — paste into chat',
         chatPlaceholder: 'Describe a task or change; Ctrl+Enter to submit',
         quickHint: 'Keep typing, e.g. "T106 done" or "move T084 deadline to March"',
@@ -542,7 +550,31 @@ window.__ModuleLoader__.load({
       const item = (state?.tasks || []).find(x => x.id === store.selected)
       const [editing, setEditing] = useState('')
       const [value, setValue] = useState('')
+      const [noteText, setNoteText] = useState('')
+      const [noteAppend, setNoteAppend] = useState(false)
       if (!item) return h('div', { style: { padding: 20, color: C.muted } }, t('back'))
+      const normalizeNote = (s) => String(s ?? '').replace(/\s*\r?\n\s*/g, '；').trim()
+      const beginEdit = (mode) => {
+        setNoteText(item.note || '')
+        setNoteAppend(false)
+        setValue(mode === 'deadline' ? (item.deadline || '') : '')
+        setEditing(mode)
+      }
+      const cancelEdit = () => {
+        setEditing('')
+        setNoteText('')
+        setNoteAppend(false)
+        setValue('')
+      }
+      // Shared note draft: status / deadline / close / note all write the same
+      // manual correction in one /write call (one backup, one atomic replace).
+      const noteFields = () => {
+        if (!editing) return {}
+        const raw = normalizeNote(noteText)
+        if (noteAppend && raw) return { noteAppend: raw }
+        if (raw !== (item.note || '')) return { note: raw }
+        return {}
+      }
       const fields = [
         [t('taskId'), item.id], [t('description'), item.description],
         [t('project'), item.project || '—'], [t('createdAt'), item.createdAt || '—'],
@@ -555,7 +587,7 @@ window.__ModuleLoader__.load({
           const res = await request('/write', { action, fields: { id: item.id, ...patchFields } })
           patch({ state: res.state, selected: res.affectedId, view: 'detail' })
           notify(t('wrote', { id: res.affectedId }))
-          setEditing('')
+          cancelEdit()
         } catch (error) { notify(t('writeFailed', { e: error.message })) }
       }
       return h(React.Fragment, null,
@@ -588,28 +620,51 @@ window.__ModuleLoader__.load({
               ]),
             ),
             h('div', { style: { marginTop: 10, background: C.panel3, border: `1px solid ${C.border}`, borderRadius: 8, padding: '8px 10px', fontSize: 11.5, color: C.muted, lineHeight: 1.65 } },
-              h('span', { style: { display: 'block', fontSize: 10.5, color: C.idle, marginBottom: 3 } }, t('note')),
-              item.note || '—',
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 } },
+                h('span', { style: { fontSize: 10.5, color: C.idle } }, t('note')),
+                editing ? h('span', { style: { fontSize: 10, color: C.brand } }, t('noteEditable')) : null,
+              ),
+              editing
+                ? h('textarea', {
+                    style: { ...S.input, minHeight: 56, resize: 'vertical', color: C.text, lineHeight: 1.55 },
+                    value: noteText, placeholder: t('notePlaceholder'),
+                    onChange: e => setNoteText(e.target.value),
+                  })
+                : (item.note || '—'),
+              editing && editing !== 'note'
+                ? h('label', { style: { display: 'flex', alignItems: 'center', gap: 5, marginTop: 6, fontSize: 10.5, color: C.muted, cursor: 'pointer' } },
+                    h('input', { type: 'checkbox', checked: noteAppend, onChange: e => setNoteAppend(e.target.checked) }),
+                    t('noteAppendMode'),
+                  )
+                : null,
             ),
             editing ? h('div', { style: { marginTop: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
               editing === 'status'
-                ? STATUS.map(s => h(Chip, { key: s, text: s, hot: s === item.status, onClick: () => write('update', { status: s }) }))
-                : h(React.Fragment, null,
+                ? STATUS.map(s => h(Chip, { key: s, text: s, hot: s === item.status, onClick: () => write('update', { status: s, ...noteFields() }) }))
+                : editing === 'deadline'
+                  ? h(React.Fragment, null,
                   h('input', {
                     style: { ...S.input, width: 180 }, value, placeholder: '2026-12-31 23:59',
                     onChange: e => setValue(e.target.value),
-                    onKeyDown: e => { if (e.key === 'Enter') write('update', { deadline: value }) },
+                    onKeyDown: e => { if (e.key === 'Enter') write('update', { deadline: value, ...noteFields() }) },
                   }),
-                  h(Btn, { small: true, kind: 'pri', onClick: () => write('update', { deadline: value }) }, t('save')),
-                ),
-              h(Btn, { small: true, ghost: true, onClick: () => setEditing('') }, t('cancel')),
+                  h(Btn, { small: true, kind: 'pri', onClick: () => write('update', { deadline: value, ...noteFields() }) }, t('save')),
+                )
+                  : editing === 'note'
+                    ? h(React.Fragment, null,
+                      h(Btn, { small: true, kind: 'pri', onClick: () => write('update', { note: normalizeNote(noteText) }) }, t('saveNote')),
+                      h(Btn, { small: true, disabled: !normalizeNote(noteText), onClick: () => write('update', { noteAppend: normalizeNote(noteText) }) }, t('appendNoteBtn')),
+                    )
+                    : null,
+              h(Btn, { small: true, ghost: true, onClick: cancelEdit }, t('cancel')),
             ) : null,
           ),
         ),
         h('div', { style: { ...S.foot, flexWrap: 'wrap' } },
-          h(Btn, { small: true, onClick: () => { setEditing('status'); setValue('') } }, t('changeStatus')),
-          h(Btn, { small: true, onClick: () => { setEditing('deadline'); setValue(item.deadline || '') } }, t('changeDeadline')),
-          h(Btn, { small: true, onClick: () => write('close', {}) }, t('closeTask')),
+          h(Btn, { small: true, onClick: () => beginEdit('status') }, t('changeStatus')),
+          h(Btn, { small: true, onClick: () => beginEdit('deadline') }, t('changeDeadline')),
+          h(Btn, { small: true, onClick: () => beginEdit('note') }, t('changeNote')),
+          h(Btn, { small: true, onClick: () => write('close', noteFields()) }, t('closeTask')),
           h('span', { style: S.sp }),
           h(Btn, { small: true, ghost: true, onClick: () => patch({ view: 'list', selected: null }) }, t('back')),
         ),
@@ -632,7 +687,33 @@ window.__ModuleLoader__.load({
     const ChatView = ({ t }) => {
       const [text, setText] = useState('')
       const chat = store.chat
+      const reanalyze = async () => {
+        if (chat.busy) return
+        const lastUser = [...chat.messages].reverse().find(m => m.role === 'user')
+        const original = String(lastUser?.content || '').trim()
+        if (!original) { notify(t('reanalyzeNoInput')); return }
+        patchChat({ busy: true, quick: [] })
+        try {
+          const res = await request('/reanalyze', {
+            text: original, history: chat.messages,
+            draft: chat.draft, drafts: chat.drafts,
+          })
+          patchChat({
+            busy: false,
+            draft: res.draft || null,
+            drafts: res.drafts || null,
+            quick: res.quickOptions || [],
+            messages: [...chat.messages, { role: 'assistant', content: res.reply || '', draft: res.draft || null, drafts: res.drafts || null }],
+          })
+        } catch (error) {
+          patchChat({
+            busy: false,
+            messages: [...chat.messages, { role: 'assistant', content: t('reanalyzeFailed', { e: error.message }) }],
+          })
+        }
+      }
       const submit = async (override) => {
+        if (override === t('smartAnalyze')) { void reanalyze(); return }
         const say = String(override ?? text).trim()
         if (!say || chat.busy) return
         setText('')
@@ -717,7 +798,11 @@ window.__ModuleLoader__.load({
             )),
           chat.quick.length > 0
             ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', paddingLeft: 4 } },
-              chat.quick.map((q, i) => h(Chip, { key: q + i, text: q, hot: q === t('confirmWrite'), onClick: () => submit(q) })))
+              chat.quick.map((q, i) => h(Chip, {
+                key: q + i, text: q,
+                hot: q === t('confirmWrite') || q === t('smartAnalyze'),
+                onClick: () => submit(q),
+              })))
             : null,
           chat.busy ? h('div', { style: { padding: '4px 4px 6px' } },
             h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: C.muted } },

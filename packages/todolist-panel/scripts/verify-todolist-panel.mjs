@@ -12,7 +12,8 @@ import {
 } from '../src/host/store.js'
 import { weeklyDueAt } from '../src/host/backup.js'
 import { ensureWeeklyBackup, tempBackup, weeklyName } from '../src/host/backup.js'
-import { fastInterpret, interpretChat, resolveChineseDate } from '../src/host/chat.js'
+import { fastInterpret, interpretChat, reanalyzeChat, resolveChineseDate } from '../src/host/chat.js'
+import { appendAnalysisError, ERROR_LOG_NAME } from '../src/host/error-log.js'
 import { computeStats, renderReport, reportFileName, resolveRange } from '../src/host/report.js'
 
 const FIXTURE = `# 待办事项清单 (Todolist)
@@ -108,11 +109,11 @@ test('resolveChineseDate Beijing', () => {
 test('chat deterministic fallback (no model)', async () => {
   const tasks = parseTodolist(FIXTURE).tasks
   const ctx = { get: () => undefined }
-  const ask = await interpretChat({ text: '新增：湖北新华投标资料准备', tasks, ctx })
+  const ask = await interpretChat({ text: '新增：湖北新华投标资料准备', tasks, ctx, now })
   assert.equal(ask.intent, 'ask')
   assert.equal(ask.draft.action, 'create')
   assert.equal(ask.draft.missing[0], '截止时间')
-  const filled = await interpretChat({ text: '下周三', tasks, draft: ask.draft, ctx })
+  const filled = await interpretChat({ text: '下周三', tasks, draft: ask.draft, ctx, now })
   assert.equal(filled.intent, 'confirm')
   assert.equal(filled.draft.fields.deadline, '2026-12-30 23:59')
   const write = await interpretChat({ text: '确认写入', tasks, draft: filled.draft, ctx })
@@ -132,7 +133,7 @@ test('fast path: replace note + next Friday date (no model call)', async () => {
   const ctx = { get: () => { throw new Error('model must not be called') } }
   const tasks = parseTodolist(FIXTURE).tasks
   const r = await interpretChat({
-    text: '把 T002 的备注改成 我填写的内容，截止改到下周五 1月1日', tasks, ctx,
+    text: '把 T002 的备注改成 我填写的内容，截止改到下周五 1月1日', tasks, ctx, now,
   })
   assert.equal(r.intent, 'confirm')
   assert.equal(r.draft.action, 'update')
@@ -409,21 +410,21 @@ test('missing-field prompts: empty body, no project, multi-turn fill, skip proje
   let r = fastInterpret('新增任务 整理本周周报', [], sunday)
   assert.equal(r.intent, 'ask')
   assert.deepEqual(r.draft.missing, ['截止时间'])
-  r = await interpretChat({ text: '下周五 01-01', draft: r.draft, drafts: [r.draft], tasks: [], route: null, ctx: null })
+  r = await interpretChat({ text: '下周五 01-01', draft: r.draft, drafts: [r.draft], tasks: [], route: null, ctx: null, now: sunday })
   assert.equal(r.intent, 'ask')
   assert.deepEqual(r.draft.soft, ['项目名称'])
   assert.equal(r.draft.fields.deadline, '2027-01-01 23:59')
   assert.ok(r.quickOptions.includes('跳过项目'))
-  r = await interpretChat({ text: '湖南新华', draft: r.draft, drafts: [r.draft], tasks: [], route: null, ctx: null })
+  r = await interpretChat({ text: '湖南新华', draft: r.draft, drafts: [r.draft], tasks: [], route: null, ctx: null, now: sunday })
   assert.equal(r.intent, 'confirm')
   assert.equal(r.draft.fields.project, '湖南新华')
-  r = await interpretChat({ text: '确认写入', draft: r.draft, drafts: [r.draft], tasks: [], route: null, ctx: null })
+  r = await interpretChat({ text: '确认写入', draft: r.draft, drafts: [r.draft], tasks: [], route: null, ctx: null, now: sunday })
   assert.equal(r.intent, 'write')
 
   // Skipping the project must not re-ask for it.
   let s = fastInterpret('新增任务 整理本周周报', [], sunday)
-  s = await interpretChat({ text: '下周五 01-01', draft: s.draft, drafts: [s.draft], tasks: [], route: null, ctx: null })
-  s = await interpretChat({ text: '跳过项目', draft: s.draft, drafts: [s.draft], tasks: [], route: null, ctx: null })
+  s = await interpretChat({ text: '下周五 01-01', draft: s.draft, drafts: [s.draft], tasks: [], route: null, ctx: null, now: sunday })
+  s = await interpretChat({ text: '跳过项目', draft: s.draft, drafts: [s.draft], tasks: [], route: null, ctx: null, now: sunday })
   assert.equal(s.intent, 'confirm')
   assert.deepEqual(s.draft.soft, [])
   assert.equal(s.draft.fields.project, undefined)
@@ -439,6 +440,152 @@ test('report range and filename', () => {
   const md = renderReport(parseTodolist(FIXTURE).tasks, r, now, '本周无变化。')
   assert.match(md, /# 周报 2026-12-21 ~ 2026-12-27/)
   assert.match(md, /本周无变化/)
+})
+
+test('detail note correction: replace, append and close in one write', () => {
+  const p = parseTodolist(FIXTURE)
+  const combined = applyWrite(p, 'update', { id: 'T002', status: '进行中', note: '手工修正备注；第二段' }, now)
+  assert.equal(validateText(combined.text).ok, true)
+  const changed = parseTodolist(combined.text).tasks[1]
+  assert.equal(changed.status, '进行中')
+  assert.equal(changed.note, '手工修正备注；第二段')
+  const appended = applyWrite(parseTodolist(combined.text), 'close', { id: 'T002', noteAppend: '关闭补充说明' }, now)
+  assert.equal(validateText(appended.text).ok, true)
+  assert.equal(parseTodolist(appended.text).tasks[1].note, '手工修正备注；第二段；关闭补充说明')
+  assert.equal(parseTodolist(appended.text).tasks[1].status, '已关闭')
+  const cleared = applyWrite(parseTodolist(appended.text), 'update', { id: 'T002', note: '' }, now)
+  assert.equal(parseTodolist(cleared.text).tasks[1].note, '')
+})
+
+test('confirm quick options include 智能分析', () => {
+  const r = fastInterpret('T002 已完成', parseTodolist(FIXTURE).tasks, now)
+  assert.equal(r.intent, 'confirm')
+  assert.deepEqual(r.quickOptions, ['确认写入', '智能分析', '取消'])
+})
+
+test('reanalyzeChat forces model path and logs errors to 分析错误.md', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'todolist-reanalyze-'))
+  const file = join(dir, 'todolist.md')
+  await writeFile(file, FIXTURE, 'utf8')
+  const logPath = join(dir, ERROR_LOG_NAME)
+  const wrongDraft = { action: 'update', taskId: 'T002', fields: { note: '错误分析' } }
+  const stubCtx = {
+    get: (key) => key === 'llm' ? {
+      stream: async function* () {
+        yield { type: 'text-delta', text: JSON.stringify({
+          intent: 'confirm', action: 'update', taskId: 'T002',
+          fields: { status: '进行中', note: '正确分析第一段，正确分析第二段' },
+        }) }
+      },
+    } : undefined,
+  }
+  try {
+    const r = await reanalyzeChat({
+      text: 'T002 状态改进行中，备注改成 正确分析第一段，正确分析第二段',
+      history: [{ role: 'user', content: 'T002 状态改进行中，备注改成 正确分析第一段，正确分析第二段' }],
+      draft: wrongDraft, drafts: [wrongDraft],
+      tasks: parseTodolist(FIXTURE).tasks,
+      route: { provider: 'stub', model: 'stub' },
+      ctx: stubCtx, filePath: file,
+    })
+    assert.equal(r.modelAnalyzed, true)
+    assert.equal(r.intent, 'confirm')
+    assert.equal(r.draft.fields.status, '进行中')
+    assert.equal(r.draft.fields.note, '正确分析第一段，正确分析第二段')
+    assert.equal(r.errorLog, logPath)
+    const first = await readFile(logPath, 'utf8')
+    assert.match(first, /# 分析错误记录/)
+    assert.match(first, /错误分析/)
+    assert.match(first, /正确分析第一段，正确分析第二段/)
+    // Second call appends instead of overwriting.
+    await reanalyzeChat({
+      text: 'T002 已完成', history: [], draft: wrongDraft, drafts: [wrongDraft],
+      tasks: parseTodolist(FIXTURE).tasks, route: { provider: 'stub', model: 'stub' },
+      ctx: stubCtx, filePath: file,
+    })
+    const second = await readFile(logPath, 'utf8')
+    assert.equal(second.match(/## /g).length, 2)
+    assert.equal((await readFile(file, 'utf8')), FIXTURE, 'ledger untouched by reanalysis')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('appendAnalysisError preserves original wording and logs model failure', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'todolist-errlog-'))
+  const file = join(dir, 'todolist.md')
+  try {
+    const path = await appendAnalysisError({
+      filePath: file, original: '用户原话\n第二行', wrongDraft: { fields: { note: '旧' } },
+      error: '模型不可用', now,
+    })
+    assert.equal(path, join(dir, ERROR_LOG_NAME))
+    const text = await readFile(path, 'utf8')
+    assert.match(text, /用户原话\n第二行/)
+    assert.match(text, /模型不可用/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('deadline phrasing 修改截止日期到下周末 parses without touching note', () => {
+  const friday = { date: '2026-12-31', time: '2026-12-31 13:00', stamp: '20261231_130000', weekday: 4, hour: 13, isoWeek: '2026-W53' }
+  const r = fastInterpret('T002 修改截止日期到下周末', parseTodolist(FIXTURE).tasks, friday)
+  assert.equal(r.intent, 'confirm')
+  assert.equal(r.draft.fields.deadline, '2027-01-08 23:59')
+  assert.equal(r.draft.fields.note, undefined)
+  assert.equal(r.draft.fields.status, undefined)
+  const written = applyWrite(parseTodolist(FIXTURE), r.draft.action, r.draft.fields, friday)
+  assert.equal(validateText(written.text).ok, true)
+  const row = parseTodolist(written.text).tasks[1]
+  assert.equal(row.deadline, '2027-01-08 23:59')
+  assert.equal(row.note, '备注二')
+  assert.equal(row.status, '待处理')
+})
+
+test('model draft empty fields do not blank status or other ledger cells', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'todolist-emptyfields-'))
+  const file = join(dir, 'todolist.md')
+  await writeFile(file, FIXTURE, 'utf8')
+  const stubCtx = {
+    get: (key) => key === 'llm' ? {
+      stream: async function* () {
+        yield { type: 'text-delta', text: JSON.stringify({
+          intent: 'confirm', action: 'update', taskId: 'T002',
+          fields: {
+            description: '', deadline: '2027-01-08 23:59', project: '',
+            status: '', completedAt: '', method: '', note: '',
+            noteAppend: '', descriptionAppend: '', id: 'T002',
+          },
+        }) }
+      },
+    } : undefined,
+  }
+  try {
+    const r = await reanalyzeChat({
+      text: 'T112 修改截止日期到下周末', history: [],
+      draft: { action: 'update', taskId: 'T002', fields: { note: '错误分析' } },
+      tasks: parseTodolist(FIXTURE).tasks,
+      route: { provider: 'stub', model: 'stub' }, ctx: stubCtx, filePath: file,
+    })
+    assert.equal(r.intent, 'confirm')
+    assert.deepEqual(r.draft.fields, { deadline: '2027-01-08 23:59', id: 'T002' })
+    const written = applyWrite(parseTodolist(FIXTURE), r.draft.action, r.draft.fields, now)
+    assert.equal(validateText(written.text).ok, true)
+    const row = parseTodolist(written.text).tasks[1]
+    assert.equal(row.status, '待处理')
+    assert.equal(row.project, '乙项目')
+    assert.equal(row.note, '备注二')
+    assert.equal(row.deadline, '2027-01-08 23:59')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('applyWrite ignores blank status even from a raw payload', () => {
+  const r = applyWrite(parseTodolist(FIXTURE), 'update', { id: 'T002', status: '', deadline: '2026-12-31 23:59' }, now)
+  assert.equal(validateText(r.text).ok, true)
+  assert.equal(parseTodolist(r.text).tasks[1].status, '待处理')
 })
 
 const dir = await mkdtemp(join(tmpdir(), 'todolist-panel-test-'))
