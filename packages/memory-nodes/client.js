@@ -14,13 +14,13 @@ window.__ModuleLoader__.load({
 
     const NS = 'settings.memoryNodes'
     const RPC_ENDPOINT = 'dsh-memory-nodes/rpc'
-    const KINDS = ['observe', 'decision', 'preference', 'fact', 'pitfall']
+    const KINDS = ['decision', 'preference', 'fact', 'pitfall']
     const KIND_LABEL = { observe: '观察', decision: '决策', preference: '偏好', fact: '事实', pitfall: '坑' }
 
     const zh = {
       nav: '记忆节点',
       title: '长期记忆节点',
-      intro: '平台级与项目级两个记忆节点的当前状态。编译层自动注入每个会话；可手工编辑精简、增删原始记录，并可一键二次编译或按项目删除。',
+      intro: '平台级与项目级两个记忆节点的当前状态。「概览」与「偏好与约定」常驻注入，其余小节按当前问题关键词按需检索（模型也可用 memory_search 主动查询）；可手工编辑精简、增删原始记录，并可一键二次编译或按项目删除。',
       loading: '正在读取…',
       refresh: '刷新',
       platformTitle: '平台级记忆节点',
@@ -52,10 +52,10 @@ window.__ModuleLoader__.load({
       loadFailed: '读取失败：{message}',
       unknownMeta: '未知',
       editorTitle: '编译层（可直接编辑）',
-      editorHint: '此处即注入每次会话的生效记忆；删除过期条目或手工补充后保存即可，自动脱敏并控制在预算内。',
+      editorHint: '此处是编译层原文：「概览」「偏好与约定」常驻注入，其余小节按需检索；删除过期条目或手工补充后保存即可，自动脱敏并控制在预算内。',
       help: '使用引导',
       helpTitle: '怎么用这个控件（实用引导）',
-      guide1: '① 生效范围：只有上面这个编辑框的内容会在保存后注入每次会话；下面的「原始记录」只是流水素材，不直接进模型。',
+      guide1: '① 生效范围：上面编辑框保存后才会进入模型上下文——其中「概览」「偏好与约定」常驻，其余小节按当前问题检索命中后才注入；下面的「原始记录」只是流水素材，不直接进模型。',
       guide2: '② 只想删掉一条已生效结论：在编辑框删掉那一行 → 点「保存编辑」。不用编译，也不用删原始记录。',
       guide3: '③ 想连源头一起清掉：展开「原始记录」删对应条目。删原始记录不会自动修改编辑框，两处各管各的。',
       guide4: '④ 有「待编译」新记录时点「立即编译」，让模型合并去重；没有新记录、只是嫌太长时点「精简编译」，压缩到 4096 B 内。',
@@ -84,7 +84,7 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'Memory nodes',
       title: 'Long-term memory nodes',
-      intro: 'Current state of the platform and project memory nodes. Compiled layers are injected into every session; edit or trim them directly, manage raw records, re-compile, or delete a whole project.',
+      intro: 'Current state of the platform and project memory nodes. 概览 and 偏好与约定 stay resident; the other sections are recalled on demand by keyword against the current question (the model can also call memory_search). Edit or trim the compiled layer directly, manage raw records, re-compile, or delete a whole project.',
       loading: 'Reading…',
       refresh: 'Refresh',
       platformTitle: 'Platform memory node',
@@ -116,10 +116,10 @@ window.__ModuleLoader__.load({
       loadFailed: 'Read failed: {message}',
       unknownMeta: 'unknown',
       editorTitle: 'Compiled layer (editable)',
-      editorHint: 'This box is what gets injected into every session after saving; edit freely, secrets are masked and the budget is enforced.',
+      editorHint: 'This box is the full compiled layer: 概览 and 偏好与约定 stay resident, other sections are recalled on demand. Edit freely; secrets are masked and the budget is enforced.',
       help: 'Usage guide',
       helpTitle: 'How to use this control',
-      guide1: '① What takes effect: only this editor box is injected into every session after saving. Raw records below are source notes, never injected directly.',
+      guide1: '① What takes effect: only this editor box enters model context after saving — 概览 and 偏好与约定 stay resident, other sections are injected only when keyword recall matches the current question. Raw records below are source notes, never injected directly.',
       guide2: '② To remove one active fact: delete that line in the editor and click "Save edits". No compile and no raw deletion needed.',
       guide3: '③ To remove the source too: expand "Raw records" and delete the matching entry. Deleting a raw record does NOT edit the compiled box automatically.',
       guide4: '④ Use "Compile now" when there are pending records to merge; use "Compact compile" with no new records to compress the compiled layer into the 4096 B budget.',

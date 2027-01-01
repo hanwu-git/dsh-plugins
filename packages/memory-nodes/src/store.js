@@ -113,7 +113,8 @@ const appendQueues = new Map();
 export async function appendRaw(node, workspacePath, { kind, text, sessionId }) {
   if (!text || !String(text).trim()) throw new Error('memory_write: text must be non-empty');
   if (String(text).length > 2000) throw new Error('memory_write: text exceeds 2000 chars');
-  const VALID = new Set(['observe', 'decision', 'preference', 'fact', 'pitfall']);
+  // observe 已退役：过程观察不属于长期记忆，仅供旧数据读取（编译侧仍能识别该标签）。
+  const VALID = new Set(['decision', 'preference', 'fact', 'pitfall']);
   if (!VALID.has(kind)) throw new Error(`memory_write: kind must be one of ${[...VALID].join('|')}`);
   const dir = await ensureDir(nodeDir(node, workspacePath));
   const rawPath = path.join(dir, 'raw.jsonl');

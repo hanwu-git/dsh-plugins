@@ -1,5 +1,23 @@
 # 记忆节点 更新日志
 
+## 1.4.0 (2027-01-02)
+- **固定编译模型（不再回退会话路由）**：`compileProvider` / `compileModel` 改为必填并固定生效；删除从 `request/header` 自动捕获当前会话模型的逻辑。任何会话使用什么模型都不再影响编译；未配置时编译（含自动编译）直接报「未配置编译模型」并记录 `lastError`，不会调用 LLM。本机可在 profile 的 `cordis.patch.yml` 写 `- id: memory-nodes / config: { compileProvider: workbuddy, compileModel: deep-model }` 覆盖。
+- **内核拆分注入（核心常驻 + 按需检索）**：原来整份编译层全文常驻注入，现拆为四个 `systemPrompt.context`：
+  - `memory:platform`（order 300）/ `memory:project`（order 305）：**常驻核心**，只注入 `概览` 与 `偏好与约定` 两节，按 `coreInjectBytes`（默认 2048 B）预算裁剪（偏好优先保留），文本随编译层变化才更新，利于 prompt 缓存。
+  - `memory:platform-recall`（order 310）/ `memory:project-recall`（order 315）：**按需检索**，从 `关键事实` / `进行中事项` / `历史坑` 中按最新用户消息（`session.deriveMessages()`，回退 `user/message` 事件）做无依赖关键词打分（中文双字词 + 英文单词，整句原样命中 +2，单 token 噪声由默认阈值过滤），按 `recallTopK`（默认 3）/ `recallMinScore`（默认 2）/ `recallInjectBytes`（默认 1024 B）注入命中条目，带小节名与 `[#seq]` 来源；无命中或没有用户消息时不注入任何文本。
+- **新增 `memory_search` 工具**：模型可主动按关键词检索编译层全部小节，参数 `query`（必填）、`node`（all/platform/project）、`limit`（1-10，默认 5），返回条目、小节、来源 seq 与相关度评分；`project` 无工作目录时报错。`memory_read` 继续作为查看全文与最近原始记录的兜底。
+- **配置项**：新增 `coreInjectBytes`（默认 2048，范围 256–16384）、`recallInjectBytes`（默认 1024，范围 128–16384）、`recallTopK`（默认 3，1–10）、`recallMinScore`（默认 2，0–50）；`compiledInjectBytes` 仍是编译层字节预算（默认 4096）。`nodes` RPC 返回值新增 `injection` 字段。
+- **上下文兼容**：项目级上下文同时支持 `context.agent.session.header.cwd` 与 `AssembleContext.session.header.cwd`。
+- 离线回归 `verify-offline.mjs` 扩至 128 项，新增核心抽取/预算优先级、关键词召回与无关查询为空、查询文本提取（跳过插件上下文快照）、四个 context 注册形状、按需注入块、`memory_search` 全链路、固定编译模型忽略会话路由等用例。
+
+## 1.3.0 (2027-01-02)
+- **写入准入**：重写 `memory_write` 工具描述，加入「准入三问」（30 天后是否仍成立 / 能否不靠翻仓库就知道 / 会不会改变未来行为）与不存清单（版本号与发布清单、构建与测试结果、待办进度、一次性排障过程、临时环境状态、代码片段等）；明确平台级只收跨项目通用的用户身份、沟通偏好与通用工作方式，涉及具体仓库/工具链/项目进度/实现细节一律写 project。
+- **收紧 kind**：退役 `observe`（过程观察）作为可写类型，可写类型收为 `decision / preference / fact / pitfall` 并重写各自定义；旧数据中的 `observe` 记录仍可读取与正常编译。设置页新增原始记录的类型下拉同步移除「观察」。
+- **编译逐条裁决**：编译提示词改为先对每条原始记录与现有编译层做 keep / merge / drop / expire 裁决（内部进行、不输出裁决表），默认丢弃，除非能说明未来会用到；「进行中事项」只留仍待办且跨会话继续的，「历史坑」只留仍可能复发的；每条必须带 `[#seq]` 来源标注（支持 `[#3,#7]`），保留的旧条目沿用原标注。
+- **内容契约校验**：编译输出必须满足五节且顺序固定、条目一律以 `- ` 开头、每节条数上限（概览≤2 / 关键事实≤8 / 偏好与约定≤6 / 进行中事项≤3 / 历史坑≤3）、单条正文≤80 字、每条带合法 `[#seq]` 且引用的 seq 必须来自本批原始记录或旧编译层已有的来源标注；不合格则编译失败、保留旧编译层并记录 `lastError`。手工编辑仍走自由格式校验。
+- **预算裁剪**：超预算时按节顺序从后往前整条丢弃并追加 `…[已按预算精简]`，不再对单行做硬截断，保证留存条目的来源标注完整。
+- 离线回归 `verify-offline.mjs` 扩至 99 项，覆盖契约正反例（缺来源、超长、超条数、错序、未知 seq、多来源标注）与编译入口拒绝伪造来源、RPC 拒绝退役 kind。
+
 ## 1.2.5 (2026-12-27)
 - `engines.dsh` 改为 `>=0.3.0-0 <0.5.0-0`：兼容 DSH 0.3 系列与 **0.4 大版本下全部小版本**（0.4.0 ~ 0.4.x），上限不含 0.5.0。
 - 注意 semver 预发布规则：单段范围会排除 `0.4.0-alpha/rc`，若将来需要在 0.4 预发布上安装，需改写成 `^0.3.0-rc.4 || ^0.4.0-0`。
