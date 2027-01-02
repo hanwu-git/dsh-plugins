@@ -1,5 +1,11 @@
 # 积分浮窗 更新日志
 
+## 0.3.4 (2026-12-31)
+- 豆包渠道改接 `dsh-connect-doubao-plus`（与统一模型中心「豆包工作」渠道同源）：读 `/plugins/dsh-connect-doubao-plus/quota`，主数值取 `available`（各额度窗口 `totalAmount - usedAmount` 之和），详情显示 `plan` 与主窗口（优先 `monthly`，免费账号回退 `incentive[0]`）的 `usedAmount/totalAmount`。
+- 「3 天内到期」列：对 `monthly` 与 `incentive[]` 中 `resetsAt` 落在未来 3 天内的窗口累加 `totalAmount - usedAmount`，`resetsAt` 取最早的一个作为悬浮提示；`resetsAt` 为毫秒时间戳（兼容 ISO 字符串）；不臆造仅百分比窗口的数额。
+- 登录态：`ok:false` 时再查同插件 `/auth` 的 `signedIn`，未登录显示「未登录」，其余失败显示插件返回的 `error` 文案；`exhausted:true` 时状态点转黄。
+- 旧 `dsh-doubao-dock/state` 依赖移除；`verify-credit-hud-doubao.mjs` 按新契约重写用例。
+
 ## 0.3.3 (2026-12-27)
 - `engines.dsh` 改为 `>=0.3.0-0 <0.5.0-0`：兼容 DSH 0.3 系列与 **0.4 大版本下全部小版本**（0.4.0 ~ 0.4.x），上限不含 0.5.0。
 - 注意 semver 预发布规则：单段范围会排除 `0.4.0-alpha/rc`，若将来需要在 0.4 预发布上安装，需改写成 `^0.3.0-rc.4 || ^0.4.0-0`。

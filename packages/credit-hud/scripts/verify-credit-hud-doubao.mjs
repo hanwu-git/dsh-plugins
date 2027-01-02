@@ -1,6 +1,7 @@
 /**
- * Verify the credit-hud doubao-work quota adapter by extracting it from
- * client.js and driving it with stubs.
+ * Verify the credit-hud doubao-work quota adapter against the
+ * dsh-connect-doubao-plus /quota contract. Extracts the SOURCE entry from
+ * client.js and drives its adapt() with payloads shaped like the real route.
  *
  * Run: node scripts/verify-credit-hud-doubao.mjs
  */
@@ -18,82 +19,87 @@ const check = (name, cond, detail = '') => {
 const entryMatch = src.match(/id: 'doubao'[\s\S]*?\n      \},\n    \]/)
 check('doubao SOURCE extracted', !!entryMatch)
 if (entryMatch) {
-  const ad = (entryMatch[0].match(/url: '([^']+)'/) || [])[1]
-  check('url points at dock /state', ad === '/plugins/dsh-doubao-dock/state', ad)
+  const url = (entryMatch[0].match(/url: '([^']+)'/) || [])[1]
+  const authUrl = (entryMatch[0].match(/authUrl: '([^']+)'/) || [])[1]
+  check('url points at plus /quota', url === '/plugins/dsh-connect-doubao-plus/quota', url)
+  check('authUrl points at plus /auth', authUrl === '/plugins/dsh-connect-doubao-plus/auth', authUrl)
   const adaptMatch = entryMatch[0].match(/adapt: \(json\) => \{[\s\S]*?\n        \},/)
   check('adapt extracted', !!adaptMatch)
 
   const adapt = (0, eval)(`(function(){ const asNumber = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null); const THREE_DAYS_MS = 3 * 24 * 3600 * 1000; return ${adaptMatch[0].replace('adapt: ', '').replace(/,\s*$/, '')}; })()`)
-  const asNumber = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-  const THREE_DAYS_MS = 3 * 24 * 3600 * 1000
   const now = Date.now()
 
-  // a) happy path: active account, summary fields present
+  // a) real shape from the live route: free account, incentive grant only
   const r1 = adapt({
-    activeAccountId: 'acct-1',
-    quota: {
-      'acct-1': {
-        planName: '免费体验',
-        available: 7851,
-        expiringSoon: 1200,
-        windows: [
-          { name: '活动赠送额度', remaining: 6651, used: 1650, total: 8301, resetAt: new Date(now + 2 * 24 * 3600 * 1000).toISOString() },
-          { name: '周期额度', remaining: 1200, used: 0, total: 1200, resetAt: new Date(now + 10 * 24 * 3600 * 1000).toISOString() },
-        ],
-        updatedAt: new Date(now).toISOString(),
-      },
+    ok: true, plan: '免费体验', exhausted: false, available: 6600, fetchedAt: now, error: null,
+    windows: {
+      monthly: null,
+      incentive: [{
+        usedPercent: 0, remainingPercent: 100, resetsAt: now + 20 * 3600 * 1000, resetsInMs: 20 * 3600 * 1000,
+        label: '活动赠送额度', startsOnUse: true, usedAmount: 0, totalAmount: 6600,
+      }],
     },
   })
-  check('value is available', r1.value === 7851, String(r1.value))
-  check('expiring from expiringSoon', r1.expiring === 1200, String(r1.expiring))
-  check('expiryAtMs from soonest window', typeof r1.expiryAtMs === 'number' && r1.expiryAtMs > now, String(r1.expiryAtMs))
-  check('detail carries plan + used/total', /免费体验 1650\/8301/.test(r1.detail), r1.detail)
+  check('value is available', r1.value === 6600, String(r1.value))
+  check('detail carries plan + used/total from the incentive window', r1.detail === '免费体验 0/6600', r1.detail)
+  check('expiring sums a window resetting within 3 days', r1.expiring === 6600, String(r1.expiring))
+  check('expiryAtMs is the soonest reset', r1.expiryAtMs === now + 20 * 3600 * 1000, String(r1.expiryAtMs))
   check('state ok', r1.state === 'ok')
 
-  // b) fallback: no available, no expiringSoon → sum windows
+  // b) monthly + incentive: monthly is primary, only soon windows count as expiring
+  const monthlyReset = now + 2 * 24 * 3600 * 1000
   const r2 = adapt({
-    quota: { acct: { planName: 'P', windows: [
-      { name: 'a', remaining: 100, used: 20, total: 120, resetAt: new Date(now + 1000).toISOString() },
-      { name: 'b', remaining: 50, used: 0, total: 50, resetAt: new Date(now + 50 * 60 * 1000).toISOString() },
-    ] } },
+    ok: true, plan: 'Pro', exhausted: false, available: 2200, error: null,
+    windows: {
+      monthly: { usedPercent: 20, remainingPercent: 80, resetsAt: monthlyReset, resetsInMs: 2 * 24 * 3600 * 1000, label: '周期额度', usedAmount: 300, totalAmount: 1500 },
+      incentive: [{ usedPercent: 0, remainingPercent: 100, resetsAt: now + 10 * 24 * 3600 * 1000, resetsInMs: 10 * 24 * 3600 * 1000, label: '赠送', usedAmount: 0, totalAmount: 1000 }],
+    },
   })
-  check('value falls back to window sum', r2.value === 150, String(r2.value))
-  check('expiring sums soon windows', r2.expiring === 150, String(r2.expiring))
-  check('nearest expiry picked (soonest window)', r2.expiryAtMs === now + 1000, String(r2.expiryAtMs))
+  check('value is available (all windows)', r2.value === 2200, String(r2.value))
+  check('detail prefers the monthly window', r2.detail === 'Pro 300/1500', r2.detail)
+  check('expiring counts only windows resetting within 3 days', r2.expiring === 1200, String(r2.expiring))
+  check('nearest expiry is the monthly reset', r2.expiryAtMs === monthlyReset, String(r2.expiryAtMs))
 
-  // c) no activeAccountId → first quota entry
-  const r3 = adapt({ quota: { only: { planName: 'X', available: 42, windows: [] } } })
-  check('falls back to first account', r3.value === 42, String(r3.value))
-
-  // d) no quota at all but accounts present → notConnected (not signedOut)
-  const r4 = adapt({ activeAccountId: 'x', quota: {}, accounts: [{ id: 'x' }] })
-  check('logged-in but no quota → notConnected off', r4.state === 'off' && r4.value === null, JSON.stringify(r4))
-
-  // e) no accounts at all → signedOut
-  const r4b = adapt({ activeAccountId: 'x', quotas: {} })
-  check('no accounts → signedOut warn', r4b.state === 'warn' && r4b.value === null, JSON.stringify(r4b))
-
-  // f) quotas (plural) shape works — the actual dock /state field name
-  const r6 = adapt({
-    activeAccountId: 'a1',
-    quotas: { a1: { planName: '免费体验', available: 8451, expiringSoon: 8451, windows: [
-      { name: '活动赠送额度', remaining: 8451, used: 0, total: 8451, resetAt: new Date(now + 2 * 24 * 3600 * 1000).toISOString() },
-    ] } },
-    accounts: [{ id: 'a1' }],
+  // c) no window resets within 3 days → expiring 0, no expiry timestamp
+  const r3 = adapt({
+    ok: true, plan: 'P', exhausted: false, available: 500,
+    windows: { monthly: null, incentive: [{ resetsAt: now + 20 * 24 * 3600 * 1000, usedAmount: 0, totalAmount: 500 }] },
   })
-  check('plural quotas shape resolves', r6.value === 8451, String(r6.value))
-  check('plural quotas expiring', r6.expiring === 8451, String(r6.expiring))
+  check('far-future reset → expiring 0', r3.expiring === 0, String(r3.expiring))
+  check('far-future reset → no expiryAtMs', r3.expiryAtMs === undefined, String(r3.expiryAtMs))
 
-  // g) stale/old expiry windows do not leak into expiry
-  const r5 = adapt({
-    quota: { a: { planName: 'S', available: 10, expiringSoon: 0, windows: [
-      { name: 'old', remaining: 10, used: 0, total: 10, resetAt: new Date(now - 1000).toISOString() },
-    ] } },
+  // d) stale reset timestamps are ignored
+  const r4 = adapt({
+    ok: true, plan: 'S', exhausted: false, available: 10,
+    windows: { monthly: { resetsAt: now - 1000, usedAmount: 0, totalAmount: 10 }, incentive: [] },
   })
-  check('stale window excluded from expiry', r5.expiryAtMs === undefined, String(r5.expiryAtMs))
+  check('stale window excluded from expiry', r4.expiring === 0 && r4.expiryAtMs === undefined, JSON.stringify({ expiring: r4.expiring, at: r4.expiryAtMs }))
+
+  // e) percentage-only windows → available null → notConnected off
+  const r5 = adapt({ ok: true, plan: 'F', exhausted: false, available: null, windows: { monthly: { remainingPercent: 50, usedPercent: 50, resetsAt: now + 3600 * 1000 } } })
+  check('percent-only payload → notConnected off', r5.state === 'off' && r5.detailKey === 'notConnected' && r5.value === null, JSON.stringify(r5))
+
+  // f) ok:false carries the plugin's error message
+  const r6 = adapt({ ok: false, error: '豆包额度接口 8 秒未响应' })
+  check('ok:false → warn with error detail', r6.state === 'warn' && r6.value === null && r6.detail === '豆包额度接口 8 秒未响应', JSON.stringify(r6))
+  const r7 = adapt({ ok: false, error: null })
+  check('ok:false without error → notConnected off', r7.state === 'off' && r7.detailKey === 'notConnected', JSON.stringify(r7))
+
+  // g) exhausted → warn dot, value still shown
+  const r8 = adapt({ ok: true, plan: 'P', exhausted: true, available: 0, windows: { monthly: null, incentive: [] } })
+  check('exhausted maps to warn state with value 0', r8.state === 'warn' && r8.value === 0, JSON.stringify(r8))
+
+  // h) no windows at all → no expiry data (undefined), value still available
+  const r9 = adapt({ ok: true, plan: '', exhausted: false, available: 42 })
+  check('no windows → expiring undefined, empty detail', r9.expiring === undefined && r9.detail === '' && r9.value === 42, JSON.stringify(r9))
+
+  // i) ISO string resetsAt tolerated alongside epoch-ms numbers
+  const isoReset = new Date(now + 30 * 3600 * 1000).toISOString()
+  const r10 = adapt({ ok: true, exhausted: false, available: 100, windows: { monthly: null, incentive: [{ resetsAt: isoReset, usedAmount: 0, totalAmount: 100 }] } })
+  check('ISO resetsAt accepted', r10.expiring === 100 && r10.expiryAtMs === Date.parse(isoReset), JSON.stringify({ e: r10.expiring, at: r10.expiryAtMs }))
 }
 
-// ---- 3. tabbit region matching (was matching only bare 'cn'/'global') ----
+// ---- 2. tabbit region matching (was matching only bare 'cn'/'global') ----
 const tabbitEntry = src.match(/id: 'tabbit' \+ \(region === 'cn'[\s\S]*?\n        \},/)
 check('tabbit SOURCE extracted', !!tabbitEntry)
 if (tabbitEntry) {
@@ -116,8 +122,10 @@ if (tabbitEntry) {
   check('bare region cn still matches', tr3.state === 'ok' && tr3.value === 50, JSON.stringify(tr3))
 }
 
-// ---- 4. wiring checks ----
-check('old endpoint gone', !src.includes('/plugins/dsh-connect-doubao'))
+// ---- 3. wiring checks ----
+check('old dock endpoint gone', !src.includes('dsh-doubao-dock'))
+check('auth fallback only runs when the quota row has no value', /source\.authUrl && adapted\.value === null/.test(src))
+check('auth fallback maps signedIn:false to signedOut warn', /auth\.signedIn === false\) adapted = \{ value: null, detailKey: 'signedOut', state: 'warn' \}/.test(src))
 check('label srcDoubao still wired', src.includes("labelKey: 'srcDoubao'"))
 check('settings entry registered', src.includes("id: 'credit-hud-settings', order: 3"))
 const creditsOrder = Number(((src.match(/id: 'credit-hud', order: (\d+)/) || [])[1] ?? NaN))

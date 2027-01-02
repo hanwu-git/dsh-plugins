@@ -11,9 +11,10 @@
  *   /plugins/dsh-connect-qoder/usage?region=cn|global
  *   /plugins/dsh-loomy-connect/status
  *   /plugins/dsh-connect-tabbit/usage (regions[].credits[])
+ *   /plugins/dsh-connect-doubao-plus/quota (+ /auth for the signed-out state)
  *   /plugins/credit-hud/longcat (this bundle's own Host route)
- * Platforms without such a route (豆包工作) render a static "not connected"
- * row so the layout stays stable once one is added.
+ * A channel with no readable route renders a static "not connected" row so
+ * the layout stays stable while a connector is being installed.
  *
  * LongCat is a hand-declared `dsh-llm-pi-ai` provider and its public API has
  * no balance/usage endpoint, so its row reports connection state only
@@ -28,8 +29,8 @@
  *   workbuddy credits.expiringSoon (+ credits.nearestExpiryMs)
  *   qoder     pool.rows[].expiringSoon summed (+ nearestExpiryMs min)
  *   loomy     nothing reported → 0
- *   doubao    windows.incentive[] remaining where its expiry (resetsAt /
- *             resetsInMs) falls within 3 days; no usable time → 0
+ *   doubao    monthly + incentive[] windows whose resetsAt falls within 3
+ *             days, summing totalAmount - usedAmount; no usable time → 0
  * A plugin that does not report expiry data renders as 0 (with a tooltip
  * saying so), and a real zero is indistinguishable by design.
  *
@@ -294,71 +295,65 @@ window.__ModuleLoader__.load({
         },
       })),
       {
-        // dsh-doubao-dock replaced dsh-connect-doubao; its /state carries a
-        // per-account QuotaSummary: { planName, available, expiringSoon,
-        // windows[] { name, remaining, used, total, unit, resetAt } }.
+        // dsh-connect-doubao-plus is the connector behind the model center's
+        // 「豆包工作」 channel. Its read-only /quota view is
+        //   { ok, plan, exhausted, available, fetchedAt, error,
+        //     windows: { monthly, incentive[] } }
+        // where a window is { usedPercent, remainingPercent, resetsAt,
+        // resetsInMs, label, startsOnUse, usedAmount?, totalAmount? }.
+        // `available` is remainingTotal(): the sum of totalAmount-usedAmount
+        // across every window that reports amounts (null when none does).
+        // /auth is consulted only when the quota row has no usable value, so
+        // a signed-out account still reads 未登录 instead of 未接入.
         id: 'doubao',
         channel: 'doubao',
         labelKey: 'srcDoubao',
-        url: '/plugins/dsh-doubao-dock/state',
+        url: '/plugins/dsh-connect-doubao-plus/quota',
+        authUrl: '/plugins/dsh-connect-doubao-plus/auth',
         unit: '',
         adapt: (json) => {
-          // /state carries `quotas` (plural, keyed by account id); `accounts`
-          // is the sign-in evidence, not the quota presence.
-          const quotaMap = json?.quotas ?? json?.quota
-          const accounts = Array.isArray(json?.accounts) ? json.accounts : []
-          const activeId = json?.activeAccountId
-          let entry = activeId && quotaMap ? quotaMap[activeId] : undefined
-          if (entry === undefined || entry === null) {
-            const first = quotaMap && typeof quotaMap === 'object' ? Object.values(quotaMap)[0] : undefined
-            entry = first
+          if (!json || json.ok !== true) {
+            // Quota fetch failed (upstream error, timeout, not signed in yet).
+            // loadOne() refines this with the connector's /auth verdict.
+            const reason = json && typeof json.error === 'string' ? json.error : ''
+            return reason !== ''
+              ? { value: null, detail: reason, state: 'warn' }
+              : { value: null, detailKey: 'notConnected', state: 'off' }
           }
-          if (entry === undefined || entry === null) {
-            return {
-              value: null,
-              detailKey: accounts.length > 0 ? 'notConnected' : 'signedOut',
-              state: accounts.length > 0 ? 'off' : 'warn',
-            }
-          }
-          const windows = Array.isArray(entry.windows) ? entry.windows : []
-          const nowMs = Date.now()
-          let value = asNumber(entry.available)
-          if (value === null) {
-            let sum = 0
-            for (const w of windows) sum += Math.max(0, asNumber(w?.remaining) ?? 0)
-            value = windows.length > 0 ? sum : null
-          }
+          const view = json.windows && typeof json.windows === 'object' ? json.windows : {}
+          const windows = []
+          if (view.monthly) windows.push(view.monthly)
+          if (Array.isArray(view.incentive)) for (const w of view.incentive) if (w) windows.push(w)
+          const value = asNumber(json.available)
+          // A response whose windows carry only percentages has no credit
+          // amount to show; never manufacture a number out of remainingPercent.
           if (value === null) return { value: null, detailKey: 'notConnected', state: 'off' }
-          // "Lapses within 3 days" uses the same column as trae/workbuddy:
-          // prefer the summary's expiringSoon, else sum windows resetting soon.
-          let expiring = asNumber(entry.expiringSoon)
+          // "Lapses within 3 days": every window (monthly + incentive grants)
+          // resetting inside the window contributes totalAmount-usedAmount.
+          const nowMs = Date.now()
+          let expiring = 0
           let nearest
-          if (expiring === null) {
-            let sum = 0
-            for (const w of windows) {
-              const at = typeof w?.resetAt === 'string' ? Date.parse(w.resetAt) : null
-              if (at === null || !Number.isFinite(at) || at <= nowMs || at - nowMs > THREE_DAYS_MS) continue
-              sum += Math.max(0, asNumber(w?.remaining) ?? 0)
-              if (nearest === undefined || at < nearest) nearest = at
-            }
-            expiring = windows.length > 0 ? sum : undefined
-          } else {
-            for (const w of windows) {
-              const at = typeof w?.resetAt === 'string' ? Date.parse(w.resetAt) : null
-              if (at === null || !Number.isFinite(at) || at <= nowMs || at - nowMs > THREE_DAYS_MS) continue
-              if (nearest === undefined || at < nearest) nearest = at
-            }
+          for (const w of windows) {
+            const raw = w.resetsAt
+            const at = typeof raw === 'number' ? raw : typeof raw === 'string' ? Date.parse(raw) : NaN
+            if (!Number.isFinite(at) || at <= nowMs || at - nowMs > THREE_DAYS_MS) continue
+            if (nearest === undefined || at < nearest) nearest = at
+            const used = asNumber(w.usedAmount)
+            const total = asNumber(w.totalAmount)
+            if (used !== null && total !== null) expiring += Math.max(0, total - used)
           }
-          const first = windows[0]
-          const used = asNumber(first?.used)
-          const total = asNumber(first?.total)
-          const plan = typeof entry.planName === 'string' && entry.planName !== '' ? entry.planName : ''
+          // The main allowance is the monthly window when the account has one
+          // (the activity grant is the only window for a free account).
+          const primary = view.monthly || windows[0]
+          const used = asNumber(primary && primary.usedAmount)
+          const total = asNumber(primary && primary.totalAmount)
+          const plan = typeof json.plan === 'string' ? json.plan : ''
           const detail = `${plan} ${used !== null && total !== null ? `${used}/${total}` : ''}`.trim()
           return {
             value,
             detail,
-            state: 'ok',
-            ...(expiring === null || expiring === undefined ? {} : { expiring }),
+            state: json.exhausted === true ? 'warn' : 'ok',
+            ...(windows.length > 0 ? { expiring } : {}),
             ...(nearest === undefined ? {} : { expiryAtMs: nearest }),
           }
         },
@@ -422,7 +417,19 @@ window.__ModuleLoader__.load({
           }
         }
         const json = await res.json()
-        const adapted = source.adapt(json, t)
+        let adapted = source.adapt(json, t)
+        // A connector may expose sign-in state on its own route; only consult
+        // it when the quota row has no usable value, so the normal path stays
+        // one request per source.
+        if (source.authUrl && adapted.value === null) {
+          try {
+            const ares = await fetch(source.authUrl, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+            if (ares.ok) {
+              const auth = await ares.json()
+              if (auth && auth.signedIn === false) adapted = { value: null, detailKey: 'signedOut', state: 'warn' }
+            }
+          } catch { /* keep the quota verdict */ }
+        }
         const detail = typeof adapted.detail === 'string'
           ? adapted.detail
           : adapted.detail === undefined
