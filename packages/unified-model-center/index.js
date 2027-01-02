@@ -85,14 +85,15 @@ async function fetchText(url, ms = 8000) {
   return res.text()
 }
 
-/* ---------------- doubao-work model rates (from the local client cache) ----------------
+/* ---------------- doubao-work model rates (local client cache fallback) ----------------
  *
- * dsh-doubao-dock strips billing multipliers from its model catalog
- * (validateModels keeps a whitelist without a rate field), but the DoubaoWork
- * desktop client persists the full menu — multiplier tags included — in its own
- * Preferences file, rewritten every time the menu refreshes. We read that file
- * read-only; a client that is not installed or a changed structure simply
- * yields the bundled snapshot, and nothing here can throw.
+ * dsh-connect-doubao-plus already exposes the menu rate on its /catalog rows;
+ * this route stays as the fallback for rows whose catalog entry has no rate.
+ * The DoubaoWork desktop client persists the full menu — multiplier tags
+ * included — in its own Preferences file, rewritten every time the menu
+ * refreshes. We read that file read-only; a client that is not installed or a
+ * changed structure simply yields the bundled snapshot, and nothing here can
+ * throw.
  *
  * Shape, verbatim:
  *   Preferences JSON → saman.local_storage_for_web['frontend-request-cache']

@@ -93,6 +93,7 @@ window.__ModuleLoader__.load({
         healthReasonSignedOut: '未登录', healthReasonRateLimited: '上游限流',
         healthReasonProbeFailed: '检测响应异常', healthChannelOnly: '仅渠道级预警',
         rateFromCache: '倍率来自豆包工作客户端本地缓存', rateFromSnapshot: '倍率为内置快照（{date}），仅供参考',
+        rateFromCatalog: '倍率来自 dsh-connect-doubao-plus 模型目录',
       },
       en: {
         nav: 'Model Center',
@@ -121,6 +122,7 @@ window.__ModuleLoader__.load({
         healthReasonSignedOut: 'Not signed in', healthReasonRateLimited: 'Upstream rate limit',
         healthReasonProbeFailed: 'Probe response invalid', healthChannelOnly: 'Channel-level only',
         rateFromCache: 'Rate from the Doubao Work client cache on this machine', rateFromSnapshot: 'Rate from a bundled snapshot ({date}), for reference only',
+        rateFromCatalog: 'Rate from the dsh-connect-doubao-plus model catalog',
       },
     }
     function tr(t, key, vars) {
@@ -139,6 +141,43 @@ window.__ModuleLoader__.load({
       effort: m.supportsThinking ? (m.thinkingEfforts || []) : null,
       badge: null,
     }))
+    /* ---------------- dsh-connect-doubao-plus (豆包工作) ----------------
+     * The plus connector registers the `doubao` provider and exposes its own
+     * routes:
+     *   GET  /catalog → { ok, models: [{ id, name, badge, rate, reasoningLevels }] }
+     *   POST /catalog → force-refresh discovery (needs x-dsh-doubao-write)
+     *   GET  /__save  → stored settings incl. enabledModelIds
+     *   GET  /auth    → { signedIn, ... }
+     *   GET  /quota   → { ok, exhausted, error, ... }
+     * /catalog lists every known model, but only the ids ticked in the plus
+     * settings are registered with ctx.llm — keep the model center to those so
+     * every row can actually be selected.
+     */
+    const DOUBAO_PLUS = '/plugins/dsh-connect-doubao-plus'
+    const DOUBAO_CATALOG_PATH = DOUBAO_PLUS + '/catalog'
+    const DOUBAO_SAVE_PATH = DOUBAO_PLUS + '/__save'
+    const DOUBAO_AUTH_PATH = DOUBAO_PLUS + '/auth'
+    const DOUBAO_QUOTA_PATH = DOUBAO_PLUS + '/quota'
+    const DOUBAO_WRITE_HEADERS = { 'x-dsh-doubao-write': '1' }
+    // Every chat model in dsh-connect-doubao-plus declares this context window.
+    const DOUBAO_CONTEXT_WINDOW = 256000
+    const parseDoubaoPlusModels = (j, enabledIds) => (j.models || [])
+      .filter(m => !enabledIds || enabledIds.has(m.id))
+      .map(m => {
+        const levels = (m.reasoningLevels || []).map(l => l.id).filter(Boolean)
+        const rate = m.rate && typeof m.rate.text === 'string' && m.rate.text !== '' ? m.rate : null
+        return {
+          id: m.id, name: m.name,
+          modelItemKey: m.id,
+          rate: rate ? rate.text : null,
+          rateSource: rate ? 'catalog' : null,
+          promo: !!rate && rate.kind === 'promo',
+          ctx: DOUBAO_CONTEXT_WINDOW,
+          image: m.id === 'image-gen',
+          effort: levels.length ? levels : null,
+          badge: m.badge || null,
+        }
+      })
     const PROVIDERS = [
       {
         id: 'loomy', label: 'Loomy', providerId: 'loomy', providerIds: ['loomy'],
@@ -227,21 +266,12 @@ window.__ModuleLoader__.load({
       })),
       {
         id: 'doubao', label: '豆包工作', providerId: 'doubao', providerIds: ['doubao'],
-        // dsh-doubao-dock replaced dsh-connect-doubao; its /state returns the
-        // model catalog, per-account quota and health in one payload.
-        path: '/plugins/dsh-doubao-dock/state',
-        refreshPath: '/plugins/dsh-doubao-dock/state', refreshMethod: 'GET',
-        parse: j => (j.models || []).filter(m => m.enabled !== false).map(m => {
-          const levels = (m.reasoningLevels || []).map(l => l.id)
-          return {
-            id: m.id, name: m.name,
-            modelItemKey: m.modelItemKey || null,
-            rate: null, // merged from the local client cache by ensureDoubaoRates
-            ctx: m.contextWindow || null, image: !!m.images,
-            effort: levels.length ? levels : null,
-            badge: m.subscriptionRequired ? '订阅专享' : (m.badge || null), promo: false,
-          }
-        }),
+        // dsh-connect-doubao-plus registers the same `doubao` provider; its
+        // /catalog carries the model list (badge / rate / reasoning levels).
+        path: DOUBAO_CATALOG_PATH,
+        refreshPath: DOUBAO_CATALOG_PATH, refreshMethod: 'POST',
+        refreshHeaders: DOUBAO_WRITE_HEADERS,
+        parse: parseDoubaoPlusModels,
       },
       // Custom OpenAI-compatible provider declared in cordis.patch.yml.
       // No plugin HTTP endpoint exists, so its catalog is static.
@@ -298,7 +328,11 @@ window.__ModuleLoader__.load({
     // Opt-in test hook: absent in normal runs, lets scripts/verify-provider-resolution.mjs
     // exercise the exact provider-scoped resolution used by the popup.
     if (typeof window !== 'undefined' && window.__UMC_TEST_HOOK__) {
-      window.__UMC_TEST_HOOK__({ PROVIDERS, providerIdsOf, matchesProvider, resolveSelection })
+      window.__UMC_TEST_HOOK__({
+        PROVIDERS, providerIdsOf, matchesProvider, resolveSelection,
+        loadOne, ensureDoubaoRates, doubaoPlusHealth, parseDoubaoPlusModels,
+        filterRegisteredModels, topFrequent,
+      })
     }
 
     const TTL = 60000
@@ -356,8 +390,9 @@ window.__ModuleLoader__.load({
      *   1) cheap预警: read each connector's existing read-only routes, cached
      *      5 min, refreshed automatically when the model center opens.
      *   2) precise probe: only when the user clicks a channel's 检测 button;
-     *      loomy reuses its status POST test-chat, doubao-work has no HTTP
-     *      probe endpoint so it just re-reads /state (channel-level only).
+     *      loomy reuses its status POST test-chat, doubao-work has no per-model
+     *      probe endpoint so it just re-reads the channel verdict (channel-level
+     *      only).
      * A credential never reaches the browser; all calls are same-origin.
      */
     const HEALTH_TTL_MS = 5 * 60 * 1000
@@ -376,25 +411,31 @@ window.__ModuleLoader__.load({
       return res.json()
     }
 
+    /** Map dsh-connect-doubao-plus payloads to a channel health verdict. */
+    function doubaoPlusHealth(auth, quota, catalog) {
+      if (auth && auth.signedIn === false) return { level: 'warn', reason: 'signedOut' }
+      if (quota) {
+        if (quota.exhausted === true) return { level: 'warn', reason: 'quotaExhausted' }
+        if (LIMIT_WORDS.test(String(quota.error || ''))) return { level: 'bad', reason: 'rateLimited' }
+      }
+      if (!catalog || !Array.isArray(catalog.models) || catalog.models.length === 0) {
+        return { level: 'warn', reason: 'signedOut' }
+      }
+      return { level: 'ok' }
+    }
+
     /** Cheap channel-level预警 for the two in-scope providers. */
     async function loadHealthChannel(providerId) {
       try {
         if (providerId === 'doubao') {
-          // dsh-doubao-dock /state carries a per-account health verdict that
-          // includes rate_limited — far more accurate than failure counts.
-          const state = await jsonGet('/plugins/dsh-doubao-dock/state')
-          const active = state && (state.activeAccountId
-            || (Array.isArray(state.accounts) && state.accounts[0] && state.accounts[0].id))
-          const health = state && active && state.health ? state.health[active] : undefined
-          const hState = health && typeof health.state === 'string' ? health.state : 'available'
-          if (hState === 'rate_limited') return { level: 'bad', reason: 'rateLimited' }
-          if (hState === 'credentials' || hState === 'network' || hState === 'error') {
-            return { level: 'warn', reason: 'recentFail' }
-          }
-          if (!Array.isArray(state.models) || state.models.length === 0) {
-            return { level: 'warn', reason: 'signedOut' }
-          }
-          return { level: 'ok' }
+          // dsh-connect-doubao-plus: session from /auth, quota exhaustion from
+          // /quota, model availability from /catalog — all read-only GETs.
+          const [auth, quota, catalog] = await Promise.all([
+            jsonGet(DOUBAO_AUTH_PATH).catch(() => null),
+            jsonGet(DOUBAO_QUOTA_PATH).catch(() => null),
+            jsonGet(DOUBAO_CATALOG_PATH).catch(() => null),
+          ])
+          return doubaoPlusHealth(auth, quota, catalog)
         }
         if (providerId === 'loomy') {
           const j = await jsonGet('/plugins/dsh-loomy-connect/status')
@@ -441,7 +482,7 @@ window.__ModuleLoader__.load({
             probe[key] = { level: 'warn', reason: 'probeFailed', at: Date.now() }
           }
         } else {
-          // doubao has no HTTP probe endpoint: re-read channel-level signals.
+          // dsh-connect-doubao-plus has no single-model probe: re-read channel signals.
           const ch = await loadHealthChannel('doubao')
           probe[key] = { ...ch, at: Date.now(), channelOnly: true }
           break // one channel refresh serves all doubao models
@@ -469,10 +510,11 @@ window.__ModuleLoader__.load({
       return '约 ' + Math.max(1, hours) + ' 小时后'
     }
 
-    /* ---------------- doubao-work model rates (local client cache) ----------------
-     * dsh-doubao-dock strips billing multipliers from /state, so the Host reads
-     * the DoubaoWork desktop client's own Preferences cache and serves them via
-     * /plugins/unified-model-center/doubao-rates. Failure here is silent: rows
+    /* ---------------- doubao-work model rates (catalog first, cache fallback) ----------------
+     * dsh-connect-doubao-plus already puts the menu's rate on each /catalog
+     * row. Rows without one fall back to the Host's read-only route
+     * /plugins/unified-model-center/doubao-rates, which parses the DoubaoWork
+     * desktop client's own Preferences cache. Failure here is silent: rows
      * simply show no rate pill. */
     const RATES_TTL_MS = 10 * 60 * 1000
     const DOUBAO_RATES_PATH = '/plugins/unified-model-center/doubao-rates'
@@ -499,13 +541,14 @@ window.__ModuleLoader__.load({
       })()
       return doubaoRates.inflight
     }
-    /** Merge cached rates into one doubao model row (exact modelItemKey join). */
+    /** Prefer the catalog's own rate; else merge the cached one by model id. */
     function applyDoubaoRate(model) {
+      if (model.rate) return model
       const key = model.modelItemKey
       if (typeof key !== 'string' || key === '') return model
       const hit = doubaoRates.map.get(key)
       if (!hit) return model
-      return { ...model, rate: hit.text, promo: hit.kind === 'promo' }
+      return { ...model, rate: hit.text, rateSource: 'cache', promo: hit.kind === 'promo' }
     }
 
     /* ---------------- data store (module level, one fetch per window) ---------------- */
@@ -524,24 +567,44 @@ window.__ModuleLoader__.load({
       }
       const url = useRefresh && p.refreshPath ? p.refreshPath : p.path
       const method = (useRefresh && p.refreshMethod ? p.refreshMethod : p.method) || 'GET'
+      const isDoubao = p.id === 'doubao'
       try {
         const opts = {
           method,
-          headers: { accept: 'application/json', ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) },
+          headers: {
+            accept: 'application/json',
+            ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
+            ...(useRefresh && p.refreshHeaders ? p.refreshHeaders : {}),
+          },
           credentials: 'same-origin', cache: 'no-store',
         }
         if (method === 'POST') opts.body = '{}'
         const res = await fetch(url, opts)
         if (!res.ok) throw new Error('HTTP ' + res.status)
         const json = await res.json()
+        // dsh-connect-doubao-plus: /catalog lists every known model, but only
+        // ids ticked in its settings are registered with ctx.llm. Its catalog
+        // can also answer from a static fallback while signed out, so the
+        // session verdict comes from /auth rather than the catalog alone.
+        let enabledIds = null
+        let authSignedOut = false
+        if (isDoubao) {
+          const [saved, auth] = await Promise.all([
+            jsonGet(DOUBAO_SAVE_PATH).catch(() => null),
+            jsonGet(DOUBAO_AUTH_PATH).catch(() => null),
+          ])
+          const ids = saved && saved.value && saved.value.enabledModelIds
+          if (Array.isArray(ids)) enabledIds = new Set(ids.filter(id => typeof id === 'string'))
+          if (auth && auth.signedIn === false) authSignedOut = true
+        }
         // A bare {models:[]} without a signed-in marker must not be read as
         // logged in. Trae's refresh and Doubao's catalog report models/ok.
-        const signedIn = json.status === 'signed-in' || json.signedIn === true
+        const signedIn = !authSignedOut && (json.status === 'signed-in' || json.signedIn === true
           || (json.ok === true && Array.isArray(json.models))
-          || (Array.isArray(json.models) && json.status === undefined && json.signedIn === undefined && json.ok === undefined)
-        const models = signedIn ? p.parse(json) : []
-        // doubao-work: /state carries no multiplier; join the local-cache rates.
-        const withRates = p.id === 'doubao' ? models.map(applyDoubaoRate) : models
+          || (Array.isArray(json.models) && json.status === undefined && json.signedIn === undefined && json.ok === undefined))
+        const models = signedIn ? p.parse(json, enabledIds) : []
+        // doubao-work: rows without a catalog rate fall back to the local cache.
+        const withRates = isDoubao ? models.map(applyDoubaoRate) : models
         return { ...p, models: withRates, signedIn: !!signedIn, error: signedIn ? null : '未登录' }
       } catch (e) {
         return { ...p, models: [], signedIn: false, error: String(e && e.message || e) }
@@ -775,6 +838,53 @@ window.__ModuleLoader__.load({
         models: byOrder(provider.models, m => keyOf(provider.id, m.id), p.modelOrder)
           .filter(m => !hidden.has(keyOf(provider.id, m.id))),
       }))
+    }
+
+    /**
+     * Keep only models the Host actually registered with ctx.llm.
+     *
+     * Connector HTTP catalogs can be ahead of what a connector really serves:
+     * Tabbit's /models returns the full gateway roster while its adapter only
+     * registers the ids ticked in enabledModelIds; Trae and WorkBuddy filter
+     * their registered catalog the same way, and retired rows can linger in a
+     * saved directory. Such a row can never be picked, so it must not show up
+     * in the frequently-used (常用) block or the full list either.
+     *
+     * `groups` is the Host model directory snapshot (`state.groups`). An empty
+     * or missing snapshot means "not loaded yet" — keep the HTTP rows instead
+     * of blanking every tab before the first directory load resolves.
+     */
+    function filterRegisteredModels(providers, groups) {
+      if (!Array.isArray(providers)) return []
+      if (!Array.isArray(groups) || groups.length === 0) return providers
+      const registered = new Map()
+      for (const g of groups) {
+        if (!g || typeof g.id !== 'string') continue
+        let ids = registered.get(g.id)
+        if (!ids) { ids = new Set(); registered.set(g.id, ids) }
+        for (const m of (Array.isArray(g.models) ? g.models : [])) {
+          if (m && m.id != null) ids.add(String(m.id))
+        }
+      }
+      return providers.map(p => {
+        const allowed = new Set()
+        for (const pid of providerIdsOf(p)) {
+          const ids = registered.get(pid)
+          if (ids) for (const id of ids) allowed.add(id)
+        }
+        return { ...p, models: (Array.isArray(p.models) ? p.models : []).filter(m => allowed.has(String(m.id))) }
+      })
+    }
+
+    /** Top used models of a channel, restricted to the models it currently offers. */
+    function topFrequent(provider, freqOf, limit = 3) {
+      const favs = []
+      for (const m of (provider && Array.isArray(provider.models) ? provider.models : [])) {
+        const f = freqOf(provider.id, m.id)
+        if (f > 0) favs.push([m, f])
+      }
+      favs.sort((a, b) => b[1] - a[1])
+      return favs.slice(0, limit)
     }
 
     /* ---------------- frequency (per provider, persisted) ---------------- */
@@ -1106,11 +1216,13 @@ window.__ModuleLoader__.load({
     function Row({ provider, model, current, freqMax, showFreq, showSource, onPick, t }) {
       const pills = []
       if (model.rate) {
-        // Doubao-work rates come from the local client cache; say so on hover.
+        // Doubao-work rates: the plus catalog first, then the local-cache fallback.
         const rateTip = (provider.id === 'doubao' && t)
-          ? (doubaoRates.source === 'snapshot'
-              ? tr(t, 'rateFromSnapshot', { date: '2026-12-08' })
-              : tr(t, 'rateFromCache'))
+          ? (model.rateSource === 'catalog'
+              ? tr(t, 'rateFromCatalog')
+              : (doubaoRates.source === 'snapshot'
+                  ? tr(t, 'rateFromSnapshot', { date: '2026-12-08' })
+                  : tr(t, 'rateFromCache')))
           : undefined
         pills.push(h('span', { key: 'r', className: 'umc-pill rate' + (lowRate(model.rate) ? ' lo' : ''), ...(rateTip ? { title: rateTip } : {}) }, model.rate))
       }
@@ -1546,6 +1658,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       const [pos, setPos] = useState({ left: 20, top: 120 })
       const [current, setCurrent] = useState(null)
+      const [hostGroups, setHostGroups] = useState(null)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [refreshing, setRefreshing] = useState(null)
@@ -1592,8 +1705,9 @@ window.__ModuleLoader__.load({
       useEffect(() => { void ensureData(false) }, [])
 
       // The host's per-session directory is the single source of truth for the
-      // active model. Subscribe to its store instead of polling the DOM (which
-      // cannot tell providers apart reliably and crosses sessions).
+      // active model AND for which models a channel can actually route. Its
+      // snapshot carries the catalog `groups`; subscribe to them so the picker
+      // drops rows the connector no longer registers (disabled/retired models).
       useEffect(() => {
         if (!modelDirectories || !sessionId) return undefined
         let dir
@@ -1603,9 +1717,12 @@ window.__ModuleLoader__.load({
           if (st && st.current && st.current.provider && st.current.model) {
             setCurrent({ provider: st.current.provider, model: st.current.model })
           }
+          if (st && Array.isArray(st.groups)) setHostGroups(st.groups)
         }
         sync()
         const unsub = dir.store.subscribe(sync)
+        // Populate the catalog on mount; load() is cached once ready.
+        try { void Promise.resolve(dir.load()).then(sync).catch(() => {}) } catch (e) {}
         return () => { try { unsub() } catch (e) {} }
       }, [modelDirectories, sessionId])
 
@@ -1642,8 +1759,10 @@ window.__ModuleLoader__.load({
       }, [open])
 
       // Models hidden in this plugin's own settings are excluded here, while
-      // keeping the rich HTTP metadata (rate / context / effort) intact.
-      const visibleProviders = applyPrefs(store.providers, prefs)
+      // keeping the rich HTTP metadata (rate / context / effort) intact. Then
+      // intersect with the Host's live directory: connector catalogs can list
+      // models that are disabled or retired and therefore not selectable.
+      const visibleProviders = filterRegisteredModels(applyPrefs(store.providers, prefs), hostGroups)
       const activeProvider = visibleProviders.find(p => p.id === activeTab) || visibleProviders[0]
 
       const setMsg = (kind, text) => setNotice({ kind, text })
@@ -1654,6 +1773,12 @@ window.__ModuleLoader__.load({
         setNotice(null)
         try {
           const fresh = await refreshProvider(id)
+          // The HTTP routes and the Host's ctx.llm registry refresh on separate
+          // schedules; ask the Host catalog to re-read so the registered-models
+          // filter follows the connector (e.g. Tabbit enabledModelIds changes).
+          if (modelDirectories && typeof modelDirectories.refreshCatalog === 'function') {
+            try { await modelDirectories.refreshCatalog() } catch (e) { /* keep HTTP result */ }
+          }
           const n = fresh && fresh.models ? fresh.models.length : 0
           setMsg(n > 0 ? 'ok' : 'err', n > 0 ? t('refreshed') + ' · ' + n + ' 个' : t('refreshFailed') + '无模型')
         } catch (e) {
@@ -1661,7 +1786,7 @@ window.__ModuleLoader__.load({
         } finally {
           setRefreshing(null)
         }
-      }, [refreshing, t])
+      }, [refreshing, t, modelDirectories])
 
       const doPick = useCallback(async (provider, model) => {
         if (busy || !modelDirectories || !sessionId) {
@@ -1735,18 +1860,15 @@ window.__ModuleLoader__.load({
             current: isCurrent(p, m), showSource: true, onPick: doPick, t,
           })) : h('div', { className: 'umc-empty' }, '没有匹配的模型'))
       } else if (activeProvider) {
-        const favs = []
-        for (const m of activeProvider.models) {
-          const f = getFreq(activeProvider.id, m.id)
-          if (f > 0) favs.push([m, f])
-        }
-        favs.sort((a, b) => b[1] - a[1])
+        // 常用 is derived from the channel's current (registered + visible)
+        // models, never from raw frequency keys — retired models simply drop out.
+        const favs = topFrequent(activeProvider, getFreq, 3)
         const freqMax = favs.length ? favs[0][1] : 1
         body = h('div', null,
           favs.length ? h('div', null,
             h('div', { className: 'umc-group' },
               h('span', { className: 'umc-star' }, '★'), ' ' + activeProvider.label + ' 常用 · 按使用频率'),
-            favs.slice(0, 3).map(([m]) => h(Row, {
+            favs.map(([m]) => h(Row, {
               key: 'f:' + m.id, provider: activeProvider, model: m,
               current: isCurrent(activeProvider, m), showFreq: true, freqMax, onPick: doPick, t,
             }))

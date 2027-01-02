@@ -1,5 +1,19 @@
 # 统一模型中心 更新日志
 
+## 1.6.9 (2026-12-31)
+- 修复「常用 · 按使用频率」仍显示已不支持模型的问题：模型中心现在把各渠道 HTTP 模型目录与 Host 模型目录（`modelDirectories` 快照的 `groups`，即连接器真正注册到 `ctx.llm` 的模型）取交集，未注册/未启用/已下线的模型不再出现在常用区和全部列表。
+- 典型场景：Tabbit 国内 `/models` 返回网关全量名单而适配器只注册 `enabledModelIds` 勾选的模型（本机 Qwen4-Max、Kimi-K3.2-Flash、Kimi-K3.1-Pro、MiniMax-M4 等随之隐藏）；WorkBuddy/Trae 同样按注册目录过滤，旧目录残留行不再显示。
+- `常用` 改由纯函数 `topFrequent(provider, freqOf, limit)` 计算，只在当前可见且已注册的模型里按使用频次取前 3；历史频次记录保留但不再渲染失效模型。
+- 弹窗挂载时加载 Host 模型目录并订阅 `groups` 变化；点击渠道 ↻ 刷新后顺带调用 `modelDirectories.refreshCatalog()` 让注册目录与连接器同步。
+- 新增 `scripts/verify-supported-models.mjs` 回归测试（过滤规则、频次排序、刷新接线）。
+
+## 1.6.8 (2026-12-31)
+- 「豆包工作」渠道改为对接 `dsh-connect-doubao-plus`（providerId 仍为 `doubao`）：模型目录读 `/plugins/dsh-connect-doubao-plus/catalog`，模型行映射目录自带的 badge、倍率（`rate.text` + `promo`）与各模型自己的 `reasoningLevels`；生图标记只给 `image-gen` 别名；上下文按插件声明显示 256K。
+- `/catalog` 返回全部已知模型，而真正注册到 `ctx.llm` 的只有 plus 插件设置里勾选的 `enabledModelIds`；模型中心读取 `/__save` 后按启用清单过滤，避免列出选不中的模型。未保存过清单时展示全部，清单为空则一个都不显示；登录态改读 `/auth` 的 `signedIn`，避免静态目录回退被误判为已登录。
+- 刷新按钮改为 `POST /catalog` 并带 `x-dsh-doubao-write: 1`，触发 plus 插件重新发现上游模型。
+- 健康检测改读 `/auth`、`/quota`（`exhausted` 与限流类错误）、`/catalog`；倍率优先用 `catalog` 自带值，缺失时才回退 Host 的 `doubao-rates` 本地缓存路由，并在悬浮提示中标注来源。
+- 新增 `scripts/verify-doubao-plus-flow.mjs`，更新 `verify-doubao-integration.mjs`、`verify-health.mjs` 断言覆盖新路由契约。
+
 ## 1.6.7 (2026-12-27)
 - 修复「在 Trae 下选模型却跳到 Loomy 渠道」的跨渠道串扰：模型 id 只在单个 provider 内唯一，Trae 与 Loomy 存在 `deepseek-v4.1-flash-1214`、`qwen3.8-flash` 等同名模型（Trae 与 WorkBuddy 还有 11 个重合 id）。当模型中心 HTTP 目录领先于 Host `ctx.llm` 目录、或目标渠道目录暂时不可用时，原 `doPick` 会退化为「遍历所有 provider 找第一个同名模型」，从而静默切到同名但不同渠道（甚至已被隐藏的 Loomy 模型）上。
 - 为每个渠道声明精确的 DSH provider id 集合（`providerIds`），移除全局按 id 兜底：选择只在被点击渠道自己的 provider 分组内解析；未命中则提示刷新该渠道并重试，**绝不调用 `dir.select` 切到其他渠道**。同时把 `matchesProvider` 的宽松前缀匹配改为精确匹配，避免 Qoder/Trae/Tabbit 的分区域渠道互相误标「当前选中」（WorkBuddy 因模型中心只有一个合并标签，仍同时接受 `workbuddy` 与 `workbuddy-global`）。
