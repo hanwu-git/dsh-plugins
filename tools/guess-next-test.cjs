@@ -93,6 +93,16 @@ async function main() {
     eq(parseOptionsInput(42), null)
   })
 
+  test('parseOptionsInput accepts bare array, nested JSON strings and arguments wrapper', () => {
+    eq(parseOptionsInput([A, B]), [A, B])
+    eq(parseOptionsInput(JSON.stringify([A, B])), [A, B])
+    eq(parseOptionsInput(JSON.stringify(JSON.stringify({ options: [A, B] }))), [A, B])
+    eq(parseOptionsInput({ options: JSON.stringify([A, B]) }), [A, B])
+    eq(parseOptionsInput({ arguments: { options: [A, B] } }), [A, B])
+    eq(parseOptionsInput({ arguments: JSON.stringify([A, B]) }), [A, B])
+    eq(validateProposalArgs([A, B]), [A, B])
+  })
+
   test('validateProposalArgs returns normalized options', () => {
     eq(validateProposalArgs({ options: [A, B, C, D] }), [A, B, C])
   })
@@ -116,6 +126,15 @@ async function main() {
     ok(TOOL_DESCRIPTION.includes('文档归纳之后'))
     ok(GUIDANCE_TEXT.includes('没有真正的选择时不要调用'))
     ok(GUIDANCE_TEXT.includes('完整指令'))
+  })
+
+  test('tool description and guidance require options when asking to install a plugin', () => {
+    for (const text of [TOOL_DESCRIPTION, GUIDANCE_TEXT]) {
+      ok(text.includes('安装'), 'mentions install')
+      ok(text.includes('帮我安装'), 'names the concrete install option')
+      ok(text.includes('不要只发纯文字询问'), 'forbids plain-text-only install question')
+    }
+    ok(TOOL_DESCRIPTION.includes('dsh-connect-doubao-plus@1.24.0'), 'gives a realistic install example')
   })
 
   test('presentProposalCall lists options in priority order', () => {

@@ -36,6 +36,7 @@ export const TOOL_DESCRIPTION = [
   '当你的回复末尾确实存在「让用户选择下一步怎么走」的选项时调用：把 2–3 个可直接发送给模型的完整指令登记到回复末尾的「下一步操作」按钮区。',
   '按钮区排在文档归纳之后；只有调用本工具才会出现，不调用时界面不显示任何东西。',
   '只在真的存在可选项时才调用：至少有 2 个互相不同、都对用户有意义的下一步（例如：按某方案继续 / 换一种做法 / 先暂停并给出别的建议）；只有唯一显然的下一步、普通收尾、寒暄、等待确认或无需选择时，不要调用。',
+  '特别地：只要你准备在回复中建议或询问用户是否安装、启用或升级某个插件（例如「需要我帮你执行安装 dsh-connect-doubao-plus@1.24.0 吗？」），就必须调用本工具：把「帮我安装 <完整包名@版本>，并确认启用结果」作为第 1 项（最优先），再配 1–2 个真实替代项（如「先不安装，说明风险与替代方案」或「先继续排查原问题，暂不动插件」），不要只发纯文字询问。',
   '最多 3 个；数组顺序就是推荐优先级，越优先越靠前，第一个会标记为「最优先」。',
   '每个 text 必须是用户单击/双击该按钮后会直接发送的完整指令：自包含（写明对象、范围、输出格式、关键约束），不要只写两三个字的标题或「继续」。可以较长，但要精炼。',
   '选项内容必须基于当前对话的真实上下文与已完成的工作；不要编造用户没说过的需求或套话式选项。',
@@ -45,6 +46,7 @@ export const TOOL_DESCRIPTION = [
 export const GUIDANCE_TEXT = [
   '【猜你下一步~】你可以用 propose_next_steps 工具在回复末尾提供最多 3 个下一步选项按钮。',
   '仅当确实存在至少 2 个值得用户选择的下一步时才调用；没有真正的选择时不要调用，界面不会出现任何按钮。',
+  '只要回复中询问或建议安装、启用、升级插件，就必须调用本工具：第 1 项写「帮我安装 <完整包名@版本>，并确认启用结果」，再配 1–2 个真实替代项，不要只发纯文字询问。',
   '选项按推荐优先级从高到低排列，每项的 text 是用户选中后会直接发送的完整指令。',
   '调用成功后直接写最终回复，不必在正文里重复这些选项。',
 ].join(' ')
@@ -57,7 +59,7 @@ export function normalizeOptionText(value) {
   return value.replace(CONTROL_CHARS, '').replace(/\s+/g, ' ').trim()
 }
 
-function readRawItems(args) {
+function readRawItems(args, depth = 0) {
   let source = args
   if (typeof source === 'string') {
     try {
@@ -65,10 +67,15 @@ function readRawItems(args) {
     } catch {
       return null
     }
+    if (depth < 2) return readRawItems(source, depth + 1)
   }
+  if (Array.isArray(source)) return source
   if (source === null || typeof source !== 'object' || Array.isArray(source)) return null
-  if (!Array.isArray(source.options)) return null
-  return source.options
+  if (Array.isArray(source.options)) return source.options
+  if (depth >= 2) return null
+  if (typeof source.options === 'string') return readRawItems(source.options, depth + 1)
+  if (source.arguments !== undefined) return readRawItems(source.arguments, depth + 1)
+  return null
 }
 
 /**
