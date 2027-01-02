@@ -1,5 +1,10 @@
 # 记忆节点 更新日志
 
+## 1.5.0 (2027-01-02)
+- **编译模型改由设置页选择，下拉调用模型中心**：设置页新增「编译模型」卡片，模型下拉不再由宿主 `ctx.llm` 自行枚举原始 provider 列表，而是读取模型中心（`dsh-unified-model-center`）暴露的 `dshModelCenter` 服务，展示与模型中心一致的可选模型（渠道标签 · 模型名，经渠道/模型开关与宿主已注册目录过滤）。
+- **选择持久化**：保存后写入 `~/.dsh/memory/settings.json`（`compileProvider` / `compileModel`），优先于 profile 配置；编译前仍用宿主 `ctx.llm.listModels` 校验该模型确实已注册，不可用时给出明确中文提示（不再直接抛 pi-ai 的英文报错）。
+- 设置页显示当前编译模型是否仍在可用模型中，不可用时标红提示；未检测到模型中心时提示先启用模型中心。
+
 ## 1.4.0 (2027-01-02)
 - **固定编译模型（不再回退会话路由）**：`compileProvider` / `compileModel` 改为必填并固定生效；删除从 `request/header` 自动捕获当前会话模型的逻辑。任何会话使用什么模型都不再影响编译；未配置时编译（含自动编译）直接报「未配置编译模型」并记录 `lastError`，不会调用 LLM。本机可在 profile 的 `cordis.patch.yml` 写 `- id: memory-nodes / config: { compileProvider: workbuddy, compileModel: deep-model }` 覆盖。
 - **内核拆分注入（核心常驻 + 按需检索）**：原来整份编译层全文常驻注入，现拆为四个 `systemPrompt.context`：

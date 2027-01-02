@@ -23,6 +23,19 @@ window.__ModuleLoader__.load({
       intro: '平台级与项目级两个记忆节点的当前状态。「概览」与「偏好与约定」常驻注入，其余小节按当前问题关键词按需检索（模型也可用 memory_search 主动查询）；可手工编辑精简、增删原始记录，并可一键二次编译或按项目删除。',
       loading: '正在读取…',
       refresh: '刷新',
+      modelTitle: '编译模型',
+      modelIntro: '从模型中心当前可用的模型中选择一个用于记忆编译；保存后立即生效，编译不再跟随会话模型。',
+      modelLabel: '选择模型',
+      modelSave: '保存编译模型',
+      modelRefresh: '刷新模型',
+      modelNone: '（未选择）',
+      modelCurrent: '当前编译模型：{route}',
+      modelUnset: '尚未选择编译模型，编译会失败。',
+      modelSaved: '编译模型已保存：{route}。',
+      modelLoadFailed: '读取可用模型失败：{message}',
+      modelEmpty: '未读取到可用模型，请先在模型中心确认渠道已登录。',
+      modelUnavailable: '当前编译模型 {route} 不在宿主可用模型列表中，编译会失败；请重新选择并保存。',
+      modelCenterMissing: '未检测到模型中心（dsh-unified-model-center），请先启用模型中心插件后刷新。',
       platformTitle: '平台级记忆节点',
       platformIntro: '跨项目通用事实：用户偏好、通用约定、稳定结论。',
       projectTitle: '项目级记忆节点',
@@ -87,6 +100,19 @@ window.__ModuleLoader__.load({
       intro: 'Current state of the platform and project memory nodes. 概览 and 偏好与约定 stay resident; the other sections are recalled on demand by keyword against the current question (the model can also call memory_search). Edit or trim the compiled layer directly, manage raw records, re-compile, or delete a whole project.',
       loading: 'Reading…',
       refresh: 'Refresh',
+      modelTitle: 'Compile model',
+      modelIntro: 'Pick one of the models currently available in the model center for memory compilation. It takes effect immediately after saving; compiling never follows the session model.',
+      modelLabel: 'Select model',
+      modelSave: 'Save compile model',
+      modelRefresh: 'Refresh models',
+      modelNone: '(not selected)',
+      modelCurrent: 'Current compile model: {route}',
+      modelUnset: 'No compile model selected yet — compiling will fail.',
+      modelSaved: 'Compile model saved: {route}.',
+      modelLoadFailed: 'Failed to read available models: {message}',
+      modelEmpty: 'No available models found; make sure the channel is signed in in the model center.',
+      modelUnavailable: 'The current compile model {route} is not advertised by the host, so compiling will fail; pick another one and save.',
+      modelCenterMissing: 'Model center (dsh-unified-model-center) is not available; enable it and refresh.',
       platformTitle: 'Platform memory node',
       platformIntro: 'Cross-project facts: user preferences, shared conventions, stable conclusions.',
       projectTitle: 'Project memory nodes',
@@ -387,7 +413,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function MemoryNodesPage({ t, api }) {
+    function MemoryNodesPage({ t, api, getModelCenter }) {
       const [nodes, setNodes] = useState(undefined)
       const [budget, setBudget] = useState(4096)
       const [loadError, setLoadError] = useState(undefined)
@@ -395,6 +421,86 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState(undefined)
       const [actionError, setActionError] = useState(undefined)
       const [selectedProject, setSelectedProject] = useState('')
+      const [modelChoices, setModelChoices] = useState(undefined)
+      const [modelRoute, setModelRoute] = useState(null)
+      const [modelPick, setModelPick] = useState('')
+      const [modelError, setModelError] = useState(undefined)
+
+      const routeValue = (provider, model) => `${provider}\u0001${model}`
+
+      // Model options come from the model center's own catalog service, so the list
+      // here is exactly what the model center shows as available: connector catalog
+      // filtered by channel/model switches and by the host's registered model groups.
+      const modelOptions = React.useMemo(() => {
+        return (modelChoices ?? []).map(o => ({
+          value: routeValue(o.provider, o.model),
+          provider: o.provider,
+          model: o.model,
+          label: o.label || `${o.providerName || o.provider} · ${o.modelName || o.model}`,
+        }))
+      }, [modelChoices])
+
+      const modelRouteAvailable = modelRoute && modelOptions.length > 0
+        ? modelOptions.some(o => o.provider === modelRoute.provider && o.model === modelRoute.model)
+        : null
+
+      const readModelCenter = useCallback(() => {
+        try {
+          const viaCtx = getModelCenter ? getModelCenter() : undefined
+          if (viaCtx) return viaCtx
+        } catch { /* fall through to the window global */ }
+        return typeof window !== 'undefined' ? window.__dshModelCenter : undefined
+      }, [getModelCenter])
+
+      const loadRoute = useCallback(async () => {
+        try {
+          const value = await api.route()
+          const route = value.route ?? null
+          setModelRoute(route)
+          setModelPick(route ? routeValue(route.provider, route.model) : '')
+        } catch (e) {
+          setModelError(e instanceof Error ? e.message : String(e))
+        }
+      }, [api])
+
+      const loadChoices = useCallback(async () => {
+        const center = readModelCenter()
+        if (!center || typeof center.listAvailable !== 'function') {
+          setModelChoices([])
+          setModelError(t('modelCenterMissing'))
+          return
+        }
+        try {
+          const list = await center.listAvailable()
+          setModelChoices(Array.isArray(list?.models) ? list.models : [])
+          setModelError(undefined)
+        } catch (e) {
+          setModelChoices([])
+          setModelError(e instanceof Error ? e.message : String(e))
+        }
+      }, [readModelCenter, t])
+
+      useEffect(() => { void loadRoute() }, [loadRoute])
+      useEffect(() => { void loadChoices() }, [loadChoices])
+
+      useEffect(() => {
+        const center = readModelCenter()
+        if (!center || typeof center.subscribe !== 'function') return undefined
+        const off = center.subscribe(() => { void loadChoices() })
+        return () => { try { if (typeof off === 'function') off() } catch { /* gone */ } }
+      }, [readModelCenter, loadChoices])
+
+      const loadModels = useCallback(async (force) => {
+        if (force) {
+          const center = readModelCenter()
+          if (center && typeof center.refresh === 'function') {
+            try { await center.refresh() } catch (e) {
+              setModelError(e instanceof Error ? e.message : String(e))
+            }
+          }
+        }
+        await loadChoices()
+      }, [readModelCenter, loadChoices])
 
       const load = useCallback(async () => {
         try {
@@ -421,6 +527,16 @@ window.__ModuleLoader__.load({
           return undefined
         } finally { setBusyKey(null) }
       }, [])
+
+      const saveRoute = useCallback(async () => {
+        const picked = modelOptions.find(o => o.value === modelPick)
+        if (!picked) return
+        await runAction(null, async () => {
+          const result = await api.setCompileRoute(picked.provider, picked.model)
+          setModelRoute(result?.route ?? { provider: picked.provider, model: picked.model })
+          setNotice(t('modelSaved', { route: `${picked.provider}/${picked.model}` }))
+        })
+      }, [api, modelOptions, modelPick, runAction, t])
 
       const compileOne = useCallback(async (entry, force) => {
         await runAction(entry, async () => {
@@ -483,6 +599,49 @@ window.__ModuleLoader__.load({
         ),
         loadError !== undefined ? h('div', { className: 'dmn-error', role: 'alert' }, t('loadFailed', { message: loadError })) : null,
         actionError !== undefined ? h('div', { className: 'dmn-error', role: 'alert' }, t('compileFailed', { message: actionError })) : null,
+        h('section', { className: 'dmn-card' },
+          h('div', { className: 'dmn-cardHead' },
+            h('div', null,
+              h('p', { className: 'dmn-cardTitle' }, t('modelTitle')),
+              h('p', { className: 'dmn-cardIntro' }, t('modelIntro')),
+            ),
+          ),
+          h('p', { className: 'dmn-meta' },
+            modelRoute
+              ? t('modelCurrent', { route: `${modelRoute.provider}/${modelRoute.model}` })
+              : t('modelUnset')),
+          modelRoute && modelRouteAvailable === false
+            ? h('div', { className: 'dmn-error', role: 'alert' },
+                t('modelUnavailable', { route: `${modelRoute.provider}/${modelRoute.model}` }))
+            : null,
+          modelError !== undefined ? h('div', { className: 'dmn-error', role: 'alert' }, t('modelLoadFailed', { message: modelError })) : null,
+          h('div', { className: 'dmn-selectRow' },
+            h('label', { className: 'dmn-selectLabel', htmlFor: 'dmn-model-select' }, t('modelLabel')),
+            h('select', {
+              id: 'dmn-model-select',
+              className: 'dmn-select',
+              value: modelPick,
+              disabled: busyKey !== null,
+              onChange: (e) => setModelPick(e.target.value),
+            },
+              h('option', { value: '' }, t('modelNone')),
+              modelOptions.map(o => h('option', { key: o.value, value: o.value }, o.label)),
+            ),
+          ),
+          modelChoices !== undefined && modelOptions.length === 0 && modelError === undefined
+            ? h('p', { className: 'dmn-cardIntro' }, t('modelEmpty'))
+            : null,
+          h('div', { className: 'dmn-bar' },
+            h('button', {
+              type: 'button', className: 'dmn-btn', disabled: busyKey !== null || !modelPick,
+              onClick: () => { void saveRoute() },
+            }, t('modelSave')),
+            h('button', {
+              type: 'button', className: 'dmn-btn', disabled: busyKey !== null,
+              onClick: () => { void loadModels() },
+            }, t('modelRefresh')),
+          ),
+        ),
         nodes === undefined ? h('p', { className: 'dmn-intro' }, t('loading')) : null,
         platformNodes.map(entry => h(NodeCard, {
           key: entry.node + (entry.workspacePath ?? ''),
@@ -525,6 +684,15 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-memory-nodes: dictionaries')
         const t = ctx.locale.bind(NS)
+        // The model center's catalog service (provided by dsh-unified-model-center);
+        // read lazily so the page still loads if the model center is absent.
+        const getModelCenter = () => {
+          try {
+            const viaCtx = ctx.get('dshModelCenter')
+            if (viaCtx) return viaCtx
+          } catch { /* fall through */ }
+          return typeof window !== 'undefined' ? window.__dshModelCenter : undefined
+        }
         const api = {
           async call(payload) {
             const result = await ctx.connection.rpc.call('/api', RPC_ENDPOINT, payload)
@@ -532,6 +700,8 @@ window.__ModuleLoader__.load({
             return result.value
           },
           nodes() { return this.call({ action: 'nodes' }) },
+          route() { return this.call({ action: 'route' }) },
+          setCompileRoute(provider, model) { return this.call({ action: 'setCompileRoute', provider, model }) },
           raw(node, workspacePath) { return this.call({ action: 'raw', node, workspacePath }) },
           compile(node, workspacePath, force) { return this.call({ action: 'compile', node, workspacePath, force }) },
           saveCompiled(node, workspacePath, markdown) { return this.call({ action: 'saveCompiled', node, workspacePath, markdown }) },
@@ -549,7 +719,7 @@ window.__ModuleLoader__.load({
             order: 36,
             label: () => t('nav'),
             locale: NS,
-            inject: () => ({ t, api }),
+            inject: () => ({ t, api, getModelCenter }),
           }, MemoryNodesPage))
           disposers.push(ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
             name: 'settings.section.icon',

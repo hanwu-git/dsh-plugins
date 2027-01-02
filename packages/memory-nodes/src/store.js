@@ -356,5 +356,30 @@ export function readCompiledSync(node, workspacePath) {
   } catch { return null; }
 }
 
+/* ---------- plugin settings: compile route chosen in the settings page ---------- */
+
+function settingsPath() { return path.join(memoryRoot(), 'settings.json'); }
+
+/** Compile route picked in the settings page; null when unset or unreadable. */
+export function readSettingsSync() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(settingsPath(), 'utf8'));
+    const compileProvider = typeof raw?.compileProvider === 'string' ? raw.compileProvider.trim() : '';
+    const compileModel = typeof raw?.compileModel === 'string' ? raw.compileModel.trim() : '';
+    return compileProvider && compileModel ? { compileProvider, compileModel } : null;
+  } catch { return null; }
+}
+
+/** Persist the compile route chosen in the settings page. */
+export async function writeCompileRoute(route) {
+  await fsp.mkdir(memoryRoot(), { recursive: true });
+  await atomicWriteJson(settingsPath(), {
+    compileProvider: route.compileProvider,
+    compileModel: route.compileModel,
+    updatedAt: new Date().toISOString(),
+  });
+  return readSettingsSync();
+}
+
 /* ---------- atomic helpers shared with the entry module ---------- */
 export { atomicReplace, atomicWriteJson };

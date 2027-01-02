@@ -22,6 +22,7 @@ import {
   appendRaw, readRawSince, readMeta, writeCompiled, recordCompileError,
   summarizeNode, maskSecrets, rememberWorkspaceSync, readCompiledSync, nodeDir, listWorkspaces,
   listRawRecords, deleteRawRecord, deleteProjectWorkspace,
+  readSettingsSync, writeCompileRoute,
 } from './src/store.js';
 import { buildCompilePrompt, validateCompiled, validateManual, sanitizeCompiled, compactCompiled, parseSourceSeqs } from './src/compile.js';
 import { buildCoreInjectText, buildRecallInjectText, extractQueryText, retrieveEntries } from './src/recall.js';
@@ -142,6 +143,27 @@ export function createMemoryService(ctx, rawConfig) {
     return text;
   }
 
+  /* ---------- compile route: chosen in the settings page, verified against the host ---------- */
+
+  /** Settings-page choice wins; the profile config stays a fallback. */
+  function resolveCompileRoute() {
+    const stored = readSettingsSync();
+    if (stored) return { provider: stored.compileProvider, model: stored.compileModel, source: 'settings' };
+    if (config.compileProvider && config.compileModel) {
+      return { provider: config.compileProvider, model: config.compileModel, source: 'config' };
+    }
+    return null;
+  }
+
+  /** Refuse a route the host does not advertise, with a message that names the fix. */
+  async function assertRouteAvailable(route) {
+    let listed;
+    try { listed = await ctx.llm.listModels(route.provider); } catch { return; }
+    if (!(listed ?? []).some(m => m?.id === route.model)) {
+      throw new Error(`编译模型不可用：${route.provider}/${route.model} 不在宿主可用模型列表中，请在「设置 → 记忆节点」重新选择`);
+    }
+  }
+
   /* ---------- compile engine (design §7) ---------- */
 
   async function compileNode(node, workspacePath, { by = 'manual', signal, force = false } = {}) {
@@ -158,12 +180,11 @@ export function createMemoryService(ctx, rawConfig) {
       const records = await readRawSince(node, workspacePath, since);
       // Fixed compile route only: never silently fall back to whatever model the
       // current session happens to use (that was how flash models were doing the distillation).
-      const route = config.compileProvider && config.compileModel
-        ? { provider: config.compileProvider, model: config.compileModel }
-        : null;
+      const route = resolveCompileRoute();
       if (!route) {
-        throw new Error('未配置编译模型：请在插件配置中固定设置 compileProvider 与 compileModel（建议使用判断力更强的模型，不再回退到当前会话模型）');
+        throw new Error('未配置编译模型：请在「设置 → 记忆节点」选择编译模型');
       }
+      await assertRouteAvailable(route);
       const priorCompiled = readCompiledSync(node, workspacePath);
       if (!force && records.length === 0) return { ok: false, skipped: '没有新的原始记录' };
       if (force && records.length === 0 && !priorCompiled?.trim()) {
@@ -293,6 +314,21 @@ export function createMemoryService(ctx, rawConfig) {
                   recallMinScore: config.recallMinScore,
                 },
               } });
+            }
+            if (action === 'route') {
+              return reply({ ok: true, value: { route: resolveCompileRoute() } });
+            }
+            if (action === 'setCompileRoute') {
+              const provider = String(message.payload?.provider ?? '').trim();
+              const model = String(message.payload?.model ?? '').trim();
+              if (!provider || !model) throw new Error('编译模型选择无效');
+              const listed = await ctx.llm.listModels(provider);
+              if (!(listed ?? []).some(m => m?.id === model)) {
+                throw new Error(`编译模型不可用：${provider}/${model} 不在宿主可用模型列表中`);
+              }
+              const saved = await writeCompileRoute({ compileProvider: provider, compileModel: model });
+              if (!saved) throw new Error('编译模型保存失败');
+              return reply({ ok: true, value: { route: resolveCompileRoute() } });
             }
             if (action === 'raw') {
               const { node, workspacePath } = targetOf(message.payload ?? {});

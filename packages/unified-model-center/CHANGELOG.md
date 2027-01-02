@@ -1,5 +1,9 @@
 # 统一模型中心 更新日志
 
+## 1.7.0 (2027-01-02)
+- **新增跨插件服务 `dshModelCenter`**（`ctx.provide` + `window.__dshModelCenter` 回退），供其它插件（记忆节点的编译模型选择器）读取模型中心当前可选模型列表：连接器目录经渠道/模型开关过滤，并与宿主 `modelDirectories` 注册目录取交集、按 `providerIds` 精确解析实际 provider id，返回 `{ provider, model, providerName, modelName, label }` 行。
+- 新增 `scripts/verify-model-center-service.mjs` 回归测试（服务暴露、宿主目录过滤、渠道开关、隐藏模型、记忆节点调用来源）。
+
 ## 1.6.9 (2026-12-31)
 - 修复「常用 · 按使用频率」仍显示已不支持模型的问题：模型中心现在把各渠道 HTTP 模型目录与 Host 模型目录（`modelDirectories` 快照的 `groups`，即连接器真正注册到 `ctx.llm` 的模型）取交集，未注册/未启用/已下线的模型不再出现在常用区和全部列表。
 - 典型场景：Tabbit 国内 `/models` 返回网关全量名单而适配器只注册 `enabledModelIds` 勾选的模型（本机 Qwen4-Max、Kimi-K3.2-Flash、Kimi-K3.1-Pro、MiniMax-M4 等随之隐藏）；WorkBuddy/Trae 同样按注册目录过滤，旧目录残留行不再显示。

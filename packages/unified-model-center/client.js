@@ -887,6 +887,64 @@ window.__ModuleLoader__.load({
       return favs.slice(0, limit)
     }
 
+    /* ---------------- cross-plugin service: the model center's available models ----------------
+     * memory-nodes' compile-model picker consumes this instead of enumerating ctx.llm itself,
+     * so its dropdown is exactly the model center's selectable list: connector catalog filtered
+     * by the user's channel/model preferences and by the host's registered model groups.
+     */
+    const MODEL_CENTER_SERVICE = 'dshModelCenter'
+    function createModelCenterService(modelDirectories) {
+      async function listAvailable() {
+        try { await ensureData(false) } catch (e) { /* keep the last snapshot */ }
+        let hostGroups = []
+        try {
+          if (modelDirectories && typeof modelDirectories.readCatalog === 'function') {
+            const state = await modelDirectories.readCatalog()
+            hostGroups = (state && state.value && Array.isArray(state.value.groups)) ? state.value.groups : []
+          }
+        } catch (e) { hostGroups = [] }
+        const visible = filterRegisteredModels(applyPrefs(snapshot.providers || [], getPrefs()), hostGroups)
+        const models = []
+        for (const p of visible) {
+          const label = p.label || p.id
+          for (const m of (Array.isArray(p.models) ? p.models : [])) {
+            let provider = p.providerId || (Array.isArray(p.providerIds) && p.providerIds[0]) || p.id
+            if (hostGroups.length > 0) {
+              const resolved = resolveSelection(hostGroups, p, m)
+              if (!resolved) continue
+              provider = resolved.selection.provider
+            }
+            models.push({
+              id: provider + '\u0001' + m.id,
+              provider,
+              providerName: label,
+              model: m.id,
+              modelName: m.name || m.id,
+              label: label + ' · ' + (m.name || m.id),
+            })
+          }
+        }
+        return { loading: !!snapshot.loading, error: snapshot.error || null, models }
+      }
+      return {
+        listAvailable,
+        async refresh() {
+          try { await ensureData(true) } catch (e) { /* snapshot carries the error */ }
+          if (modelDirectories && typeof modelDirectories.refreshCatalog === 'function') {
+            try { await modelDirectories.refreshCatalog() } catch (e) { /* keep the last catalog */ }
+          }
+        },
+        subscribe(listener) {
+          const offSnap = subscribe(listener)
+          const offPrefs = subscribePrefs(listener)
+          return () => {
+            try { offSnap() } catch (e) { /* gone */ }
+            try { offPrefs() } catch (e) { /* gone */ }
+          }
+        },
+      }
+    }
+
     /* ---------------- frequency (per provider, persisted) ---------------- */
     let freq = {}
     try { freq = JSON.parse(localStorage.getItem(FREQ_KEY) || '{}') || {} } catch (e) { freq = {} }
@@ -1999,6 +2057,22 @@ window.__ModuleLoader__.load({
         } catch (e) {
           console.error('[unified-model-center] configForms unavailable:', e)
           initPrefs(undefined)
+        }
+
+        // Cross-plugin service: let other settings pages (memory-nodes' compile-model
+        // picker) read the model center's filtered available-model list instead of
+        // enumerating the host's raw provider routes themselves.
+        try {
+          const modelCenterService = createModelCenterService(modelDirectories)
+          if (typeof ctx.provide === 'function') ctx.provide(MODEL_CENTER_SERVICE, modelCenterService)
+          if (typeof window !== 'undefined') {
+            window.__dshModelCenter = modelCenterService
+            ctx.effect(() => () => {
+              if (window.__dshModelCenter === modelCenterService) delete window.__dshModelCenter
+            }, 'unified-model-center: model center global')
+          }
+        } catch (e) {
+          console.error('[unified-model-center] model center service unavailable:', e)
         }
 
         try {
