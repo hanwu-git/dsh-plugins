@@ -31,11 +31,11 @@
       "versions": [
         {
           "version": "0.5.5",
-          "publishTimestamp": 1798830467,
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/loomy-connect"
           },
           "engines": {
@@ -61,16 +61,16 @@
         "directory": "packages/unified-model-center"
       },
       "dist-tags": {
-        "latest": "1.6.7"
+        "latest": "1.6.9"
       },
       "versions": [
         {
-          "version": "1.6.7",
-          "publishTimestamp": 1798830467,
+          "version": "1.6.9",
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/unified-model-center"
           },
           "engines": {
@@ -101,11 +101,11 @@
       "versions": [
         {
           "version": "1.4.0",
-          "publishTimestamp": 1798830467,
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/memory-nodes"
           },
           "engines": {
@@ -136,11 +136,11 @@
       "versions": [
         {
           "version": "0.3.5",
-          "publishTimestamp": 1798830467,
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/composer-buttons"
           },
           "engines": {
@@ -156,8 +156,8 @@
         "zh": "积分浮窗"
       },
       "description": {
-        "en": "A sidebar-footer entry that opens a floating panel listing the current credit balance of every connected platform: Trae (CN), WorkBuddy, Qoder (CN), Qoder (Global), Loomy, and Tabbit (CN/Global, remaining cycle quota); Doubao Work has no readable balance route yet and shows a placeholder row; LongCat has no public balance API, so its row reports connection state only. Every number is read from the owning plugin's own read-only route; nothing is written.",
-        "zh": "左下角一个「积分」入口，点开浮窗汇总各已接入平台的当前积分余额：Trae 国内、WorkBuddy、Qoder 国内、Qoder 国际、Loomy、Tabbit 国内/国际（订阅周期剩余额度）；豆包工作暂无可读余额接口，占位显示；LongCat 无公开额度接口，只报告连接状态。数据全部来自各插件自身的只读路由，不写任何配置。"
+        "en": "A sidebar-footer entry that opens a floating panel listing the current credit balance of every connected platform: Trae (CN), WorkBuddy, Qoder (CN), Qoder (Global), Loomy, and Tabbit (CN/Global, remaining cycle quota); Doubao Work (dsh-connect-doubao-plus) shows its available balance, plan and credit expiring within 3 days; LongCat has no public balance API, so its row reports connection state only. Every number is read from the owning plugin's own read-only route; nothing is written.",
+        "zh": "左下角一个「积分」入口，点开浮窗汇总各已接入平台的当前积分余额：Trae 国内、WorkBuddy、Qoder 国内、Qoder 国际、Loomy、Tabbit 国内/国际（订阅周期剩余额度）；豆包工作（dsh-connect-doubao-plus）显示可用额度、套餐与 3 天内到期额度；LongCat 无公开额度接口，只报告连接状态。数据全部来自各插件自身的只读路由，不写任何配置。"
       },
       "icon": "icons/credit-hud.svg",
       "author": "hanwu-git",
@@ -166,16 +166,16 @@
         "directory": "packages/credit-hud"
       },
       "dist-tags": {
-        "latest": "0.3.3"
+        "latest": "0.3.4"
       },
       "versions": [
         {
-          "version": "0.3.3",
-          "publishTimestamp": 1798830467,
+          "version": "0.3.4",
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/credit-hud"
           },
           "engines": {
@@ -206,11 +206,11 @@
       "versions": [
         {
           "version": "0.3.1",
-          "publishTimestamp": 1798830467,
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/verify-new"
           },
           "engines": {
@@ -241,11 +241,11 @@
       "versions": [
         {
           "version": "0.4.2",
-          "publishTimestamp": 1798830467,
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/skill-manager"
           },
           "engines": {
@@ -276,11 +276,11 @@
       "versions": [
         {
           "version": "0.2.4",
-          "publishTimestamp": 1798830467,
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/session-docs"
           },
           "engines": {
@@ -296,8 +296,8 @@
         "zh": "猜你下一步~"
       },
       "description": {
-        "en": "Lets the model propose up to three next-step instructions only when there are real choices; they appear as compact one-line buttons after the turn's document summary, most preferred first, with an ellipsis for overflow and the full instruction revealed on hover or keyboard focus. Click fills the composer for editing, double-click sends immediately; nothing renders when there is no choice.",
-        "zh": "模型只在确实存在 2–3 个值得选择的下一步时，在回复末尾（文档归纳之后）紧凑显示单行指令按钮（超出省略号，悬停或键盘聚焦展开全文）；最优先排最上面，单击填入输入框可修改，双击直接发送；没有可选项时不显示。"
+        "en": "Lets the model propose up to three next-step instructions only when there are real choices (when suggesting a plugin install, enable, or upgrade, it must register a \"Help me install <package>\" option); they appear as compact one-line buttons after the turn's document summary, most preferred first, with an ellipsis for overflow and the full instruction revealed on hover or keyboard focus. Click fills the composer for editing, double-click sends immediately; nothing renders when there is no choice.",
+        "zh": "模型只在确实存在 2–3 个值得选择的下一步时，在回复末尾（文档归纳之后）紧凑显示单行指令按钮（超出省略号，悬停或键盘聚焦展开全文）；建议安装/启用/升级插件时须登记「帮我安装 <包名>」选项；最优先排最上面，单击填入输入框可修改，双击直接发送；没有可选项时不显示。"
       },
       "icon": "icons/guess-next.svg",
       "author": "hanwu-git",
@@ -306,16 +306,16 @@
         "directory": "packages/guess-next"
       },
       "dist-tags": {
-        "latest": "0.2.1"
+        "latest": "0.2.2"
       },
       "versions": [
         {
-          "version": "0.2.1",
-          "publishTimestamp": 1798830467,
+          "version": "0.2.2",
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/guess-next"
           },
           "engines": {
@@ -346,11 +346,11 @@
       "versions": [
         {
           "version": "1.1.1",
-          "publishTimestamp": 1798830467,
+          "publishTimestamp": 1798857924,
           "source": {
             "type": "git",
             "url": "https://github.com/hanwu-git/dsh-plugins",
-            "commit": "1dd892c25d128a8d5090a019af140e6edabfaeb1",
+            "commit": "201275aca8537053bff9e9014cb528642e1d736d",
             "path": "packages/todolist-panel"
           },
           "engines": {
